@@ -1,0 +1,26 @@
+package com.nova3;
+
+import net.fabricmc.api.ModInitializer;
+import net.minecraft.resources.ResourceLocation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Entrada común del mod (cliente y servidor). Aquí solo se llama al {@code registrar()} de cada sistema;
+ * lo de cliente va en {@code src/client} y nunca se usa desde aquí.
+ */
+public class Nova3 implements ModInitializer {
+
+    public static final String MODID = "nova3";
+    public static final Logger LOG = LoggerFactory.getLogger("Nova 3");
+
+    /** Un identificador del mod: {@code nova3:<ruta>}. */
+    public static ResourceLocation id(String ruta) {
+        return new ResourceLocation(MODID, ruta);
+    }
+
+    @Override
+    public void onInitialize() {
+        LOG.info("Nova 3 cargado");
+    }
+}
