@@ -36,6 +36,7 @@ final class Pasos {
         escenario();
         peluches();
         admin();
+        admins2();
         movil();
         chats();
     }
@@ -248,6 +249,225 @@ final class Pasos {
             PruebaCI.comprobar("no sale del vanish", !com.nova3.client.admin.PanelCliente.yoEnVanish());
             PruebaCI.comprobar("los jugadores de mentira siguen en el mundo", mc.level.getEntity(900001) == null && mc.level.getEntity(900002) == null);
             enServidor(sp -> PruebaCI.comprobar("el servidor lo sigue teniendo en vanish", !com.nova3.admin.Vanish.esta(sp)));
+        });
+    }
+
+    // ------------------------------------------------------------------ admins 2: creativo por rango, eventos y minimapas
+
+    /** Quién es op de verdad, mientras la prueba hace de jugador sin permisos. */
+    private static java.util.function.Predicate<ServerPlayer> esOpDeVerdad;
+
+    private static String rangoLlamado(String nombre) {
+        for (com.nova3.admin.Rango r : com.nova3.client.admin.PanelCliente.RANGOS)
+            if (r.nombre().equals(nombre)) return r.id();
+        throw new IllegalStateException("no existe el rango " + nombre);
+    }
+
+    private static com.nova3.client.admin.VistaRangos vistaRangos() {
+        return (com.nova3.client.admin.VistaRangos) ((com.nova3.client.admin.PanelScreen) Minecraft.getInstance().screen).vista();
+    }
+
+    private static com.nova3.client.admin.eventos.VistaEventos vistaEventos() {
+        PruebaCI.comprobar("no se abre la sección de eventos", com.nova3.client.admin.PanelCliente.abrir("eventos"));
+        return (com.nova3.client.admin.eventos.VistaEventos) ((com.nova3.client.admin.PanelScreen) Minecraft.getInstance().screen).vista();
+    }
+
+    private static void admins2() {
+        Minecraft mc = Minecraft.getInstance();
+        java.util.UUID ana = java.util.UUID.nameUUIDFromBytes("nova3_ana".getBytes()), luis = java.util.UUID.nameUUIDFromBytes("nova3_luis".getBytes());
+
+        // ---- rangos: permisos, creativo y quién tiene cada uno
+        sin("admins2_preparar", 15, () -> {
+            String constructor = rangoLlamado("Constructor");
+            // dos que tienen el rango Constructor y no están conectados
+            enServidor(sp -> {
+                com.nova3.admin.DatosAdmin d = com.nova3.admin.DatosAdmin.de(sp.server);
+                PruebaCI.comprobar("no se puede dar el rango a quien no está", d.asignar(ana, constructor) && d.asignar(luis, constructor));
+                d.recordar(ana, "Ana");
+                d.recordar(luis, "Luis_Obras");
+                com.nova3.admin.Panel.refrescar(sp.server);
+            });
+        });
+        paso("85_rangos_permisos", 15, () -> {
+            PruebaCI.comprobar("no se abre la sección de rangos", com.nova3.client.admin.PanelCliente.abrir("rangos"));
+            vistaRangos().elegir(rangoLlamado("Constructor"));
+            vistaRangos().pestana(com.nova3.client.admin.VistaRangos.PERMISOS);
+        });
+        paso("86_creativo_pestanas", 10, () -> {
+            com.nova3.client.admin.VistaRangos v = vistaRangos();
+            PruebaCI.comprobar("el servidor no ha mandado el creativo del rango", v.creativoListo());
+            v.abrirSelector(null);
+            net.minecraft.world.item.CreativeModeTab naturales = v.pestanaCreativo("minecraft:natural_blocks");
+            PruebaCI.comprobar("no están las pestañas del creativo", naturales != null && v.pestanaCreativo("minecraft:building_blocks") != null);
+            v.marcarPestana(naturales, true);
+            for (net.minecraft.world.item.Item suelto : new net.minecraft.world.item.Item[]{net.minecraft.world.item.Items.OAK_PLANKS,
+                    net.minecraft.world.item.Items.STONE_BRICKS, net.minecraft.world.item.Items.BRICKS, net.minecraft.world.item.Items.QUARTZ_BLOCK})
+                v.marcar(suelto, true);
+        });
+        paso("87_creativo_objetos", 10, () -> vistaRangos().abrirSelector(vistaRangos().pestanaCreativo("minecraft:building_blocks")));
+        sin("admins2_guardar", 15, () -> {
+            vistaRangos().pestana(com.nova3.client.admin.VistaRangos.PERMISOS);
+            vistaRangos().guardar();
+        });
+        paso("88_rangos_creativo_guardado", 10, () -> {
+            com.nova3.client.admin.PanelCliente.Resumen r = com.nova3.client.admin.PanelCliente.resumen(rangoLlamado("Constructor"));
+            PruebaCI.comprobar("el límite del creativo no se ha guardado: " + r, r.limitado() && r.pestanas() >= 1 && r.objetos() > 4 && r.miembros() == 2);
+            String constructor = rangoLlamado("Constructor");
+            enServidor(sp -> {
+                com.nova3.admin.LimiteCreativo l = com.nova3.admin.DatosAdmin.de(sp.server).rango(constructor).creativo();
+                PruebaCI.comprobar("el servidor no tiene el límite: " + l, l != null && l.pestanas().contains("minecraft:natural_blocks")
+                        && l.objetos().contains("minecraft:oak_planks") && l.objetos().contains("minecraft:dirt") && !l.objetos().contains("minecraft:diamond_block"));
+            });
+        });
+        paso("89_rangos_miembros", 15, () -> vistaRangos().pestana(com.nova3.client.admin.VistaRangos.MIEMBROS));
+        sin("admins2_quitar_a_quien_no_esta", 15, () -> {
+            PruebaCI.comprobar("no llegan los dos que tienen el rango: " + com.nova3.client.admin.PanelCliente.MIEMBROS,
+                    com.nova3.client.admin.PanelCliente.MIEMBROS.size() == 2 && !com.nova3.client.admin.PanelCliente.MIEMBROS.get(0).conectado());
+            com.nova3.client.admin.PanelCliente.accion("jugadores", "rango", b -> {
+                b.writeUUID(luis);
+                b.writeUtf("");
+            });
+        });
+        sin("admins2_quitado", 5, () -> PruebaCI.comprobar("no se le ha quitado el rango a quien no está: " + com.nova3.client.admin.PanelCliente.MIEMBROS,
+                com.nova3.client.admin.PanelCliente.MIEMBROS.size() == 1 && com.nova3.client.admin.PanelCliente.MIEMBROS.get(0).nombre().equals("Ana")));
+
+        // ---- el creativo, visto por alguien con el rango Constructor que no es op
+        sin("admins2_ser_constructor", 20, () -> {
+            mc.setScreen(null);
+            String constructor = rangoLlamado("Constructor");
+            enServidor(sp -> {
+                esOpDeVerdad = com.nova3.admin.Panel.esOp;
+                com.nova3.admin.Panel.esOp = j -> false;
+                com.nova3.admin.DatosAdmin.de(sp.server).asignar(sp.getUUID(), constructor);
+                sp.getInventory().clearContent();
+                com.nova3.admin.Panel.refrescar(sp.server);
+            });
+        });
+        paso("90_creativo_con_limite", 20, () -> {
+            PruebaCI.comprobar("el cliente no sabe que su rango le limita el creativo", com.nova3.client.admin.CreativoCliente.limitado());
+            net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen creativo = new net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen(
+                    mc.player, mc.player.connection.enabledFeatures(), mc.options.operatorItemsTab().get());
+            mc.setScreen(creativo);
+            java.util.List<ItemStack> seVen = creativo.getMenu().items;
+            PruebaCI.comprobar("la pantalla del creativo enseña lo que no se puede coger, o nada: " + seVen.size(),
+                    !seVen.isEmpty() && seVen.stream().allMatch(com.nova3.client.admin.CreativoCliente::permitido));
+        });
+        // lo que haría un cliente trucado: decir que coge un bloque de diamante (y otro que sí puede)
+        sin("admins2_coger", 15, () -> {
+            mc.setScreen(null);
+            ItemStack diamante = new ItemStack(net.minecraft.world.item.Items.DIAMOND_BLOCK, 64), madera = new ItemStack(net.minecraft.world.item.Items.OAK_PLANKS, 64);
+            mc.gameMode.handleCreativeModeItemAdd(diamante, 36);
+            mc.player.inventoryMenu.getSlot(36).set(diamante.copy());
+            mc.gameMode.handleCreativeModeItemAdd(madera, 37);
+            mc.player.inventoryMenu.getSlot(37).set(madera.copy());
+        });
+        sin("admins2_no_lo_tiene", 10, () -> {
+            PruebaCI.comprobar("el cliente se queda con el diamante que el servidor le ha negado: " + mc.player.getInventory().getItem(0),
+                    mc.player.getInventory().getItem(0).isEmpty());
+            PruebaCI.comprobar("no le llega la madera, que sí puede coger: " + mc.player.getInventory().getItem(1),
+                    mc.player.getInventory().getItem(1).is(net.minecraft.world.item.Items.OAK_PLANKS));
+            enServidor(sp -> {
+                PruebaCI.comprobar("el servidor le ha dado el diamante", sp.getInventory().getItem(0).isEmpty()
+                        && !sp.getInventory().contains(new ItemStack(net.minecraft.world.item.Items.DIAMOND_BLOCK)));
+                PruebaCI.comprobar("el servidor no le ha dado la madera", sp.getInventory().getItem(1).is(net.minecraft.world.item.Items.OAK_PLANKS));
+                // y vuelve a ser op, con su rango de antes
+                com.nova3.admin.Panel.esOp = esOpDeVerdad;
+                com.nova3.admin.DatosAdmin d = com.nova3.admin.DatosAdmin.de(sp.server);
+                for (com.nova3.admin.Rango r : d.rangos())
+                    if (r.nombre().equals("Admin")) d.asignar(sp.getUUID(), r.id());
+                sp.getInventory().clearContent();
+                com.nova3.admin.Panel.refrescar(sp.server);
+            });
+        });
+
+        // ---- eventos
+        paso("91_eventos_pinata", 15, () -> {
+            PruebaCI.comprobar("al volver a ser op sigue con el creativo limitado", !com.nova3.client.admin.CreativoCliente.limitado());
+            ((com.nova3.client.admin.eventos.VistaPinata) vistaEventos().elegir("pinata")).elegir(mc.player.getUUID());
+        });
+        sin("admins2_lanzar_pinata", 15, () -> com.nova3.client.admin.eventos.EventosCliente.lanzar("pinata", b -> b.writeUUID(mc.player.getUUID())));
+        paso("92_eventos_pinata_en_marcha", 10, () -> enServidor(sp -> PruebaCI.comprobar("la piñata no está en marcha",
+                com.nova3.admin.eventos.Pinata.EVENTO.enMarcha() && sp.getUUID().equals(com.nova3.admin.eventos.Pinata.EVENTO.objetivo())
+                        && sp.hasEffect(net.minecraft.world.effect.MobEffects.GLOWING))));
+        // en el mundo: brilla, suelta confeti, arriba está la barra; y otro jugador (de mentira) le pega tres veces
+        paso("93_pinata_en_el_mundo", 12, () -> {
+            mc.setScreen(null);
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            enServidor(sp -> {
+                ServerPlayer pegon = net.fabricmc.fabric.api.entity.FakePlayer.get(sp.serverLevel(),
+                        new com.mojang.authlib.GameProfile(java.util.UUID.nameUUIDFromBytes("nova3_pegon".getBytes()), "Pegon"));
+                pegon.setPos(sp.getX(), sp.getY(), sp.getZ() - 2.0D);
+                float vida = sp.getHealth();
+                for (int i = 0; i < 3; i++)
+                    PruebaCI.comprobar("el golpe le hace daño a la piñata", !com.nova3.admin.eventos.Pinata.EVENTO.permitirDano(sp, sp.damageSources().playerAttack(pegon)));
+                PruebaCI.comprobar("tres golpes no sueltan tres chuches: " + com.nova3.admin.eventos.Pinata.EVENTO.soltadas(),
+                        com.nova3.admin.eventos.Pinata.EVENTO.soltadas() == 3 && sp.getHealth() == vida);
+            });
+        });
+        sin("admins2_parar_pinata", 10, () -> {
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            com.nova3.client.admin.eventos.EventosCliente.parar("pinata");
+        });
+        paso("94_eventos_aviso", 10, () -> {
+            enServidor(sp -> {
+                PruebaCI.comprobar("la piñata no se para desde el panel", !com.nova3.admin.eventos.Pinata.EVENTO.enMarcha() && !sp.hasEffect(net.minecraft.world.effect.MobEffects.GLOWING));
+                sp.getInventory().clearContent();
+                sp.serverLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, sp.getBoundingBox().inflate(16.0D))
+                        .forEach(net.minecraft.world.entity.Entity::discard);
+            });
+            ((com.nova3.client.admin.eventos.VistaAviso) vistaEventos().elegir("aviso")).poner("¡Fiesta en la plaza!");
+        });
+        paso("95_aviso_en_pantalla", 25, () -> {
+            ((com.nova3.client.admin.eventos.VistaAviso) vistaEventos().elegir("aviso")).enviar();
+            mc.setScreen(null);
+        });
+        paso("96_eventos_cuenta", 10, () -> ((com.nova3.client.admin.eventos.VistaCuentaAtras) vistaEventos().elegir("cuenta")).segundos(30));
+        sin("admins2_lanzar_cuenta", 12, () -> com.nova3.client.admin.eventos.EventosCliente.lanzar("cuenta", b -> b.writeVarInt(7)));
+        paso("97_eventos_cuenta_en_marcha", 5, () -> enServidor(sp -> PruebaCI.comprobar("la cuenta atrás no está en marcha",
+                com.nova3.admin.eventos.CuentaAtras.EVENTO.enMarcha())));
+        paso("98_cuenta_atras_en_pantalla", 30, () -> mc.setScreen(null));
+        sin("admins2_parar_cuenta", 10, () -> com.nova3.client.admin.eventos.EventosCliente.parar("cuenta"));
+
+        // ---- minimapas: un radar de mentira pregunta al juego como lo hacen los de verdad
+        sin("admins2_minimapas", 10, () -> {
+            enServidor(sp -> PruebaCI.comprobar("la cuenta atrás no se para desde el panel", !com.nova3.admin.eventos.CuentaAtras.EVENTO.enMarcha()));
+            vecino(900003, VECINA, "Vecina", -1.3D);
+            vecino(900004, FANTASMA, "Fantasma", 1.3D);
+            net.minecraft.world.entity.Entity fantasma = mc.level.getEntity(900004), vecina = mc.level.getEntity(900003);
+            net.minecraft.world.phys.AABB zona = mc.player.getBoundingBox().inflate(16.0D);
+            com.nova3.admin.Etiquetas.CLIENTE_VANISH.add(FANTASMA);
+            try {
+                // visto por un jugador cualquiera: el radar no le encuentra de ninguna manera, y si le tuviera, no le pintaría
+                com.nova3.admin.Etiquetas.clienteVeVanish = false;
+                String[] vias = {"lo que hay a la vista", "la lista de jugadores", "buscar por clase", "buscar en una zona"};
+                java.util.List<java.util.Set<String>> radar = java.util.List.of(FalsoRadar.porEntidades(mc.level), FalsoRadar.porJugadores(mc.level),
+                        FalsoRadar.porClase(mc.level, zona), FalsoRadar.porZona(mc.level, zona));
+                for (int i = 0; i < vias.length; i++)
+                    PruebaCI.comprobar("un minimapa encuentra al que está en vanish por «" + vias[i] + "»: " + radar.get(i),
+                            radar.get(i).contains("Vecina") && !radar.get(i).contains("Fantasma"));
+                PruebaCI.comprobar("para un minimapa el que está en vanish no es invisible ni está agachado: " + FalsoRadar.como(fantasma, mc.player),
+                        FalsoRadar.como(fantasma, mc.player).equals("IIAA"));
+                PruebaCI.comprobar("para un minimapa cambia quien no está en vanish: " + FalsoRadar.como(vecina, mc.player), FalsoRadar.como(vecina, mc.player).equals("----"));
+                // al juego se le sigue diciendo la verdad: está ahí y se le dibuja
+                java.util.Set<String> elJuego = new java.util.TreeSet<>();
+                for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering())
+                    if (e instanceof net.minecraft.world.entity.player.Player p) elJuego.add(p.getGameProfile().getName());
+                PruebaCI.comprobar("el juego ya no ve al que está en vanish: " + elJuego, elJuego.contains("Fantasma") && elJuego.contains("Vecina"));
+                PruebaCI.comprobar("el juego cree que el que está en vanish es invisible o está agachado",
+                        !fantasma.isInvisibleTo(mc.player) && !fantasma.isInvisible() && !fantasma.isShiftKeyDown() && !fantasma.isCrouching());
+                PruebaCI.comprobar("la lista de jugadores del juego ha perdido al que está en vanish", mc.level.players().contains(fantasma)
+                        && mc.level.getEntitiesOfClass(net.minecraft.world.entity.player.Player.class, zona).contains(fantasma));
+                // y un admin, que puede verle, también le ve en su minimapa
+                com.nova3.admin.Etiquetas.clienteVeVanish = true;
+                PruebaCI.comprobar("el minimapa de un admin no enseña al que está en vanish",
+                        FalsoRadar.porEntidades(mc.level).contains("Fantasma") && FalsoRadar.porJugadores(mc.level).contains("Fantasma")
+                                && FalsoRadar.como(fantasma, mc.player).equals("----"));
+            } finally {
+                com.nova3.admin.Etiquetas.clienteVeVanish = true;
+                com.nova3.admin.Etiquetas.CLIENTE_VANISH.remove(FANTASMA);
+                mc.level.removeEntity(900003, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+                mc.level.removeEntity(900004, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            }
         });
     }
 
