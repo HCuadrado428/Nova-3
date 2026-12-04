@@ -21,6 +21,7 @@ public class Nova3Cliente implements ClientModInitializer {
         AppsBase.registrar();
         BancoCliente.registrar();
         FotosCliente.registrar();
+        com.nova3.client.movil.minegram.MinegramCliente.registrar();
         PeluchesCliente.registrar();
         // la prueba automática de la CI: solo con -Dnova3.prueba=true
         PruebaCI.registrar();

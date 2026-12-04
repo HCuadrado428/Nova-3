@@ -42,6 +42,7 @@ public class Nova3 implements ModInitializer {
         // cada sistema mete sus objetos en la pestaña: salen en este orden
         Movil.registrar();
         Banco.registrar();
+        com.nova3.movil.minegram.Minegram.registrar();
         Peluches.registrar();
         Panel.registrar();
         PelucheEventos.registrar();

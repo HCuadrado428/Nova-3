@@ -55,7 +55,9 @@ public final class FotosCliente {
         /** La miniatura de un mensaje de chat. */
         MINI(240),
         /** Para verla a pantalla completa dentro del móvil. */
-        GRANDE(640);
+        GRANDE(640),
+        /** Una publicación de Minegram (sale de la miniatura, a su tamaño). */
+        PUBLICACION(320);
 
         final int lado;
 
@@ -228,10 +230,14 @@ public final class FotosCliente {
 
     // ------------------------------------------------------------------ pedir cosas
 
-    /** La app por la que se piden las fotos: la galería si está activa; si no, los chats. */
+    /** La app por la que se piden las fotos: la galería si está activa; si no, los chats; si no, Minegram. */
     private static String appParaPedir() {
-        return MovilCliente.APPS_ACTIVAS.contains(Fotos.APP.id()) ? Fotos.APP.id() : Chats.APP.id();
+        if (MovilCliente.APPS_ACTIVAS.contains(Fotos.APP.id())) return Fotos.APP.id();
+        if (MovilCliente.APPS_ACTIVAS.contains(Chats.APP.id())) return Chats.APP.id();
+        return MovilCliente.APPS_ACTIVAS.contains(MINEGRAM) ? MINEGRAM : Fotos.APP.id();
     }
+
+    private static final String MINEGRAM = "minegram";
 
     /** Pide la primera página de la galería (la más nueva). */
     public static void pedirGaleria() {
@@ -272,7 +278,10 @@ public final class FotosCliente {
         PEDIDAS.values().removeIf(t -> ahora - t >= PEDIDA_MS);
         if (PEDIDAS.size() >= PEDIDAS_A_LA_VEZ) return;
         PEDIDAS.put(clave, ahora);
-        MovilCliente.accion(appParaPedir(), entera ? "ver" : "mini", b -> b.writeUtf(id, Fotos.LARGO_ID));
+        String app = appParaPedir();
+        // Minegram tiene sus propios nombres para esto («ver» es ver una publicación)
+        String accion = app.equals(MINEGRAM) ? (entera ? "foto_entera" : "foto_mini") : entera ? "ver" : "mini";
+        MovilCliente.accion(app, accion, b -> b.writeUtf(id, Fotos.LARGO_ID));
     }
 
     // ------------------------------------------------------------------ texturas

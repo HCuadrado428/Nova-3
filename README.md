@@ -48,9 +48,10 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Banco** | Tu saldo, tus movimientos y Bizum a cualquiera de tu agenda (mira «Banco, Bizum y cajero») |
 | **Cámara** | Fotos del mundo con filtros, zoom y selfie (mira «Cámara y galería») |
 | **Fotos** | Tus fotos: verlas, borrarlas y mandarlas a un chat |
+| **Minegram** | La red social del servidor: publicar fotos con pie, me gusta, comentarios, perfiles, seguir, buscar y avisos (mira «Minegram») |
 
-La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (Minegram,
-mapa y llamadas) irán llegando.
+La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (mapa y
+llamadas) irán llegando.
 
 Los chats y la agenda se guardan también en el servidor, en su propio archivo (`data/nova3_chats.dat`). Quien no lleva
 móvil no sale en la agenda; quien sale del servidor con el móvil encima sigue saliendo como «desconectado» y se le
@@ -83,7 +84,22 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   abandonadas). En el registro sale `[Fotos]` con cada foto guardada. El código deja la puerta para que el panel
   pueda verlas más adelante (`Fotos.verTambien`).
 - **Para programadores**: lo grande viaja por trozos con `Subidas` / `SubidasCliente` (del cliente al servidor) y
-  `Bajadas` / `BajadasCliente` (al revés), en `movil/red`. Cualquier app puede usarlo igual (Minegram lo hará).
+  `Bajadas` / `BajadasCliente` (al revés), en `movil/red`. Cualquier app puede usarlo igual (Minegram lo usa para sus fotos).
+
+## Minegram
+
+- **Publicar**: botón **+** de la barra de abajo, eliges una de tus fotos (de la galería) y escribes el pie. Solo
+  fotos tuyas, cada una una vez.
+- **Inicio**: «Siguiendo» (lo tuyo y de quien sigues) y «Todo» (todo el servidor), por páginas al bajar. **Doble clic
+  en la foto** = me gusta; el corazón de debajo lo da o lo quita; el bocadillo o el pie abren los comentarios.
+- **Perfiles, seguir, buscar y avisos** (agrupados, como mucho 30, y un cartel cada 8 segundos como mucho).
+- **Quién ve qué**: una foto publicada la puede bajar cualquiera con móvil mientras siga publicada; al borrar la
+  publicación vuelve a ser privada. Borrar la foto de la galería borra su publicación.
+- **Vanish**: quien está en vanish no recibe seguidores nuevos ni sale al buscar para quien no puede verle.
+- **Para admins**: `data/nova3_minegram.dat` (con versión, conserva lo desconocido, escrito por tandas fuera del hilo
+  del servidor). Moderación desde el servidor, sin pantalla todavía: `Minegram.borrarPublicacion`,
+  `Minegram.borrarComentario` y `Minegram.quienDaMeGusta`. Opciones: `movil.minegram.activa` y
+  `movil.minegram.comentarios_por_publicacion`.
 
 ## Banco, Bizum y cajero
 
