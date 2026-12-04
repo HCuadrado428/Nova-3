@@ -28,6 +28,7 @@ public class VistaNuevoGrupo extends Vista {
     private final Set<UUID> elegidos = new LinkedHashSet<>();
     private List<Contacto> gente = List.of();
     private boolean esperando;
+    private int esperaTics;
     private int tics;
 
     @Override
@@ -46,6 +47,8 @@ public class VistaNuevoGrupo extends Vista {
     public void tic() {
         nombre.tic();
         if (++tics % 40 == 0) ChatsCliente.pedirAgenda();
+        // si el servidor no crea el grupo (no se puede con nadie de los elegidos, o ya tienes demasiados), se deja volver a intentarlo
+        if (esperando && ++esperaTics > 40) esperando = false;
         if (esperando && ChatsCliente.porAbrir >= 0) {
             int id = ChatsCliente.porAbrir;
             ChatsCliente.porAbrir = -1;
@@ -103,6 +106,7 @@ public class VistaNuevoGrupo extends Vista {
         List<UUID> quienes = new ArrayList<>(elegidos);
         ChatsCliente.porAbrir = -1;
         esperando = true;
+        esperaTics = 0;
         MovilCliente.accion(Chats.APP.id(), "grupo", b -> {
             b.writeUtf(como);
             b.writeVarInt(quienes.size());

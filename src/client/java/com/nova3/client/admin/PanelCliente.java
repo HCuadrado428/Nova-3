@@ -110,6 +110,14 @@ public final class PanelCliente {
         return l;
     }
 
+    /** Esos jugadores sin los que están en vanish, si este jugador no puede verlos. */
+    public static Collection<UUID> idsSinVanish(Collection<UUID> ids) {
+        if (Etiquetas.clienteVeVanish || Etiquetas.CLIENTE_VANISH.isEmpty()) return ids;
+        List<UUID> l = new ArrayList<>(ids);
+        l.removeAll(Etiquetas.CLIENTE_VANISH);
+        return l;
+    }
+
     private static void olvidarTodo() {
         SECCIONES.clear();
         RANGOS.clear();

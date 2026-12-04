@@ -81,13 +81,15 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel.
 ## Configuración
 
 Todo está en **`config/nova3-servidor.toml`**, en la carpeta del servidor. Cada opción lleva encima un comentario en
-español que explica qué hace. Hay un interruptor por cada app del móvil (`movil.<app>.activa`) y el alcance de la
-linterna (`movil.linterna.alcance`). Los chats tienen sus límites: largo de un mensaje (`movil.chats.mensaje_largo`, 256),
-mensajes guardados por chat (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
-(`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20). Los cambios se aplican al reiniciar. Si borras una línea, vuelve con su valor por
-linterna (`movil.linterna.alcance`). También hay uno por cada sección del panel de admins
-(`panel.<sección>.activa`). Los cambios se aplican al reiniciar. Si borras una línea, vuelve con su valor por
+español que explica qué hace. Los cambios se aplican al reiniciar. Si borras una línea, vuelve con su valor por
 defecto; un valor que no vale también vuelve al de defecto y se avisa en el registro.
+
+- Un interruptor por cada app del móvil (`movil.<app>.activa`) y por cada sección del panel de admins
+  (`panel.<sección>.activa`).
+- El alcance de la linterna (`movil.linterna.alcance`).
+- Los límites de los chats: largo de un mensaje (`movil.chats.mensaje_largo`, 256), mensajes guardados por chat
+  (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
+  (`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20).
 
 ## Compilar desde el código
 

@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 
 /**
  * La agenda del móvil. Es automática: salen los jugadores que llevan un móvil en el inventario, sin números ni
@@ -84,12 +85,23 @@ public final class Agenda {
         return p != null && p.movil;
     }
 
+    /**
+     * Quién puede ver que otro está conectado. Por defecto, todos. Los admins lo usan para el vanish: quien está en
+     * vanish sale en las agendas como desconectado. Quien lo cambie debe encadenar con el que hubiera.
+     */
+    public static BiPredicate<ServerPlayer, UUID> verConectado = (para, quien) -> true;
+
+    /** Si ese jugador ve a esa persona como conectada (lo está, y nada dice que haya que ocultarlo). */
+    public static boolean seVeConectado(ServerPlayer para, UUID quien) {
+        return conectado(quien) != null && verConectado.test(para, quien);
+    }
+
     /** La agenda que ve ese jugador: todos los que llevan móvil menos él, primero los conectados y luego por nombre. */
     public static List<Contacto> lista(ServerPlayer para) {
         List<Contacto> l = new ArrayList<>();
         for (DatosChats.Persona p : DatosChats.de(para.server).personas()) {
             if (p.id.equals(para.getUUID()) || !conMovil(para.server, p.id)) continue;
-            l.add(new Contacto(p.id, p.nombre, CONECTADOS.containsKey(p.id), true));
+            l.add(new Contacto(p.id, p.nombre, seVeConectado(para, p.id), true));
         }
         l.sort(Comparator.comparing((Contacto c) -> !c.conectado()).thenComparing(c -> c.nombre().toLowerCase()));
         return l.size() > MAX_LISTA ? new ArrayList<>(l.subList(0, MAX_LISTA)) : l;

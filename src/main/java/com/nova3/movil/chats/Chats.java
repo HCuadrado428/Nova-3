@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiPredicate;
 
@@ -233,7 +235,23 @@ public final class Chats {
         if (c == null || !Movil.tieneMovil(a) || !sePuedeEscribir(a.server, c, a.getUUID())) return false;
         String limpio = limpiar(texto);
         if (limpio.isEmpty() || limpio.length() > Config.SERVIDOR.entero(LARGO)) return false;
+        if (!dentroDelTope(a)) return false;
         return escribir(a.server, c, a.getUUID(), a.getGameProfile().getName(), limpio, null) != null;
+    }
+
+    /** Cuántos mensajes por segundo se le aceptan a un jugador: cada uno suena y avisa a todos los del chat. */
+    public static final int MENSAJES_POR_SEGUNDO = 5;
+    /** Por jugador: en qué segundo del servidor escribió por última vez y cuántos mensajes lleva en él. */
+    private static final Map<UUID, long[]> ESCRITOS = new HashMap<>();
+
+    private static boolean dentroDelTope(ServerPlayer a) {
+        long segundo = a.server.getTickCount() / 20;
+        long[] suyo = ESCRITOS.computeIfAbsent(a.getUUID(), u -> new long[2]);
+        if (suyo[0] != segundo) {
+            suyo[0] = segundo;
+            suyo[1] = 0;
+        }
+        return ++suyo[1] <= MENSAJES_POR_SEGUNDO;
     }
 
     /**
@@ -266,7 +284,7 @@ public final class Chats {
     /** Manda a ese jugador una página de un chat suyo: los {@link #POR_PAGINA} mensajes anteriores a {@code antesDe}. */
     public static boolean enviarPagina(ServerPlayer a, int chat, long antesDe) {
         Chat c = suyo(a, chat);
-        if (c == null) return false;
+        if (c == null || !loVe(c, a.getUUID())) return false;
         List<Mensaje> pagina = c.pagina(antesDe, POR_PAGINA);
         boolean hayMas = !pagina.isEmpty() && c.hayAntes(pagina.get(0).n());
         MovilRed.enviar(a, APP.id(), "mensajes", b -> {
@@ -280,7 +298,7 @@ public final class Chats {
     /** Ese jugador ha visto todo lo que hay en un chat suyo. */
     public static boolean marcarLeido(ServerPlayer a, int chat) {
         Chat c = suyo(a, chat);
-        if (c == null) return false;
+        if (c == null || !loVe(c, a.getUUID())) return false;
         long ultimo = c.siguiente - 1;
         if (c.miembros.get(a.getUUID()) != ultimo) {
             c.miembros.put(a.getUUID(), ultimo);
@@ -293,11 +311,11 @@ public final class Chats {
     /** Manda a ese jugador la gente de un chat suyo (y quién lo creó). */
     public static boolean enviarMiembros(ServerPlayer a, int chat) {
         Chat c = suyo(a, chat);
-        if (c == null) return false;
+        if (c == null || !loVe(c, a.getUUID())) return false;
         DatosChats d = DatosChats.de(a.server);
         List<Contacto> gente = new ArrayList<>();
         for (UUID m : c.miembros.keySet())
-            gente.add(new Contacto(m, d.nombre(m), Agenda.conectado(m) != null, Agenda.conMovil(a.server, m)));
+            gente.add(new Contacto(m, d.nombre(m), Agenda.seVeConectado(a, m), Agenda.conMovil(a.server, m)));
         UUID creador = c.creador == null ? a.getUUID() : c.creador;
         MovilRed.enviar(a, APP.id(), "miembros", b -> {
             b.writeVarInt(c.id);

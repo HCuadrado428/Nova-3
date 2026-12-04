@@ -36,3 +36,7 @@
   - **Avisos**: el icono de Chats enseña cuántos mensajes tienes sin leer, y al llegar uno suena y sale un cartel arriba en la pantalla. Solo si llevas el móvil encima.
   - Todo se guarda **en el servidor**, en un archivo aparte (`data/nova3_chats.dat`). Solo texto por ahora: las fotos llegarán con la cámara.
   - En la configuración del servidor: largo de un mensaje (256), mensajes guardados por chat (500, se borran los más viejos), gente por grupo (16) y grupos por jugador (20).
+- **Vanish y el móvil.** Quien está en vanish sigue en la agenda, pero sale como «desconectado» y nadie le puede abrir un chat nuevo ni meterle en un grupo (otro admin sí). Él sí puede abrir chats, y los que ya tenía siguen funcionando. Tampoco sale en la pantalla de interacciones sociales (tecla P).
+- **Lo que el vanish no tapa todavía:** lo que escribas en el chat, los comandos que apuntan a jugadores (`@a`, `/msg` con tu nombre) y los minimapas. Además, el nombre sobre la cabeza lo esconde el mod en el juego de cada jugador: alguien con un cliente trucado, o con mods que enseñan el nombre de lo que miras, puede verlo. El vanish tapa, no es un secreto total.
+- **El panel deja constancia en el registro del servidor** de quién usa cada cosa (dar un rango, cambiar la hora, entrar en vanish).
+- Los chats aceptan como mucho 5 mensajes por segundo de cada jugador.

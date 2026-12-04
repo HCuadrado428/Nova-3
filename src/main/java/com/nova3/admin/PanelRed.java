@@ -105,6 +105,9 @@ public final class PanelRed {
         if (!Panel.puede(jugador, seccion)) return false;
         try {
             manejador.accept(jugador, datos);
+            // queda constancia de quién hace qué desde el panel (pedir listas no cuenta)
+            if (!accion.startsWith("pedir"))
+                Nova3.LOG.info("Panel: {} ha usado {}/{}", jugador.getGameProfile().getName(), seccion, accion);
             return true;
         } catch (RuntimeException e) {
             // como mucho un aviso por jugador y segundo: un cliente trucado no puede llenar el registro

@@ -3,6 +3,7 @@ package com.nova3;
 import com.nova3.admin.Panel;
 import com.nova3.admin.Vanish;
 import com.nova3.config.Config;
+import com.nova3.movil.chats.Agenda;
 import com.nova3.movil.chats.Chats;
 import com.nova3.movil.Movil;
 import com.nova3.peluches.PelucheEventos;
@@ -44,6 +45,7 @@ public class Nova3 implements ModInitializer {
         PelucheEventos.registrar();
         // donde se juntan dos sistemas: el vanish de los admins decide quién puede abrirles un chat
         Chats.permisoAbrir = Chats.permisoAbrir.and(Vanish::dejaAbrirChat);
+        Agenda.verConectado = Agenda.verConectado.and((para, quien) -> !Vanish.esta(quien) || Vanish.puedeVer(para));
         LOG.info("Nova 3 cargado");
     }
 }
