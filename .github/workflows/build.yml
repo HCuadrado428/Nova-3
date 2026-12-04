@@ -17,6 +17,8 @@ jobs:
         with:
           java-version: '25'
           distribution: 'microsoft'
+      - name: Preparar Gradle (con caché de dependencias)
+        uses: gradle/actions/setup-gradle@v6
       - name: Hacer ejecutable el wrapper
         run: chmod +x ./gradlew
       - name: Comprobar los recursos
