@@ -6,10 +6,12 @@ import com.nova3.movil.apps.Ajustes;
 import com.nova3.movil.apps.Reloj;
 import com.nova3.movil.datos.DatosMovil;
 import com.nova3.movil.linterna.Linterna;
-import com.nova3.movil.linterna.LucesGuardadas;
+import com.nova3.movil.linterna.LuzBlock;
 import com.nova3.movil.red.MovilRed;
 import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.entity.FakePlayer;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -18,12 +20,16 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.material.Fluids;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 /** Las apps de la base del móvil: reloj, ajustes y linterna (la parte del servidor). */
 public class AppsPruebas implements FabricGameTest {
@@ -112,39 +118,44 @@ public class AppsPruebas implements FabricGameTest {
 
     /**
      * Monta el sitio de las pruebas de linterna: un muro de piedra a 5 bloques y el jugador mirándolo de frente.
-     * La luz del haz tiene que caer en el bloque de aire de delante del muro, a la altura de los ojos.
+     * La luz del haz cae un bloque antes de llegar al muro (el hueco pegado al muro se deja libre para poder poner
+     * cosas en él), a la altura de los ojos.
      */
     private static ServerPlayer frenteAlMuro(GameTestHelper h, String nombre, int z) {
         for (int y = 1; y <= 5; y++)
             for (int k = 0; k <= 6; k++) h.setBlock(new BlockPos(6, y, k), Blocks.STONE);
         ServerPlayer j = jugador(h, nombre);
-        BlockPos pies = h.absolutePos(new BlockPos(1, 2, z));
-        // mirando hacia +x (guiñada -90), sin inclinar la cabeza
-        j.moveTo(pies.getX() + 0.5D, pies.getY(), pies.getZ() + 0.5D, -90.0F, 0.0F);
+        mover(h, j, z);
         return j;
     }
 
+    /** Pone al jugador de pie en (1, 2, z), mirando hacia +x (guiñada -90), sin inclinar la cabeza. */
+    private static void mover(GameTestHelper h, ServerPlayer j, int z) {
+        BlockPos pies = h.absolutePos(new BlockPos(1, 2, z));
+        j.moveTo(pies.getX() + 0.5D, pies.getY(), pies.getZ() + 0.5D, -90.0F, 0.0F);
+    }
+
+    /** La fuerza de la luz de linterna que hay en ese bloque, o -1 si no hay. */
     private static int luz(GameTestHelper h, BlockPos pos) {
         BlockState s = h.getBlockState(pos);
-        return s.is(Blocks.LIGHT) ? s.getValue(LightBlock.LEVEL) : -1;
+        return s.is(Linterna.LUZ) ? s.getValue(LuzBlock.FUERZA) : -1;
     }
+
+    private static final BlockPos HAZ = new BlockPos(4, 3, 1), PEGADO_AL_MURO = new BlockPos(5, 3, 1), CERCA = new BlockPos(1, 3, 1);
 
     @GameTest(template = EMPTY_STRUCTURE)
     public void linternaPoneLuzDondeMiraYLaQuitaAlApagar(GameTestHelper h) {
         ServerPlayer j = frenteAlMuro(h, "linterna", 1);
-        BlockPos haz = new BlockPos(5, 3, 1), cerca = new BlockPos(1, 3, 1);
         try {
             comprobar(MovilRed.despachar(j, "linterna", "poner", booleano(true)), "no acepta encender");
             comprobar(Linterna.encendida(j.getUUID()), "no queda encendida");
-            comprobar(luz(h, haz) == 15, "no hay luz fuerte delante del muro (hay " + h.getBlockState(haz) + ")");
-            comprobar(luz(h, cerca) > 0, "no hay luz junto al jugador");
-            LucesGuardadas guardadas = LucesGuardadas.de(j.server);
-            comprobar(guardadas.contiene(h.getLevel().dimension(), h.absolutePos(haz)), "la luz no está apuntada en el registro");
+            comprobar(luz(h, HAZ) == 15, "no hay luz fuerte delante del muro (hay " + h.getBlockState(HAZ) + ")");
+            comprobar(luz(h, CERCA) > 0, "no hay luz junto al jugador");
+            comprobar(h.getBlockState(PEGADO_AL_MURO).isAir(), "ocupa el hueco pegado al muro, donde se ponen las cosas");
 
             Linterna.cambiar(j, false);
             comprobar(!Linterna.encendida(j.getUUID()), "no se apaga");
-            comprobar(h.getBlockState(haz).isAir() && h.getBlockState(cerca).isAir(), "al apagar quedan luces puestas");
-            comprobar(!guardadas.contiene(h.getLevel().dimension(), h.absolutePos(haz)), "al apagar la luz sigue apuntada");
+            comprobar(h.getBlockState(HAZ).isAir() && h.getBlockState(CERCA).isAir(), "al apagar quedan luces puestas");
         } finally {
             Linterna.cambiar(j, false);
         }
@@ -156,38 +167,56 @@ public class AppsPruebas implements FabricGameTest {
         ServerPlayer j = frenteAlMuro(h, "linterna_anda", 1);
         try {
             Linterna.cambiar(j, true);
-            BlockPos pies = h.absolutePos(new BlockPos(1, 2, 4));
-            j.moveTo(pies.getX() + 0.5D, pies.getY(), pies.getZ() + 0.5D, -90.0F, 0.0F);
+            mover(h, j, 4);
             Linterna.revisar(j);
-            comprobar(luz(h, new BlockPos(5, 3, 4)) == 15, "la luz no ha ido donde mira ahora");
-            comprobar(h.getBlockState(new BlockPos(5, 3, 1)).isAir(), "la luz de antes sigue puesta");
-            comprobar(h.getBlockState(new BlockPos(1, 3, 1)).isAir(), "la luz de junto al jugador de antes sigue puesta");
+            comprobar(luz(h, new BlockPos(4, 3, 4)) == 15, "la luz no ha ido donde mira ahora");
+            comprobar(h.getBlockState(HAZ).isAir(), "la luz de antes sigue puesta");
+            comprobar(h.getBlockState(CERCA).isAir(), "la luz de junto al jugador de antes sigue puesta");
         } finally {
             Linterna.cambiar(j, false);
         }
         h.succeed();
     }
 
-    /** Nunca sustituye nada que no sea aire, ni toca una luz que no puso ella. */
+    /** Nunca sustituye nada que no sea aire: si donde tocaba hay algo, alumbra desde un poco más atrás. */
     @GameTest(template = EMPTY_STRUCTURE)
     public void linternaNoRompeNada(GameTestHelper h) {
         ServerPlayer j = frenteAlMuro(h, "linterna_cuidado", 1);
-        BlockPos haz = new BlockPos(5, 3, 1);
         try {
-            h.setBlock(haz, Blocks.COBWEB);
+            h.setBlock(HAZ, Blocks.COBWEB);
             Linterna.cambiar(j, true);
-            comprobar(h.getBlockState(haz).is(Blocks.COBWEB), "ha sustituido una telaraña por luz");
+            comprobar(h.getBlockState(HAZ).is(Blocks.COBWEB), "ha sustituido una telaraña por luz");
+            comprobar(luz(h, new BlockPos(3, 3, 1)) == 15, "con el sitio ocupado no alumbra desde un bloque más atrás");
             Linterna.cambiar(j, false);
-            comprobar(h.getBlockState(haz).is(Blocks.COBWEB), "al apagar se ha llevado la telaraña");
+            comprobar(h.getBlockState(HAZ).is(Blocks.COBWEB), "al apagar se ha llevado la telaraña");
 
-            // una luz que ya estaba ahí (de un constructor): ni se cambia ni se quita
-            h.setBlock(haz, Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 7));
+            // una luz de constructor (minecraft:light) que ya estaba ahí: ni se cambia ni se quita
+            h.setBlock(HAZ, Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 7));
             Linterna.cambiar(j, true);
-            comprobar(luz(h, haz) == 7, "ha cambiado una luz ajena");
             Linterna.cambiar(j, false);
-            comprobar(luz(h, haz) == 7, "ha quitado una luz ajena");
+            BlockState s = h.getBlockState(HAZ);
+            comprobar(s.is(Blocks.LIGHT) && s.getValue(LightBlock.LEVEL) == 7, "ha tocado una luz de constructor: " + s);
         } finally {
             Linterna.cambiar(j, false);
+        }
+        h.succeed();
+    }
+
+    /** Con la linterna encendida se puede echar agua donde alumbra, y al mover la luz el agua sigue ahí. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void linternaNoSeLlevaElAgua(GameTestHelper h) {
+        ServerPlayer j = frenteAlMuro(h, "linterna_agua", 1);
+        try {
+            Linterna.cambiar(j, true);
+            comprobar(h.getBlockState(HAZ).canBeReplaced(Fluids.WATER), "el agua no puede ocupar el sitio de la luz");
+            h.setBlock(HAZ, Blocks.WATER);
+            mover(h, j, 4);
+            Linterna.revisar(j);
+            Linterna.cambiar(j, false);
+            comprobar(h.getBlockState(HAZ).is(Blocks.WATER), "la linterna se ha llevado el agua: " + h.getBlockState(HAZ));
+        } finally {
+            Linterna.cambiar(j, false);
+            h.setBlock(HAZ, Blocks.AIR);
         }
         h.succeed();
     }
@@ -200,7 +229,7 @@ public class AppsPruebas implements FabricGameTest {
             j.getInventory().clearContent();
             Linterna.revisar(j);
             comprobar(!Linterna.encendida(j.getUUID()), "sigue encendida sin móvil");
-            comprobar(h.getBlockState(new BlockPos(5, 3, 1)).isAir(), "quedan luces puestas");
+            comprobar(h.getBlockState(HAZ).isAir(), "quedan luces puestas");
 
             Linterna.cambiar(j, true);
             comprobar(!Linterna.encendida(j.getUUID()), "se puede encender sin móvil");
@@ -210,26 +239,101 @@ public class AppsPruebas implements FabricGameTest {
         h.succeed();
     }
 
-    /** Si el servidor se cerró de golpe con luces puestas, se quitan cuando vuelve a cargarse su chunk. */
+    /** Al morir y al salir del servidor se apaga y no queda ninguna luz (por los mismos avisos que usa el juego). */
     @GameTest(template = EMPTY_STRUCTURE)
-    public void lucesHuerfanasSeLimpianAlCargar(GameTestHelper h) {
-        ServerPlayer j = frenteAlMuro(h, "linterna_huerfanas", 1);
-        BlockPos huerfana = new BlockPos(2, 4, 5), viva = new BlockPos(5, 3, 1);
-        LucesGuardadas guardadas = LucesGuardadas.de(j.server);
+    public void linternaSeApagaAlMorirYAlSalir(GameTestHelper h) {
+        ServerPlayer j = frenteAlMuro(h, "linterna_eventos", 1);
         try {
-            // como si quedara de un cierre brusco: está en el mundo y en el registro, pero no es de nadie
-            h.setBlock(huerfana, Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 15));
-            guardadas.apuntar(h.getLevel().dimension(), h.absolutePos(huerfana));
             Linterna.cambiar(j, true);
+            ServerLivingEntityEvents.AFTER_DEATH.invoker().afterDeath(j, j.damageSources().generic());
+            comprobar(!Linterna.encendida(j.getUUID()) && h.getBlockState(HAZ).isAir(), "al morir sigue encendida o deja luces");
 
-            Linterna.limpiarChunk(h.getLevel(), new ChunkPos(h.absolutePos(huerfana)));
-            Linterna.limpiarChunk(h.getLevel(), new ChunkPos(h.absolutePos(viva)));
-            comprobar(h.getBlockState(huerfana).isAir(), "la luz huérfana sigue ahí");
-            comprobar(!guardadas.contiene(h.getLevel().dimension(), h.absolutePos(huerfana)), "la luz huérfana sigue apuntada");
-            comprobar(luz(h, viva) == 15, "se ha llevado la luz de una linterna encendida");
+            Linterna.cambiar(j, true);
+            comprobar(luz(h, HAZ) == 15, "no vuelve a encenderse");
+            ServerPlayConnectionEvents.DISCONNECT.invoker().onPlayDisconnect(j.connection, j.server);
+            comprobar(!Linterna.encendida(j.getUUID()) && h.getBlockState(HAZ).isAir(), "al salir sigue encendida o deja luces");
         } finally {
             Linterna.cambiar(j, false);
         }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void linternaSeApagaAlPararElServidor(GameTestHelper h) {
+        ServerPlayer j = frenteAlMuro(h, "linterna_parada", 1);
+        try {
+            Linterna.cambiar(j, true);
+            Linterna.apagarTodas(j.server);
+            comprobar(!Linterna.encendida(j.getUUID()), "sigue encendida");
+            comprobar(h.getBlockState(HAZ).isAir() && h.getBlockState(CERCA).isAir(), "quedan luces puestas");
+        } finally {
+            Linterna.cambiar(j, false);
+        }
+        h.succeed();
+    }
+
+    /**
+     * Tras un cierre brusco el mundo se queda con luces que no son de nadie (y nada más: no hay ningún registro que
+     * se haya salvado). Al cargarse su chunk se detectan y se quitan; las de una linterna encendida no se tocan.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void lucesHuerfanasSeLimpianAlCargar(GameTestHelper h) {
+        ServerPlayer j = frenteAlMuro(h, "linterna_huerfanas", 1);
+        BlockPos huerfana = new BlockPos(2, 4, 5);
+        try {
+            h.setBlock(huerfana, Linterna.LUZ.defaultBlockState().setValue(LuzBlock.FUERZA, 15));
+            Linterna.cambiar(j, true);
+
+            for (BlockPos p : new BlockPos[]{huerfana, HAZ}) {
+                LevelChunk chunk = h.getLevel().getChunkAt(h.absolutePos(p));
+                comprobar(Linterna.tieneLuces(chunk), "no detecta que en el chunk hay luces de linterna");
+                Linterna.alCargarChunk(h.getLevel(), chunk);
+            }
+            Linterna.limpiarPendientes(j.server);
+            comprobar(h.getBlockState(huerfana).isAir(), "la luz huérfana sigue ahí");
+            comprobar(luz(h, HAZ) == 15, "se ha llevado la luz de una linterna encendida");
+        } finally {
+            Linterna.cambiar(j, false);
+        }
+        h.succeed();
+    }
+
+    // ---- lo que no debe poder hacer un cliente trucado ----
+
+    /** Un cliente que manda acciones sin parar no puede marear al servidor: pasado el tope, se ignoran hasta el segundo siguiente. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void redTieneTope(GameTestHelper h) {
+        UUID pesado = UUID.randomUUID(), tranquilo = UUID.randomUUID();
+        for (int i = 0; i < MovilRed.MAX_POR_SEGUNDO; i++)
+            comprobar(MovilRed.dentroDelTope(pesado), "corta antes del tope (en la acción " + i + ")");
+        comprobar(!MovilRed.dentroDelTope(pesado), "no corta al pasar del tope");
+        comprobar(MovilRed.dentroDelTope(tranquilo), "el tope de uno le cuenta a otro");
+        MovilRed.nuevoSegundo();
+        comprobar(MovilRed.dentroDelTope(pesado), "al segundo siguiente sigue cortado");
+        MovilRed.nuevoSegundo();
+        h.succeed();
+    }
+
+    /** Al entrar se manda al jugador qué apps hay y lo que tenía guardado: es lo que hace que le siga de un PC a otro. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void alEntrarSeMandanLosDatos(GameTestHelper h) {
+        ServerPlayer j = jugador(h, "entrada");
+        Reloj.ponerAlarma(j, 615);
+        List<String> enviado = new ArrayList<>();
+        BiConsumer<ServerPlayer, FriendlyByteBuf> antes = MovilRed.salida;
+        MovilRed.salida = (quien, buf) -> {
+            String app = buf.readUtf(), tipo = buf.readUtf();
+            if (tipo.equals("apps")) enviado.add(app + "/apps:" + buf.readList(FriendlyByteBuf::readUtf));
+            else if (tipo.equals("datos")) enviado.add(app + "/datos:" + buf.readUtf() + buf.readNbt());
+        };
+        try {
+            Movil.sincronizar(j);
+        } finally {
+            MovilRed.salida = antes;
+        }
+        comprobar(!enviado.isEmpty() && enviado.get(0).startsWith("base/apps:") && enviado.get(0).contains("reloj")
+                && enviado.get(0).contains("linterna") && enviado.get(0).contains("ajustes"), "no manda primero las apps activas: " + enviado);
+        comprobar(enviado.contains("base/datos:reloj{alarma:615}"), "no manda la alarma guardada: " + enviado);
         h.succeed();
     }
 }
