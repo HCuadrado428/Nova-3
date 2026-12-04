@@ -49,8 +49,19 @@
   - Si la otra persona se queda sin móvil, el chat no se borra: se pone **en gris** y no se le puede escribir hasta que tenga uno otra vez.
   - **Grupos**: con el **+** de la lista de chats → «Nuevo grupo», le pones nombre y eliges gente de la agenda. Cualquiera puede salirse; quien lo creó puede añadir y quitar gente (si se sale, el grupo pasa a quien más tiempo lleve).
   - **Avisos**: el icono de Chats enseña cuántos mensajes tienes sin leer, y al llegar uno suena y sale un cartel arriba en la pantalla. Solo si llevas el móvil encima.
-  - Todo se guarda **en el servidor**, en un archivo aparte (`data/nova3_chats.dat`). Solo texto por ahora: las fotos llegarán con la cámara.
+  - Todo se guarda **en el servidor**, en un archivo aparte (`data/nova3_chats.dat`). Las fotos se mandan desde la galería.
   - En la configuración del servidor: largo de un mensaje (256), mensajes guardados por chat (500, se borran los más viejos), gente por grupo (16) y grupos por jugador (20).
+- **Cámara y galería del móvil** (apps **Cámara** y **Fotos**). Rehechas desde cero: en Miscelánea la cámara salía negra, borrosa y a trompicones.
+  - **El visor es un hueco**: la pantalla del móvil deja ver el mundo tal como lo dibuja tu juego, a tus FPS, con tu calidad y tus shaders. No sale el HUD, ni la mano, ni el recuadro del bloque.
+  - **Se maneja como una mira**: con la Cámara abierta el ratón mueve la cabeza (sin puntero), **clic izquierdo** (o Espacio) hace la foto, la **rueda** hace zoom (hasta 4x), **A/D** (o las flechas) cambian el filtro, **R** pasa al **selfie** (vista frontal en tercera persona), **G** abre la galería y **clic derecho** o Escape sale. Al salir, todo vuelve como estaba.
+  - **Filtros**: Normal, Blanco y negro, Sepia, Vivo, Cálido, Frío y Antiguo. Se aplican a la foto ya hecha; la miniatura de abajo a la izquierda la enseña con su filtro.
+  - **La foto sale nítida**: se hace como F2 (la imagen final del fotograma, sin el móvil ni el HUD) y con el zoom justo para que lo que se veía por el visor ocupe toda la altura de tu pantalla. En formato 3:4, hasta 1280 px de alto, en JPEG de buena calidad. Al disparar hay un destello y un sonido de obturador. Preparar la foto no frena el juego (se hace aparte).
+  - **Las fotos se guardan en el servidor**, una por archivo (`nova3/fotos/` dentro del mundo), y te siguen de un ordenador a otro.
+  - **Galería**: tus fotos en cuadrícula, de la más nueva a la más vieja (se van cargando al bajar). Tocar una la abre en grande; desde ahí se **borra** (pregunta antes) o se **manda a un chat** (eliges el chat y se abre con la foto dentro).
+  - **Fotos en los chats**: se ven en la burbuja y, al tocarlas, a pantalla completa. En la lista de chats sale «Foto» como último mensaje.
+  - **Privacidad**: una foto solo la pueden ver su dueño y quien esté en un chat donde se mandó (quien se sale del grupo deja de verla).
+  - En la configuración del servidor: fotos por jugador (`movil.fotos.por_jugador`, 200; al llegar hay que borrar alguna) y lo que puede ocupar cada una (`movil.fotos.max_kb`, 600). Interruptores `movil.camara.activa` y `movil.fotos.activa`.
+  - Sin probar todavía con shaders (Iris) ni en un ordenador con pantalla: ver «Lo que falta por comprobar» en el PR.
 - **Vanish y el móvil.** Quien está en vanish sigue en la agenda, pero sale como «desconectado» y nadie le puede abrir un chat nuevo ni meterle en un grupo (otro admin sí). Él sí puede abrir chats, y los que ya tenía siguen funcionando. Tampoco sale en la pantalla de interacciones sociales (tecla P).
 - **Lo que el vanish no tapa todavía:** lo que escribas en el chat y los comandos que apuntan a jugadores (`@a`, `/msg` con tu nombre). Además, el nombre sobre la cabeza lo esconde el mod en el juego de cada jugador: alguien con un cliente trucado, o con mods que enseñan el nombre de lo que miras, puede verlo. El vanish tapa, no es un secreto total.
 - **El panel deja constancia en el registro del servidor** de quién usa cada cosa (dar un rango, cambiar la hora, entrar en vanish).

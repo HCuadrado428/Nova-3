@@ -99,6 +99,8 @@ public final class CamaraCliente {
 
     /** Deja el juego como estaba antes de abrir la cámara. */
     public static void restaurar() {
+        // un disparo que no llegó a su fotograma (se cerró el móvil justo entonces) no se queda pendiente
+        disparando = false;
         if (!aplicado) return;
         aplicado = false;
         Minecraft mc = Minecraft.getInstance();

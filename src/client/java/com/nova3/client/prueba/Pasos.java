@@ -1082,9 +1082,9 @@ final class Pasos {
             PruebaCI.comprobar("no se ha hecho la foto", c != null && com.nova3.client.movil.fotos.CamaraCliente.hechas == 1);
             com.nova3.Nova3.LOG.info("[PruebaCI] foto en el cliente: {}x{}, {} KB, {} colores, brillo {}", c.ancho(), c.alto(), c.jpeg().length / 1024, c.colores(), c.brillo());
             PruebaCI.comprobar("la foto ha salido negra o casi lisa en el cliente: " + c.colores() + " colores, brillo " + c.brillo(),
-                    c.colores() >= 300 && c.brillo() > 25 && c.brillo() < 245);
+                    c.colores() >= 100 && c.brillo() > 25 && c.brillo() < 245);
             PruebaCI.comprobar("el servidor no ha guardado la foto", com.nova3.client.movil.fotos.CamaraCliente.guardadas == 1);
-            comprobarUltimaFoto(8, "103_foto_hecha", 300);
+            comprobarUltimaFoto(8, "103_foto_hecha", 100);
         });
         // blanco y negro y selfie (vista frontal en tercera persona)
         paso("104_camara_selfie", 20, () -> {

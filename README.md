@@ -46,15 +46,39 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Agenda** | Sale sola: todo el que lleva un móvil en el inventario, conectado o no. Tocar a alguien abre su chat |
 | **Chats** | Mensajes entre dos y grupos (crearlos, salirse y, quien lo creó, añadir y quitar gente). Avisa con sonido, un cartel y el número de sin leer en el icono |
 | **Banco** | Tu saldo, tus movimientos y Bizum a cualquiera de tu agenda (mira «Banco, Bizum y cajero») |
+| **Cámara** | Fotos del mundo con filtros, zoom y selfie (mira «Cámara y galería») |
+| **Fotos** | Tus fotos: verlas, borrarlas y mandarlas a un chat |
 
-La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (cámara,
-Minegram, mapa y llamadas) irán llegando.
+La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (Minegram,
+mapa y llamadas) irán llegando.
 
 Los chats y la agenda se guardan también en el servidor, en su propio archivo (`data/nova3_chats.dat`). Quien no lleva
 móvil no sale en la agenda; quien sale del servidor con el móvil encima sigue saliendo como «desconectado» y se le
 pueden dejar mensajes. Si la otra persona de un chat se queda sin móvil, el chat se pone en gris y no se le puede
 escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer al arrancar, se guarda una copia al lado
 (`.roto-<fecha>`) antes de empezar de cero.
+
+## Cámara y galería
+
+- **El visor no copia nada**: con la Cámara abierta, la pantalla del móvil tiene un hueco por el que se ve el mundo tal
+  como lo dibuja tu juego (sin HUD ni mano). Se usa como una mira: el ratón mueve la cabeza, **clic izquierdo** (o
+  Espacio) dispara, la **rueda** hace zoom, **A/D** cambia el filtro, **R** el selfie (vista frontal en tercera
+  persona), **G** abre la galería y **clic derecho** o Escape sale.
+- **La foto** se hace como F2: es la imagen final de un fotograma en el que no se dibujan ni el móvil ni el HUD, y en
+  el que el mundo lleva el zoom justo para que el encuadre del visor ocupe toda la altura de la ventana. Sale en 3:4, a
+  la resolución de tu pantalla (hasta 1280 px), con el filtro elegido, en JPEG.
+- **Galería** (app Fotos): cuadrícula, verla en grande, borrar (con confirmación) y mandar a un chat. En los chats, la
+  foto sale en la burbuja y se abre al tocarla.
+- **Quién ve qué**: su dueño y quien esté ahora en un chat donde se mandó. A cualquier otro el servidor le contesta lo
+  mismo que si la foto no existiera.
+- **Para admins**: cada foto es un archivo, `nova3/fotos/<id>.jpg` (y su miniatura `<id>.min.jpg`), dentro del mundo;
+  el índice (de quién es cada una y a qué chats se mandó) está en `data/nova3_fotos.dat`, se escribe en el disco en el
+  momento y tiene su copia `.bien` como los demás. Borrar una foto borra sus archivos. El servidor comprueba cada foto
+  que llega (que es un JPEG de verdad, sus medidas y su tamaño) y limita las subidas (a medias, por segundo y
+  abandonadas). En el registro sale `[Fotos]` con cada foto guardada. El código deja la puerta para que el panel
+  pueda verlas más adelante (`Fotos.verTambien`).
+- **Para programadores**: lo grande viaja por trozos con `Subidas` / `SubidasCliente` (del cliente al servidor) y
+  `Bajadas` / `BajadasCliente` (al revés), en `movil/red`. Cualquier app puede usarlo igual (Minegram lo hará).
 
 ## Banco, Bizum y cajero
 
@@ -148,6 +172,8 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - Los límites de los chats: largo de un mensaje (`movil.chats.mensaje_largo`, 256), mensajes guardados por chat
   (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
   (`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20).
+- Las fotos: cuántas puede tener cada jugador (`movil.fotos.por_jugador`, 200) y lo que puede ocupar cada una
+  (`movil.fotos.max_kb`, 600).
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).

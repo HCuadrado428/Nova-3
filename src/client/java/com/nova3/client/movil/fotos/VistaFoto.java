@@ -102,7 +102,7 @@ public class VistaFoto extends Vista {
         Ui.rect(g, 0, 0, W, H, 0xB0000000);
         Ui.redondo(g, 8, CARTA_Y, W - 16, CARTA_H, 7, Ui.TARJETA);
         Ui.centrado(g, I18n.get("movil.nova3.fotos.borrar_pregunta"), W / 2, CARTA_Y + 9, Ui.TEXTO);
-        Ui.centrado(g, Ui.cortar(I18n.get("movil.nova3.fotos.borrar_aviso"), W - 26), W / 2, CARTA_Y + 22, Ui.TEXTO2);
+        Ui.miniCentrado(g, Ui.cortarMini(I18n.get("movil.nova3.fotos.borrar_aviso"), W - 26), W / 2, CARTA_Y + 24, Ui.TEXTO2);
         boolean enNo = Ui.dentro(mx, my, 14, B_Y, B_W, 16), enSi = Ui.dentro(mx, my, W - 14 - B_W, B_Y, B_W, 16);
         BancoUi.boton(g, 14, B_Y, B_W, 16, I18n.get("movil.nova3.fotos.cancelar"), enNo ? 0xFF34404C : Ui.LINEA, Ui.TEXTO);
         BancoUi.boton(g, W - 14 - B_W, B_Y, B_W, 16, I18n.get("movil.nova3.fotos.borrar"), enSi ? BancoUi.aclarar(Ui.ROJO) : Ui.ROJO, Ui.BLANCO);

@@ -65,7 +65,7 @@ public class VistaChats extends Vista {
             int x = 30 + Ui.ancho(antes);
             Ui.texto(g, antes, 30, y + 17, Ui.TEXTO2);
             Ui.glifo(g, G_CAMARA, x, y + 16, Ui.TEXTO2);
-            Ui.texto(g, Ui.cortar(I18n.get("movil.nova3.fotos.foto"), Math.max(0, anchoDebajo - (x - 30) - 11)), x + 11, y + 17, Ui.TEXTO2);
+            Ui.texto(g, Ui.cortar(I18n.get("movil.nova3.fotos.foto"), Math.max(0, anchoDebajo - (x - 30) - 12)), x + 12, y + 17, Ui.TEXTO2);
         } else Ui.texto(g, Ui.cortar(debajo, anchoDebajo), 30, y + 17, gris ? Gente.GRIS : Ui.TEXTO2);
         if (r.sinLeer() > 0) Ui.insignia(g, r.sinLeer(), W - 13, y + 21);
         Ui.rect(g, 30, y + FILA - 1, W - 30, 1, Ui.LINEA);
