@@ -9,7 +9,8 @@
 			"com.nova3.pruebas.BasePruebas",
 			"com.nova3.pruebas.PeluchesPruebas",
 			"com.nova3.pruebas.MovilPruebas",
-			"com.nova3.pruebas.AppsPruebas"
+			"com.nova3.pruebas.AppsPruebas",
+			"com.nova3.pruebas.AdminPruebas"
 		]
 	},
 	"depends": {
