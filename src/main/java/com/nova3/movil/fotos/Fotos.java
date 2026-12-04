@@ -87,7 +87,7 @@ public final class Fotos {
     private static final SecureRandom AZAR = new SecureRandom();
     /** Cuántas fotos se están leyendo del disco para cada jugador, y cuántas puede tener a la vez. */
     private static final java.util.Map<UUID, Integer> LEYENDO = new java.util.HashMap<>();
-    private static final int LECTURAS_A_LA_VEZ = 4;
+    private static final int LECTURAS_A_LA_VEZ = 8;
 
     public static void registrar() {
         Config.SERVIDOR.definirEntero(POR_JUGADOR, 200, 1, 2000, "Fotos: cuántas fotos puede tener guardadas cada jugador. Al llegar, tiene que borrar alguna para hacer más.");

@@ -113,8 +113,9 @@ public final class FotosCliente {
 
     // la caché
     private static final int MAX_MINIS = 300, MAX_ENTERAS = 16 * 1024 * 1024, MAX_TEXTURAS = 96;
-    private static final long TEXTURA_SIN_USAR_MS = 15_000L, PEDIDA_MS = 15_000L;
-    private static final int PEDIDAS_A_LA_VEZ = 6;
+    private static final long TEXTURA_SIN_USAR_MS = 15_000L, PEDIDA_MS = 8_000L;
+    /** Fotos pedidas a la vez (por debajo de las que el servidor lee a la vez por jugador: si no, alguna se queda sin contestar). */
+    private static final int PEDIDAS_A_LA_VEZ = 4;
     private static final LinkedHashMap<String, byte[]> MINIS = new LinkedHashMap<>(16, 0.75F, true);
     private static final LinkedHashMap<String, byte[]> ENTERAS = new LinkedHashMap<>(16, 0.75F, true);
     private static int bytesEnteras;
