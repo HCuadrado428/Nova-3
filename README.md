@@ -45,15 +45,44 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Ajustes** | Fondo de pantalla |
 | **Agenda** | Sale sola: todo el que lleva un móvil en el inventario, conectado o no. Tocar a alguien abre su chat |
 | **Chats** | Mensajes entre dos y grupos (crearlos, salirse y, quien lo creó, añadir y quitar gente). Avisa con sonido, un cartel y el número de sin leer en el icono |
+| **Banco** | Tu saldo, tus movimientos y Bizum a cualquiera de tu agenda (mira «Banco, Bizum y cajero») |
 
-La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (banco,
-cámara, Minegram, mapa y llamadas) irán llegando.
+La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (cámara,
+Minegram, mapa y llamadas) irán llegando.
 
 Los chats y la agenda se guardan también en el servidor, en su propio archivo (`data/nova3_chats.dat`). Quien no lleva
 móvil no sale en la agenda; quien sale del servidor con el móvil encima sigue saliendo como «desconectado» y se le
 pueden dejar mensajes. Si la otra persona de un chat se queda sin móvil, el chat se pone en gris y no se le puede
 escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer al arrancar, se guarda una copia al lado
 (`.roto-<fecha>`) antes de empezar de cero.
+
+## Banco, Bizum y cajero
+
+El dinero son **esmeraldas**: una esmeralda vale 1 y un bloque de esmeralda, 9. Cada jugador tiene un saldo guardado
+en el servidor.
+
+- **Cajero automático** (6 lingotes de hierro alrededor de un panel de cristal, redstone y un lingote de oro, en
+  columna). Clic derecho y, en su pantalla, tecleas un importe y eliges **Ingresar** o **Retirar**, o usas **Ingresar
+  todo** / **Retirar todo**. Es el único sitio donde las esmeraldas se convierten en saldo y al revés, y no hace falta
+  móvil. Solo funciona delante de él, y **no en modo creativo** (el Bizum sí).
+- Al retirar da los menos objetos posibles; **lo que no te cabe se queda en tu saldo** (nunca cae al suelo). Solo
+  cuentan las esmeraldas corrientes de tu inventario: una con nombre no se toca.
+- **App Banco** del móvil: el saldo, los movimientos y **Bizum** a cualquiera de tu agenda, conectado o no, con
+  concepto. Quien lo recibe tiene su aviso. El móvil solo mueve saldo, no esmeraldas.
+- **Qué comprueba el servidor:** todo. El cliente solo pide; el servidor mira tu inventario de verdad en cada
+  operación, que sigues delante del cajero y que el importe vale. Ningún saldo baja de cero ni pasa de 999.999.999.999.
+- **Si el servidor se cae:** el archivo del banco se escribe en el disco en el mismo tic en que cambia un saldo, y a
+  quien mueve esmeraldas en el cajero se le guarda el inventario en ese momento. No puede quedar el saldo de antes con
+  las esmeraldas de después (ni al revés).
+- **Para admins:** cada movimiento queda en el registro del servidor con el prefijo `[Banco]`. Los saldos y los
+  historiales están en `data/nova3_banco.dat`, dentro del mundo, aparte de los demás archivos del mod. En cada arranque
+  en que se lee bien queda una copia al lado, `nova3_banco.dat.bien`. **Si un día no se puede leer**, se guarda una
+  copia de cómo estaba (`.roto-<fecha>`) y **los cajeros y el Bizum quedan cerrados hasta reiniciar** (lo dice el
+  registro, y a los op al entrar), en vez de seguir con los saldos a cero. Para recuperarlo: parar el servidor, copiar
+  `nova3_banco.dat.bien` encima de `nova3_banco.dat` y arrancar (se pierde lo movido desde ese arranque); para empezar
+  de cero, borrar `nova3_banco.dat`. A un admin en vanish se le puede hacer un
+  Bizum como a cualquier desconectado, sin que nada lo delate. Ver y cambiar saldos desde el panel llegará más adelante
+  (el código ya tiene la puerta: `Banco.saldo`, `Banco.mover`, `Banco.historial`).
 
 ## Panel de admins
 
@@ -64,9 +93,10 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel.
 | Sección | Qué hace | Quién |
 |---|---|---|
 | **Jugadores** | Los conectados y su rango; dar o quitar el rango a cada uno | Solo op |
-| **Rangos** | Crear, renombrar y borrar rangos: nombre, etiqueta, color y secciones del panel que da | Solo op |
+| **Rangos** | Crear, renombrar y borrar rangos: nombre, etiqueta, color, secciones del panel que da, **qué puede coger en creativo** y quién lo tiene | Solo op |
 | **Vanish** | Un interruptor para ti (ver abajo) | Op, o un rango que la dé |
 | **Mundo** | Hora (amanecer, mediodía, atardecer, medianoche) y clima (despejado, lluvia, tormenta) | Op, o un rango que la dé |
+| **Eventos** | Piñata, aviso a todos y cuenta atrás (ver abajo) | Op, o un rango que la dé |
 
 - **Rangos:** son de Nova 3 (no hace falta LuckPerms). Hasta 32; un jugador tiene como mucho uno. La **etiqueta** del
   rango sale delante del nombre en el chat, en el tabulador y encima de la cabeza, sin tocar los equipos del marcador.
@@ -75,7 +105,30 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel.
   la lista de servidores ni en `/list`, y tus muertes y logros no salen en el chat. **Tu cuerpo se sigue viendo**: no es
   invisibilidad. Los op y quien tenga la sección Vanish te ven marcado con «(vanish)». Se guarda al salir. Tapa, no es
   un secreto total: lo que escribas en el chat se ve, `@a` y los demás selectores te incluyen, y un cliente modificado
-  puede saber que estás. Los minimapas aún no se tapan.
+  puede saber que estás.
+- **Vanish y minimapas:** quien está en vanish no sale en el minimapa de los demás (Xaero's Minimap y World Map,
+  JourneyMap, VoxelMap, FTB Chunks). Va en el cliente y no depende de que el minimapa esté instalado. **No se ha podido
+  probar con los minimapas en marcha**: la primera vez, con cada minimapa que uséis, mirad con dos cuentas que (1) el
+  juego arranca, (2) el que está en vanish no sale en el radar ni en el mapa grande de un jugador normal, (3) sí sale
+  en el de un op y (4) se le sigue viendo en el mundo. Si alguno le enseña, decidlo con la versión del minimapa.
+- **Creativo por rango:** en Rangos → «Permisos» se enciende «Limitar el creativo» y se eligen pestañas enteras del
+  creativo u objetos sueltos. Quien tiene ese rango (y no es op) no puede sacar del creativo nada más: lo comprueba el
+  servidor en cada objeto, también por dentro (cofres con cosas) y al clonar con el clic central. En su pantalla del
+  creativo solo ve lo que puede coger. El servidor guarda la lista de objetos tal como la resolvió el panel del op: si
+  un mod añade objetos a una pestaña marcada entera, hay que abrir el rango y guardar para que entren (el panel avisa).
+  - **Los datos del objeto también cuentan.** Solo pasa lo que el creativo pone de por sí o lo que queda al usar las
+    cosas: desgaste, nombre y descripción, encantamientos hasta su nivel máximo, las pociones del juego, el vuelo de un
+    cohete, el toque de un cuerno, el dibujo de un cuadro o de un estandarte, y cofres con objetos de la lista. Un
+    cofre con botín, un arma con atributos, una poción con efectos a medida o un huevo con otra criatura no pasan.
+  - **La lista guarda objetos, no variantes:** con la poción en la lista valen todas las pociones del juego.
+  - **Con límite, en creativo no se usa ni se coloca lo que no está en la lista**, aunque sea tuyo: no se gastaría.
+  - **Lo que está en la lista es infinito**, y lo que se fabrique o se cambie con ello se consigue igual: hay que
+    elegir la lista contando con eso.
+- **Eventos:** la **piñata** (un jugador conectado suelta chuches cuando otro le pega; un minuto, con barra y cuenta
+  atrás, tope de chuches y botón de parar), el **aviso a todos** (texto corto en grande) y la **cuenta atrás**. Queda
+  en el registro del servidor quién lanza cada uno. La piñata no da ventaja: solo se le anulan los golpes de otros
+  jugadores (una caída o un monstruo le hacen daño como siempre) y mientras lo es no puede hacer daño a otros
+  jugadores. Entre una piñata y la siguiente hay una espera de 2 minutos, y quien no es op no puede elegirse a sí mismo.
 - **Dónde se guarda:** `data/nova3_rangos.dat`, dentro del mundo (rangos, quién tiene cuál y quién está en vanish).
 
 ## Configuración
@@ -87,9 +140,17 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - Un interruptor por cada app del móvil (`movil.<app>.activa`) y por cada sección del panel de admins
   (`panel.<sección>.activa`).
 - El alcance de la linterna (`movil.linterna.alcance`).
+- El creativo por rango (`creativo.por_rango.activo`) y los eventos: un interruptor por evento
+  (`eventos.<evento>.activo`), la piñata (`eventos.pinata.segundos`, 60; `eventos.pinata.chuches_por_segundo`, 4;
+  `eventos.pinata.chuches_total`, 80; la espera entre piñatas `eventos.pinata.espera`, 120 segundos; y la lista
+  `eventos.pinata.chuches`, entre comillas, con el id de cada objeto y `*peso`) y el máximo de la cuenta atrás
+  (`eventos.cuenta.maximo`, 300).
 - Los límites de los chats: largo de un mensaje (`movil.chats.mensaje_largo`, 256), mensajes guardados por chat
   (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
   (`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20).
+- El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
+  (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
+  los cajeros (`banco.cajero.activo`).
 
 ## Compilar desde el código
 

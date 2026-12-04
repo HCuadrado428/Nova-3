@@ -8,8 +8,10 @@
 		"FuenteComandosMixin",
 		"JugadorMixin",
 		"JugadorServidorMixin",
+		"ListaJugadoresInvoker",
 		"ListaJugadoresMixin",
 		"LogrosMixin",
+		"PaqueteListaAccessor",
 		"ServidorMixin"
 	],
 	"injectors": {

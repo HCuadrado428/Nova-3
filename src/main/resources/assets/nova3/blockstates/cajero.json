@@ -1,0 +1,19 @@
+{
+ "variants": {
+  "facing=north": {
+   "model": "nova3:block/cajero"
+  },
+  "facing=east": {
+   "model": "nova3:block/cajero",
+   "y": 90
+  },
+  "facing=south": {
+   "model": "nova3:block/cajero",
+   "y": 180
+  },
+  "facing=west": {
+   "model": "nova3:block/cajero",
+   "y": 270
+  }
+ }
+}

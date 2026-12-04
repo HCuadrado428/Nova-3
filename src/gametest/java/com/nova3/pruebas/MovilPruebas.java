@@ -322,4 +322,49 @@ public class MovilPruebas implements FabricGameTest {
         comprobar(enviado.contains("base/datos"), "las apps sin nada especial ya no mandan sus datos: " + enviado);
         h.succeed();
     }
+
+
+    private static Config configConTexto() {
+        Config c = configDePrueba();
+        c.definirTexto("cosa.lista", "minecraft:cookie*10, minecraft:cake", "La lista de la cosa.");
+        c.definirTexto("cosa.frase", "dice \"hola\" con \\ barra", "Una frase con comillas dentro.");
+        return c;
+    }
+
+    /** Las opciones de texto se escriben entre comillas, para que el archivo sea TOML válido, y se leen con o sin ellas. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void configTextoEntreComillas(GameTestHelper h) throws IOException {
+        Path f = archivoTemporal();
+        Config c = configConTexto();
+        c.cargar(f);
+        List<String> lineas = Files.readAllLines(f);
+        comprobar(lineas.contains("cosa.lista = \"minecraft:cookie*10, minecraft:cake\""), "el texto no se escribe entre comillas: " + lineas);
+        comprobar(lineas.contains("cosa.frase = \"dice \\\"hola\\\" con \\\\ barra\""), "las comillas y barras de dentro no se escapan: " + lineas);
+        comprobar(lineas.contains("cosa.activa = true") && lineas.contains("cosa.alcance = 12"), "los números y los sí/no cambian de forma: " + lineas);
+        comprobar(c.texto("cosa.lista").equals("minecraft:cookie*10, minecraft:cake"), "el valor se queda con las comillas: " + c.texto("cosa.lista"));
+
+        // se vuelve a leer igual, y como está bien escrito no se toca
+        Config d = configConTexto();
+        d.cargar(f);
+        comprobar(d.texto("cosa.lista").equals("minecraft:cookie*10, minecraft:cake") && d.texto("cosa.frase").equals("dice \"hola\" con \\ barra"),
+                "no vuelve igual del archivo: " + d.texto("cosa.lista") + " / " + d.texto("cosa.frase"));
+        comprobar(Files.readAllLines(f).equals(lineas), "reescribe un archivo que estaba bien");
+
+        // un archivo de antes, sin comillas: vale igual, y se deja ya con comillas
+        Files.write(f, List.of("cosa.activa = false", "cosa.alcance = 20", "cosa.lista = minecraft:apple*2, minecraft:bread", "cosa.frase = \"corta\""));
+        Config e = configConTexto();
+        e.cargar(f);
+        comprobar(e.texto("cosa.lista").equals("minecraft:apple*2, minecraft:bread") && e.texto("cosa.frase").equals("corta") && !e.bool("cosa.activa")
+                && e.entero("cosa.alcance") == 20, "no lee un texto sin comillas: " + e.texto("cosa.lista"));
+        lineas = Files.readAllLines(f);
+        comprobar(lineas.contains("cosa.lista = \"minecraft:apple*2, minecraft:bread\"") && lineas.contains("cosa.alcance = 20"),
+                "un texto sin comillas no se deja con comillas: " + lineas);
+
+        // con comillas simples también
+        Files.write(f, List.of("cosa.activa = true", "cosa.alcance = 12", "cosa.lista = 'minecraft:melon_slice'", "cosa.frase = \"\""));
+        Config g = configConTexto();
+        g.cargar(f);
+        comprobar(g.texto("cosa.lista").equals("minecraft:melon_slice") && g.texto("cosa.frase").isEmpty(), "no lee comillas simples o un texto vacío: " + g.texto("cosa.lista"));
+        h.succeed();
+    }
 }

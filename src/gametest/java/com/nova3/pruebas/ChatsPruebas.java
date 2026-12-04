@@ -844,4 +844,40 @@ public class ChatsPruebas implements FabricGameTest {
     private static String peek(Envio e) {
         return new FriendlyByteBuf(e.datos().copy()).readUtf();
     }
+
+
+    /**
+     * Sale del servidor alguien a quien hay que tratar como desconectado (un admin en vanish) después de soltar el
+     * móvil: se conserva lo que había apuntado de su móvil y a los de sus chats no les llega nada.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void salirEnVanishNoSeNota(GameTestHelper h) {
+        ServerPlayer admin = jugador(h, "sv_admin"), vecino = jugador(h, "sv_vecino");
+        Chat c = abrir(h, vecino, admin);
+        comprobar(c != null, "no se abre el chat");
+        decir(vecino, c, "hola");
+        java.util.function.Predicate<UUID> antes = Agenda.comoDesconectado;
+        try {
+            // para comparar: sin vanish, soltar el móvil y salir sí se nota
+            admin.getInventory().clearContent();
+            List<Envio> normal = capturar(() -> Agenda.sale(admin));
+            comprobar(resumen(normal, vecino, c.id) != null && !Agenda.conMovil(admin.server, admin.getUUID()), "sin vanish, salir sin móvil no se nota");
+            comprobar(Agenda.conectado(admin.getUUID()) == null, "después de salir sigue como conectado");
+
+            // vuelve con móvil, entra en vanish, lo suelta y sale
+            movil(admin, true);
+            comprobar(Agenda.conMovil(admin.server, admin.getUUID()), "al volver con móvil no queda apuntado");
+            Agenda.comoDesconectado = quien -> quien.equals(admin.getUUID());
+            admin.getInventory().clearContent();
+            List<Envio> enviado = capturar(() -> Agenda.sale(admin));
+            comprobar(cuantos(enviado, vecino) == 0, "al salir en vanish, al otro le llegan " + cuantos(enviado, vecino) + " cosas");
+            comprobar(datos(h).persona(admin.getUUID()).movil, "al salir en vanish se pierde lo apuntado de su móvil");
+            comprobar(Agenda.conectado(admin.getUUID()) == null, "después de salir en vanish sigue como conectado");
+            Agenda.comoDesconectado = antes;
+            comprobar(Agenda.conMovil(admin.server, admin.getUUID()), "ya fuera, se ha olvidado de que llevaba móvil al salir");
+        } finally {
+            Agenda.comoDesconectado = antes;
+        }
+        h.succeed();
+    }
 }

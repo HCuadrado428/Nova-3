@@ -25,6 +25,10 @@
 		{
 			"config": "nova3.client.mixins.json",
 			"environment": "client"
+		},
+		{
+			"config": "nova3.mapas.mixins.json",
+			"environment": "client"
 		}
 	],
 	"depends": {
