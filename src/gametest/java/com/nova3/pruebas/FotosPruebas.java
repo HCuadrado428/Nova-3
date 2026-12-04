@@ -90,14 +90,16 @@ public class FotosPruebas implements FabricGameTest {
     private static List<Envio> capturar(Runnable que) {
         List<Envio> enviado = new ArrayList<>();
         BiConsumer<ServerPlayer, FriendlyByteBuf> antes = MovilRed.salida;
-        Executor fondoAntes = Fotos.fondo;
+        Executor fondoAntes = Fotos.fondo, discoAntes = Fotos.disco;
         MovilRed.salida = (quien, b) -> enviado.add(new Envio(quien.getUUID(), b.readUtf(), b.readUtf(), b));
         Fotos.fondo = Runnable::run;
+        Fotos.disco = Runnable::run;
         try {
             que.run();
         } finally {
             MovilRed.salida = antes;
             Fotos.fondo = fondoAntes;
+            Fotos.disco = discoAntes;
         }
         return enviado;
     }
@@ -268,18 +270,20 @@ public class FotosPruebas implements FabricGameTest {
         DatosFotos d = DatosFotos.de(s);
         comprobar(d.cuantas(a.getUUID()) == 1, "no queda apuntada en el índice");
         DatosFotos.Foto f = d.pagina(a.getUUID(), Long.MAX_VALUE, 1).get(0);
-        comprobar(Fotos.idValido(f.id) && f.ancho == 400 && f.alto == 300 && f.bytes == datos.length && f.dueno.equals(a.getUUID()),
+        comprobar(Fotos.idValido(f.id) && f.ancho == 400 && f.alto == 300 && f.dueno.equals(a.getUUID()),
                 "se apunta mal: " + f.id + " " + f.ancho + "x" + f.alto);
         try {
             Path carpeta = DatosFotos.carpeta(s);
-            comprobar(Arrays.equals(Files.readAllBytes(carpeta.resolve(f.id + ".jpg")), datos), "el archivo no es la foto que se subió");
+            byte[] guardada = Files.readAllBytes(carpeta.resolve(f.id + ".jpg"));
+            comprobar(guardada.length == f.bytes && Imagenes.leerJpeg(guardada, Fotos.MAX_LADO).getWidth() == 400,
+                    "el archivo no es una foto de las medidas que se subieron");
             byte[] mini = Files.readAllBytes(carpeta.resolve(f.id + ".min.jpg"));
             comprobar(mini.length <= Fotos.MINI_BYTES && Imagenes.leerJpeg(mini, Fotos.MINI_LADO).getWidth() == Fotos.MINI_LADO,
                     "la miniatura no está bien hecha");
         } catch (Exception e) {
             throw new GameTestAssertException("no se pueden leer los archivos de la foto: " + e);
         }
-        comprobar(!d.isDirty(), "el índice no se escribe al disco con la foto");
+        comprobar(d.isDirty(), "el índice no queda marcado para escribirse");
         FriendlyByteBuf nueva = ultimo(enviado, a, "fotos", "nueva");
         comprobar(nueva != null && FotoInfo.leer(nueva).id().equals(f.id), "al dueño no le llega la foto nueva");
         comprobar(Subidas.aMedias(a.getUUID()) == 0, "la subida se queda a medias después de acabar");
@@ -315,9 +319,11 @@ public class FotosPruebas implements FabricGameTest {
             Subidas.reiniciarTopes();
             empezar(a, "foto", 5, buena.length, n);
             trozo(a, 5, 0, Arrays.copyOf(parte(buena, 0), Subidas.TROZO - 1));
+            Subidas.reiniciarTopes();
             empezar(a, "foto", 6, buena.length, n);
             trozo(a, 6, n, new byte[10]);
             // el último más largo de la cuenta
+            Subidas.reiniciarTopes();
             empezar(a, "foto", 8, buena.length, n);
             trozo(a, 8, n - 1, Arrays.copyOf(parte(buena, n - 1), parte(buena, n - 1).length + 1));
         });
@@ -343,14 +349,18 @@ public class FotosPruebas implements FabricGameTest {
     public void demasiadasSubidas(GameTestHelper h) {
         ServerPlayer a = jugador(h, "fs_carla");
         List<Envio> e = capturar(() -> {
+            Subidas.reiniciarTopes();
             empezar(a, "foto", 1, 1000, 1);
+            Subidas.reiniciarTopes();
             empezar(a, "foto", 2, 1000, 1);
+            Subidas.reiniciarTopes();
             empezar(a, "foto", 3, 1000, 1);
         });
         comprobar(resultado(e, a, 1).equals("sigue") && resultado(e, a, 2).equals("sigue"), "no se pueden empezar dos subidas");
         comprobar(resultado(e, a, 3).equals(Subidas.MUCHAS), "se puede empezar una tercera: " + resultado(e, a, 3));
         List<Envio> e2 = capturar(() -> {
             pedir(a, "camara", "cancelar", b -> b.writeVarInt(1));
+            Subidas.reiniciarTopes();
             empezar(a, "foto", 4, 1000, 1);
         });
         comprobar(resultado(e2, a, 4).equals("sigue"), "al cancelar no queda sitio");
@@ -489,6 +499,13 @@ public class FotosPruebas implements FabricGameTest {
         comprobar(puedeBajar(h, b, "fotos", id), "alguien del grupo no puede bajar la foto que se mandó");
         comprobar(puedeBajar(h, b, "chats", id), "con la app Chats no se puede bajar una foto de un chat");
         comprobar(!puedeBajar(h, c, "fotos", id), "alguien que no está en el grupo puede bajar la foto");
+        List<Envio> enteraB = pedirFoto(h, b, "fotos", id, true);
+        try {
+            comprobar(Arrays.equals(bajado(enteraB, b, "f:" + id), Files.readAllBytes(DatosFotos.carpeta(s).resolve(id + ".jpg"))),
+                    "alguien del grupo no baja la foto entera");
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("no se puede leer la foto: " + e);
+        }
 
         Chats.salir(b, grupo.id);
         comprobar(!puedeBajar(h, b, "fotos", id), "quien se ha salido del grupo sigue pudiendo bajar la foto");
@@ -615,6 +632,242 @@ public class FotosPruebas implements FabricGameTest {
         comprobar(p3.readList(FotoInfo::leer).isEmpty(), "en mi galería salen fotos de otro");
         // se limpia: son fotos sin archivo
         for (DatosFotos.Foto f : d.pagina(a.getUUID(), Long.MAX_VALUE, 100)) d.quitar(f);
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ lo que pidió la revisión
+
+    /** Un JPEG con un comentario enorme pegado: se acepta la imagen, pero lo guardado ya no lleva el comentario. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void seGuardaSinLoPegado(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "fl_ana");
+        byte[] limpio = degradado(200, 150);
+        byte[] marca = "NOVA3SECRETO".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] relleno = new byte[20_000];
+        for (int i = 0; i < relleno.length; i++) relleno[i] = marca[i % marca.length];
+        // SOI, un segmento COM (FFFE + largo) con el relleno, y el resto del JPEG
+        byte[] conCom = new byte[limpio.length + 4 + relleno.length];
+        conCom[0] = (byte) 0xFF;
+        conCom[1] = (byte) 0xD8;
+        conCom[2] = (byte) 0xFF;
+        conCom[3] = (byte) 0xFE;
+        conCom[4] = (byte) ((relleno.length + 2) >> 8);
+        conCom[5] = (byte) ((relleno.length + 2) & 0xFF);
+        System.arraycopy(relleno, 0, conCom, 6, relleno.length);
+        System.arraycopy(limpio, 2, conCom, 6 + relleno.length, limpio.length - 2);
+        comprobar(subir(a, 1, conCom).equals("hecha"), "un JPEG con un comentario no se acepta");
+        DatosFotos.Foto f = DatosFotos.de(servidor(h)).pagina(a.getUUID(), Long.MAX_VALUE, 1).get(0);
+        try {
+            byte[] guardada = Files.readAllBytes(DatosFotos.carpeta(servidor(h)).resolve(f.id + ".jpg"));
+            String texto = new String(guardada, java.nio.charset.StandardCharsets.ISO_8859_1);
+            comprobar(!texto.contains("NOVA3SECRETO"), "lo que venía pegado a la foto se ha guardado");
+            comprobar(guardada.length < conCom.length, "lo guardado no es la foto limpia");
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("no se puede leer la foto: " + e);
+        }
+        h.succeed();
+    }
+
+    /** Unos pocos bytes que dicen medir 60000×60000 se rechazan por la cabecera, sin descomprimirlos. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void cabeceraMentirosa(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "fc_ana");
+        byte[] mentira = degradado(32, 32);
+        boolean cambiado = false;
+        for (int i = 2; i + 8 < mentira.length; i++) {
+            int m = mentira[i + 1] & 0xFF;
+            if ((mentira[i] & 0xFF) == 0xFF && (m == 0xC0 || m == 0xC1 || m == 0xC2)) {
+                // FFC0 largo(2) precisión(1) alto(2) ancho(2)
+                mentira[i + 5] = (byte) 0xEA;
+                mentira[i + 6] = (byte) 0x60;
+                mentira[i + 7] = (byte) 0xEA;
+                mentira[i + 8] = (byte) 0x60;
+                cambiado = true;
+                break;
+            }
+        }
+        comprobar(cambiado, "no se encuentra la cabecera del JPEG de prueba");
+        long antes = System.nanoTime();
+        String motivo;
+        try {
+            Imagenes.leerJpeg(mentira, Fotos.MAX_LADO);
+            motivo = "aceptado";
+        } catch (Imagenes.NoVale e) {
+            motivo = e.getMessage();
+        }
+        long ms = (System.nanoTime() - antes) / 1_000_000L;
+        comprobar(motivo.equals("medidas"), "un JPEG que dice medir 60000x60000 no se rechaza por sus medidas: " + motivo);
+        comprobar(ms < 500, "rechazarlo ha tardado " + ms + " ms: parece que se ha descomprimido");
+        comprobar(subir(a, 1, mentira).equals("medidas"), "subido, se acepta");
+        comprobar(DatosFotos.de(servidor(h)).cuantas(a.getUUID()) == 0, "se ha guardado");
+        h.succeed();
+    }
+
+    /** Cuando las fotos de todos llegan al tope total, nadie guarda más. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void topeTotal(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "ft_ana");
+        DatosFotos d = DatosFotos.de(servidor(h));
+        // una foto de mentira (solo en el índice) que ocupa más que el tope de 1 MB
+        DatosFotos.Foto enorme = d.nueva("ffff0000ffff0000", UUID.nameUUIDFromBytes("ft_otro".getBytes()), 1, 2 * 1024 * 1024, 10, 10);
+        try {
+            conOpcion(Fotos.MAX_TOTAL_MB, 1, () ->
+                    comprobar(subir(a, 1, degradado(100, 100)).equals(Fotos.LLENO), "con el disco al tope se guarda otra foto"));
+        } finally {
+            d.quitar(enorme);
+        }
+        comprobar(d.cuantas(a.getUUID()) == 0, "con el tope total lleno ha entrado una foto");
+        comprobar(subir(a, 2, degradado(100, 100)).equals("hecha"), "al dejar sitio no se puede guardar");
+        h.succeed();
+    }
+
+    /** Cada jugador empieza como mucho una subida de foto cada poco tiempo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void ritmoDeFotos(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "fr_ana");
+        comprobar(subir(a, 1, degradado(100, 100)).equals("hecha"), "la primera foto no se guarda");
+        byte[] otra = degradado(100, 100);
+        List<Envio> e = capturar(() -> empezar(a, "foto", 2, otra.length, Subidas.trozos(otra.length)));
+        comprobar(resultado(e, a, 2).equals(Subidas.ESPERA), "se puede empezar otra foto justo después: " + resultado(e, a, 2));
+        h.succeed();
+    }
+
+    /** El servidor dice qué trozo falta (para que el cliente lo reenvíe), y una subida no dura más de su vida máxima. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void trozoQueFaltaYVidaMaxima(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "fv2_ana");
+        LongSupplier antes = Subidas.ahora;
+        long[] reloj = {9_000_000L};
+        Subidas.ahora = () -> reloj[0];
+        try {
+            byte[] datos = ruido(400, 300, 5);
+            int n = Subidas.trozos(datos.length);
+            List<Envio> e = capturar(() -> {
+                Subidas.reiniciarTopes();
+                empezar(a, "foto", 1, datos.length, n);
+                trozo(a, 1, 0, parte(datos, 0));
+                trozo(a, 1, 2, parte(datos, 2));
+            });
+            FriendlyByteBuf ultima = null;
+            for (Envio x : e)
+                if (x.es(a, "camara", "subida")) ultima = x.leer();
+            comprobar(ultima != null && ultima.readVarInt() == 1 && ultima.readVarInt() == Subidas.SIGUE, "no contesta a los trozos");
+            comprobar(ultima.readVarInt() == 2 && ultima.readVarInt() == 1, "no dice que falta el trozo 1");
+            // sigue mandando (nunca caduca por estar parada), pero pasa de la vida máxima
+            for (long t = 0; t <= Subidas.VIDA_MAX_MS; t += 20_000L) {
+                reloj[0] += 20_000L;
+                capturar(() -> {
+                    Subidas.reiniciarTopes();
+                    trozo(a, 1, 0, parte(datos, 0));
+                });
+            }
+            List<Envio> e2 = capturar(() -> Subidas.revisar(servidor(h)));
+            comprobar(resultado(e2, a, 1).equals(Subidas.CADUCADA), "una subida que dura más de la vida máxima no se corta");
+            comprobar(Subidas.aMedias(a.getUUID()) == 0, "la subida cortada sigue ocupando sitio");
+        } finally {
+            Subidas.ahora = antes;
+        }
+        h.succeed();
+    }
+
+    /** Con la app Chats apagada no se puede mandar una foto a un chat. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void conChatsApagados(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "fa_ana"), b = jugador(h, "fa_beto");
+        String id = foto(h, a, 1);
+        Chat c = Chats.abrirPrivado(a, b.getUUID());
+        comprobar(Config.SERVIDOR.fijar("movil.chats.activa", "false"), "no existe el interruptor de los chats");
+        try {
+            comprobar(!mandar(a, id, c.id), "con la app Chats apagada se manda una foto");
+            comprobar(c.mensajes.isEmpty(), "con la app Chats apagada llega un mensaje");
+        } finally {
+            Config.SERVIDOR.fijar("movil.chats.activa", "true");
+        }
+        comprobar(mandar(a, id, c.id), "con la app Chats encendida no se manda");
+        h.succeed();
+    }
+
+    /** La cola de bajadas: tope por jugador, «ya está pendiente» y que se tira al salir. Y lo que se está leyendo no se lee dos veces. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void colaDeBajadas(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "fq_ana");
+        comprobar(!Bajadas.mandar(a, "fotos", "x", new byte[Bajadas.MAX_EN_COLA + 1]), "cabe más del tope en la cola");
+        comprobar(Bajadas.mandar(a, "fotos", "uno", new byte[3 * 1024 * 1024]), "no cabe algo que sí cabe");
+        comprobar(!Bajadas.mandar(a, "fotos", "dos", new byte[2 * 1024 * 1024]), "la cola se pasa del tope");
+        comprobar(Bajadas.pendiente(a.getUUID(), "fotos", "uno") && !Bajadas.pendiente(a.getUUID(), "fotos", "dos"), "no se sabe qué está pendiente");
+        Bajadas.olvidar(a.getUUID());
+        comprobar(Bajadas.enCola(a.getUUID()) == 0 && !Bajadas.pendiente(a.getUUID(), "fotos", "uno"), "al salir no se tira la cola");
+
+        String id = foto(h, a, 1);
+        List<Runnable> enEspera = new ArrayList<>();
+        Executor antes = Fotos.disco;
+        Fotos.disco = enEspera::add;
+        BiConsumer<ServerPlayer, FriendlyByteBuf> salidaAntes = MovilRed.salida;
+        MovilRed.salida = (quien, b) -> {};
+        try {
+            pedir(a, "fotos", "ver", b -> b.writeUtf(id));
+            pedir(a, "fotos", "ver", b -> b.writeUtf(id));
+            comprobar(enEspera.size() == 1 && Fotos.leyendo() == 1, "la misma foto se lee dos veces a la vez: " + enEspera.size());
+            for (Runnable r : enEspera) r.run();
+            comprobar(Fotos.leyendo() == 0 && Bajadas.pendiente(a.getUUID(), "fotos", "f:" + id), "al acabar de leer no se pone en cola");
+        } finally {
+            Fotos.disco = antes;
+            MovilRed.salida = salidaAntes;
+            Bajadas.olvidar(a.getUUID());
+        }
+        h.succeed();
+    }
+
+    /** Al arrancar se borran los archivos sueltos de la carpeta de fotos, pero solo si el índice se leyó bien. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void limpiezaDeLaCarpeta(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "fk_ana");
+        MinecraftServer s = servidor(h);
+        String id = foto(h, a, 1);
+        Path carpeta = DatosFotos.carpeta(s), suelta = carpeta.resolve("0000000000c0ffee.jpg"), temporal = carpeta.resolve("algo.jpg.tmp"),
+                otra = carpeta.resolve("leeme.txt");
+        try {
+            Files.write(suelta, new byte[]{1, 2, 3});
+            Files.write(temporal, new byte[]{1, 2, 3});
+            Files.write(otra, new byte[]{1});
+            capturar(() -> Fotos.limpiarCarpeta(s, false));
+            comprobar(Files.exists(suelta) && Files.exists(temporal), "con el índice sin leer bien se borran archivos");
+            capturar(() -> Fotos.limpiarCarpeta(s, true));
+            comprobar(!Files.exists(suelta) && !Files.exists(temporal), "no se borran los archivos sueltos");
+            comprobar(Files.exists(carpeta.resolve(id + ".jpg")) && Files.exists(carpeta.resolve(id + ".min.jpg")), "se ha borrado una foto del índice");
+            comprobar(Files.exists(otra), "se ha borrado algo que no es de las fotos");
+            Files.deleteIfExists(otra);
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("no se pueden escribir los archivos de prueba: " + e);
+        }
+        h.succeed();
+    }
+
+    /** Con {@code dias_sin_entrar}, las fotos de quien lleva más días sin entrar se borran (y con 0, nunca). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void fotosDeQuienNoEntra(GameTestHelper h) {
+        MinecraftServer s = servidor(h);
+        UUID viejo = UUID.nameUUIDFromBytes("fd_viejo".getBytes()), nuevo = UUID.nameUUIDFromBytes("fd_nuevo".getBytes());
+        DatosChats dc = DatosChats.de(s);
+        dc.recordar(viejo, "fd_viejo", false).visto = System.currentTimeMillis() - 40L * 86_400_000L;
+        dc.recordar(nuevo, "fd_nuevo", false).visto = System.currentTimeMillis() - 2L * 86_400_000L;
+        List<Envio> e = capturar(() -> {
+            try {
+                Fotos.guardarYa(s, viejo, degradado(64, 64));
+                Fotos.guardarYa(s, nuevo, degradado(64, 64));
+            } catch (Exception x) {
+                throw new GameTestAssertException("no se pueden preparar las fotos: " + x);
+            }
+            conOpcion(Fotos.DIAS_SIN_ENTRAR, 0, () -> Fotos.limpiarViejas(s));
+        });
+        DatosFotos d = DatosFotos.de(s);
+        comprobar(d.cuantas(viejo) == 1 && d.cuantas(nuevo) == 1, "con 0 días se borran fotos");
+        String delViejo = d.pagina(viejo, Long.MAX_VALUE, 1).get(0).id;
+        capturar(() -> conOpcion(Fotos.DIAS_SIN_ENTRAR, 30, () -> Fotos.limpiarViejas(s)));
+        comprobar(d.cuantas(viejo) == 0, "no se borran las fotos de quien lleva 40 días sin entrar");
+        comprobar(!Files.exists(DatosFotos.carpeta(s).resolve(delViejo + ".jpg")), "su archivo sigue en el disco");
+        comprobar(d.cuantas(nuevo) == 1, "se borran las de quien entró hace 2 días");
+        capturar(() -> comprobar(Fotos.borrarTodasDe(s, nuevo) == 1 && d.cuantas(nuevo) == 0, "borrarTodasDe no las borra"));
         h.succeed();
     }
 }
