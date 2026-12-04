@@ -5,7 +5,11 @@ No es un diseño: es la lista de la que se partirá.
 
 ## Lo que ha dicho el dueño
 
-_(todavía nada)_
+- **Un panel** (pantalla dentro del juego) para los comandos, en vez de escribirlos. (2026-12-04)
+- Desde el panel, **añadir y quitar rangos** con facilidad.
+- **Vanish**: que un admin no aparezca como conectado ni se le vea, pero esté ahí. Que **se le vea si está haciendo
+  rol** (poder elegir cuándo se le ve).
+- **Activar eventos** desde el panel.
 
 ## Lo que ya queda preparado en el código
 
