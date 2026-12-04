@@ -35,11 +35,16 @@ No es un diseño: es la lista de la que se partirá.
 - Comandos para el tiempo (hora y clima) y cosas propias del servidor. Ejemplo del dueño: convertir a un jugador en
   **piñata** y que suelte chuches cuando le pegan.
 
+**Más respuestas (2026-12-04)**
+- Bloques por rango: los deciden ellos desde el panel, eligiendo **pestañas enteras del creativo o bloques sueltos de
+  una pestaña**.
+- Minimapas: no hay un mod fijo. Hay que **intentar taparlos desde el cliente con cualquier minimapa**.
+
 ## Dudas apuntadas por quien lo construye
 
-- Minimapas: los mods de minimapa dibujan a los jugadores que el cliente tiene cerca. Ocultar a alguien del minimapa
-  y que se siga viendo en el mundo depende de cada mod (Xaero, JourneyMap...): hay que saber cuál se usa.
-- "Solo bloques decorativos o naturales" para constructores: hace falta decidir cómo se define esa lista.
+- Minimapas: no existe una forma única que valga para todos los mods. Lo realista es cubrir los más usados (Xaero,
+  JourneyMap, VoxelMap) con lo que cada uno permite, y decir claro cuáles quedan cubiertos y cuáles no. Un jugador
+  con un cliente modificado siempre podrá ver a quien su juego tiene cerca: el vanish tapa, no es un secreto total.
 
 ## Lo que ya queda preparado en el código
 
