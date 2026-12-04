@@ -21,6 +21,7 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Equipable;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -218,5 +219,36 @@ public class PeluchesPruebas implements FabricGameTest {
                     "la vaca tiene " + vaca.getHealth() + " de vida de " + vaca.getMaxHealth());
             h.succeed();
         });
+    }
+
+    // ---- fantasmas ----
+
+    /** Para espantar a los fantasmas vale llevarlo en cualquier sitio: inventario, cabeza o mano secundaria. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void llevaPelucheMiraTodoElCuerpo(GameTestHelper h) {
+        ItemStack peluche = new ItemStack(Peluches.OBJETOS.get("nova"));
+
+        Player vacio = h.makeMockPlayer();
+        comprobar(!Peluches.llevaPeluche(vacio), "sin nada encima dice que lleva peluche");
+
+        Player conManzana = h.makeMockPlayer();
+        conManzana.getInventory().setItem(5, new ItemStack(Items.APPLE));
+        comprobar(!Peluches.llevaPeluche(conManzana), "una manzana no es un peluche");
+
+        Player enInventario = h.makeMockPlayer();
+        enInventario.getInventory().setItem(20, peluche.copy());
+        comprobar(Peluches.llevaPeluche(enInventario), "no lo ve en el inventario");
+
+        Player enCabeza = h.makeMockPlayer();
+        enCabeza.setItemSlot(EquipmentSlot.HEAD, peluche.copy());
+        comprobar(Peluches.llevaPeluche(enCabeza), "no lo ve en la cabeza");
+
+        Player enOtraMano = h.makeMockPlayer();
+        enOtraMano.setItemInHand(InteractionHand.OFF_HAND, peluche.copy());
+        comprobar(Peluches.llevaPeluche(enOtraMano), "no lo ve en la mano secundaria");
+
+        comprobar(Peluches.esPeluche(peluche) && !Peluches.esPeluche(ItemStack.EMPTY)
+                && !Peluches.esPeluche(new ItemStack(Items.APPLE)), "esPeluche se equivoca");
+        h.succeed();
     }
 }
