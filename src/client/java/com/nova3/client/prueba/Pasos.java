@@ -41,6 +41,7 @@ final class Pasos {
         chats();
         banco();
         camara();
+        mapa();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -1158,5 +1159,131 @@ final class Pasos {
                     com.nova3.client.movil.fotos.FotosCliente.Forma.GRANDE) != null);
             Minecraft.getInstance().setScreen(null);
         });
+    }
+
+    // ------------------------------------------------------------------ mapa, ubicación y GPS (capturas 160 a 189)
+
+    /** El sitio (relativo al origen) del punto «Base»: en el aire, a la altura del escenario, al noreste. */
+    private static final int BASE_X = 30, BASE_Z = -25;
+
+    private static com.nova3.client.movil.mapa.VistaMapa vistaMapa() {
+        if (!(pantallaMovil().vista() instanceof com.nova3.client.movil.mapa.VistaMapa v))
+            throw new IllegalStateException("no se está viendo el mapa: " + pantallaMovil().vista());
+        return v;
+    }
+
+    private static com.nova3.movil.mapa.Punto puntoLlamado(String nombre) {
+        return com.nova3.client.movil.mapa.MapaCliente.PUNTOS.values().stream().filter(p -> p.nombre().equals(nombre)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("no tengo ningún punto llamado " + nombre + ": " + com.nova3.client.movil.mapa.MapaCliente.PUNTOS.values()));
+    }
+
+    private static void mapa() {
+        final int w = com.nova3.client.movil.Vista.W, h = com.nova3.client.movil.Vista.H, abajo = com.nova3.client.movil.Vista.ABAJO;
+        Minecraft mc = Minecraft.getInstance();
+
+        // tres puntos guardados (uno en el Nether) y Ana, que me comparte su ubicación desde un poco más allá
+        sin("mapa_preparar", 40, () -> {
+            mc.setScreen(null);
+            enServidor(sp -> {
+                net.minecraft.server.MinecraftServer s = sp.server;
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                com.nova3.movil.chats.Agenda.revisar(sp);
+                mirar(sp, 20.0F);
+                com.nova3.movil.mapa.Ubicacion.parar(sp, com.nova3.movil.mapa.Ubicacion.TODOS);
+                BlockPos o = origen(sp);
+                String mundo = "minecraft:overworld";
+                com.nova3.movil.mapa.Mapa.reiniciarTopes();
+                PruebaCI.comprobar("no se guarda el punto Base", com.nova3.movil.mapa.Mapa.guardar(sp, "Base", 3, o.getX() + BASE_X, ALTURA, o.getZ() + BASE_Z, mundo) != null);
+                PruebaCI.comprobar("no se guarda el punto Mina", com.nova3.movil.mapa.Mapa.guardar(sp, "Mina", 0, o.getX() - 45, 60, o.getZ() + 40, mundo) != null);
+                PruebaCI.comprobar("no se guarda el punto del Nether", com.nova3.movil.mapa.Mapa.guardar(sp, "Portal", 6, o.getX() / 8, 70, o.getZ() / 8, "minecraft:the_nether") != null);
+                ServerPlayer ana = net.fabricmc.fabric.api.entity.FakePlayer.get(sp.serverLevel(), new com.mojang.authlib.GameProfile(persona("Ana"), "Ana"));
+                ana.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                com.nova3.movil.chats.Agenda.revisar(ana);
+                ana.setPos(o.getX() - 30.5, 70, o.getZ() - 35.5);
+                com.nova3.movil.mapa.Ubicacion.parar(ana, com.nova3.movil.mapa.Ubicacion.TODOS);
+                PruebaCI.comprobar("Ana no puede compartirme su ubicación", com.nova3.movil.mapa.Ubicacion.compartir(ana, sp.getUUID(), 30));
+                com.nova3.movil.mapa.Ubicacion.actualizar(s);
+            });
+        });
+
+        // lo explorado: tiene que verse el terreno de alrededor, no un cuadrado vacío
+        paso("160_mapa", 40, () -> {
+            int explorados = com.nova3.client.movil.mapa.Explorado.explorados(mc.player.getBlockX(), mc.player.getBlockZ(), 48);
+            com.nova3.Nova3.LOG.info("[PruebaCI] mapa: {} columnas exploradas alrededor; {}", explorados, com.nova3.client.movil.mapa.Explorado.resumen());
+            PruebaCI.comprobar("alrededor del jugador casi no hay nada explorado: " + explorados, explorados > 97 * 97 / 2);
+            var amiga = com.nova3.client.movil.mapa.MapaCliente.RECIBIDAS.get(persona("Ana"));
+            PruebaCI.comprobar("no ha llegado la ubicación de Ana: " + amiga, amiga != null && amiga.hay() && amiga.directo());
+            PruebaCI.comprobar("no han llegado mis puntos", com.nova3.client.movil.mapa.MapaCliente.PUNTOS.size() == 3);
+            abrirApp("mapa");
+        });
+        paso("161_mapa_lejos", 30, () -> {
+            PruebaCI.comprobar("el mapa no ha creado ninguna textura", com.nova3.client.movil.mapa.Explorado.enMemoria()[1] > 0);
+            vistaMapa().rueda(w / 2.0, 100, -1);
+            vistaMapa().rueda(w / 2.0, 100, -1);
+        });
+        // de vuelta a cerca y se toca un sitio del mapa: su tarjeta
+        paso("162_mapa_sitio", 15, () -> {
+            vistaMapa().rueda(w / 2.0, 100, 1);
+            vistaMapa().rueda(w / 2.0, 100, 1);
+            vistaMapa().rueda(w / 2.0, 100, 1);
+            pantallaMovil().vista().clic(40, 70, 0);
+            pantallaMovil().vista().soltar(40, 70, 0);
+            PruebaCI.comprobar("tocar el mapa no marca el sitio: " + vistaMapa().elegido(), vistaMapa().elegido().equals("SITIO"));
+        });
+        // «Guardar» en la tarjeta: la pantalla del punto nuevo
+        paso("163_mapa_nuevo_punto", 10, () -> {
+            pantallaMovil().vista().clic(96, h - abajo - 44 - 4 + 26 + 6, 0);
+            PruebaCI.comprobar("«Guardar» no abre el punto nuevo", pantallaMovil().vista() instanceof com.nova3.client.movil.mapa.VistaPunto);
+            teclear("Cueva de hierro");
+            ((com.nova3.client.movil.mapa.VistaPunto) pantallaMovil().vista()).color(5);
+        });
+        paso("164_mapa_punto_guardado", 20, () -> ((com.nova3.client.movil.mapa.VistaPunto) pantallaMovil().vista()).guardar());
+        paso("165_mapa_amiga", 15, () -> {
+            PruebaCI.comprobar("el punto nuevo no ha vuelto del servidor", com.nova3.client.movil.mapa.MapaCliente.PUNTOS.size() == 4
+                    && puntoLlamado("Cueva de hierro").color() == 5);
+            vistaMapa().enfocar(com.nova3.client.movil.mapa.MapaCliente.RECIBIDAS.get(persona("Ana")));
+        });
+        paso("166_mapa_mis_puntos", 10, () -> pantallaMovil().abrir(new com.nova3.client.movil.mapa.VistaPuntos(vistaMapa())));
+        paso("167_mapa_ubicacion", 10, () -> {
+            pantallaMovil().atras();
+            vistaMapa().clicCabecera();
+            PruebaCI.comprobar("la cabecera del mapa no abre la ubicación", pantallaMovil().vista() instanceof com.nova3.client.movil.mapa.VistaUbicacion);
+        });
+        // desde el chat con Ana: el botón de la cabecera
+        paso("168_compartir_desde_chat", 20, () -> {
+            abrirVista(new com.nova3.client.movil.chats.VistaChat(chatLlamado("Ana")));
+            PruebaCI.comprobar("el chat con Ana no tiene el botón de compartir", pantallaMovil().vista().glifoCabecera() == com.nova3.client.movil.mapa.MapaCliente.G_PIN);
+            pantallaMovil().vista().clicCabecera();
+            PruebaCI.comprobar("el botón del chat no abre el compartir", pantallaMovil().vista() instanceof com.nova3.client.movil.mapa.VistaCompartir);
+        });
+        paso("169_compartiendo", 20, () -> {
+            ((com.nova3.client.movil.mapa.VistaCompartir) pantallaMovil().vista()).compartir(30);
+            pantallaMovil().abrir(new com.nova3.client.movil.mapa.VistaUbicacion(new com.nova3.client.movil.mapa.VistaMapa()));
+        });
+        // el GPS hacia la Base, con el móvil guardado
+        paso("170_gps_hud", 20, () -> {
+            PruebaCI.comprobar("no se comparte con Ana", com.nova3.client.movil.mapa.MapaCliente.mia(persona("Ana")) != null);
+            enServidor(sp -> PruebaCI.comprobar("el servidor no tiene la ubicación compartida con Ana",
+                    com.nova3.movil.mapa.DatosMapa.de(sp.server).compartida(sp.getUUID(), persona("Ana")) != null));
+            com.nova3.client.movil.mapa.MapaCliente.irA(puntoLlamado("Base"));
+            mc.setScreen(null);
+        });
+        paso("171_gps_otra_dimension", 15, () -> com.nova3.client.movil.mapa.MapaCliente.irA(puntoLlamado("Portal")));
+        sin("gps_llegar", 25, () -> {
+            com.nova3.client.movil.mapa.MapaCliente.irA(puntoLlamado("Base"));
+            enServidor(sp -> {
+                BlockPos o = origen(sp);
+                sp.teleportTo(sp.serverLevel(), o.getX() + BASE_X + 0.5D, ALTURA, o.getZ() + BASE_Z + 0.5D, 180.0F, 20.0F);
+            });
+        });
+        paso("172_gps_llegado", 5, () -> PruebaCI.comprobar("al llegar no se quita el GPS", com.nova3.client.movil.mapa.MapaCliente.destino == null));
+        sin("mapa_fin", 10, () -> enServidor(sp -> {
+            com.nova3.movil.mapa.Ubicacion.parar(sp, com.nova3.movil.mapa.Ubicacion.TODOS);
+            ServerPlayer ana = net.fabricmc.fabric.api.entity.FakePlayer.get(sp.serverLevel(), new com.mojang.authlib.GameProfile(persona("Ana"), "Ana"));
+            com.nova3.movil.mapa.Ubicacion.parar(ana, com.nova3.movil.mapa.Ubicacion.TODOS);
+            BlockPos o = new BlockPos(sp.getBlockX() - BASE_X, ALTURA, sp.getBlockZ() - BASE_Z);
+            sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 180.0F, 20.0F);
+        }));
     }
 }

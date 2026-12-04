@@ -137,15 +137,41 @@ public class VistaChat extends Vista {
         return Component.literal(r == null ? "" : r.nombre());
     }
 
+    /**
+     * Un botón que otra app pone en la cabecera de los chats entre dos (el mapa: compartir la ubicación con esa
+     * persona). Así esa app no toca esta vista.
+     *
+     * @param glifo   el glifo del botón ({@code Ui.G_*})
+     * @param visible si sale en ese chat
+     * @param alTocar qué hace al tocarlo
+     */
+    public record BotonCabecera(int glifo, java.util.function.Predicate<Resumen> visible,
+                                java.util.function.BiConsumer<com.nova3.client.movil.MovilScreen, Resumen> alTocar) {}
+
+    /** El botón de los chats entre dos, o null. */
+    public static BotonCabecera botonPrivado;
+
+    private BotonCabecera boton(Resumen r) {
+        return r != null && !r.grupo() && botonPrivado != null && botonPrivado.visible().test(r) ? botonPrivado : null;
+    }
+
     @Override
     public int glifoCabecera() {
         Resumen r = resumen();
-        return r != null && r.grupo() ? Ui.G_GRUPO : -1;
+        if (r != null && r.grupo()) return Ui.G_GRUPO;
+        BotonCabecera b = boton(r);
+        return b != null ? b.glifo() : -1;
     }
 
     @Override
     public void clicCabecera() {
-        movil.abrir(new VistaGrupo(chat));
+        Resumen r = resumen();
+        if (r != null && r.grupo()) {
+            movil.abrir(new VistaGrupo(chat));
+            return;
+        }
+        BotonCabecera b = boton(r);
+        if (b != null) b.alTocar().accept(movil, r);
     }
 
     @Override
