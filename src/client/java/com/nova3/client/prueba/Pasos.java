@@ -1526,7 +1526,7 @@ final class Pasos {
         });
 
         // el Nether: una sala escondida bajo la roca no sale en el mapa; la cueva en la que se está, sí
-        sin("nether_preparar", 80, () -> {
+        sin("nether_preparar", 200, () -> {
             mc.setScreen(null);
             enServidor(sp -> {
                 antesDelNether[0] = sp.getBlockX();
