@@ -1,0 +1,26 @@
+package com.nova3.registro;
+
+import com.nova3.Nova3;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
+
+/** Los sonidos del mod. Cada uno tiene su entrada en {@code assets/nova3/sounds.json}. */
+public final class Sonidos {
+
+    private Sonidos() {}
+
+    public static final SoundEvent PEL_CHIRRIDO = registrar("pel_chirrido");
+    public static final SoundEvent PEL_ABRAZO = registrar("pel_abrazo");
+    public static final SoundEvent PEL_CANSADO = registrar("pel_cansado");
+    public static final SoundEvent PEL_POF = registrar("pel_pof");
+
+    private static SoundEvent registrar(String nombre) {
+        ResourceLocation id = Nova3.id(nombre);
+        return Registry.register(BuiltInRegistries.SOUND_EVENT, id, SoundEvent.createVariableRangeEvent(id));
+    }
+
+    /** No hace nada: llamarlo carga la clase y, con ella, registra los sonidos. */
+    public static void registrar() {}
+}

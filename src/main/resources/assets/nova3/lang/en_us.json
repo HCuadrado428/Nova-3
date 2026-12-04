@@ -1,3 +1,18 @@
 {
-  "itemGroup.nova3.principal": "Nova 3"
+  "itemGroup.nova3.principal": "Nova 3",
+  "block.nova3.peluche_doug": "Doug Plushie",
+  "block.nova3.peluche_nikki": "Nikki Plushie",
+  "block.nova3.peluche_aaron": "Aaron Plushie",
+  "block.nova3.peluche_nova": "Nova Plushie",
+  "block.nova3.peluche_yayi": "Yayi Plushie",
+  "block.nova3.peluche_cloud": "Cloud Plushie",
+  "block.nova3.peluche_kyo": "Kyo Plushie",
+  "tooltip.nova3.peluche.ayuda1": "Right click squeezes it and it squeaks. Squeeze too much and it tires out, dropping in pitch.",
+  "tooltip.nova3.peluche.ayuda2": "Crouch to hug it. In hand, aiming at the air: right click throws it, crouching wears it as a hat.",
+  "tooltip.nova3.peluche.ayuda3": "Carry it and phantoms leave you alone.",
+  "entity.nova3.peluche_vuelo": "Thrown Plushie",
+  "subtitles.nova3.pel_chirrido": "Plushie squeaks",
+  "subtitles.nova3.pel_abrazo": "Plushie hug",
+  "subtitles.nova3.pel_cansado": "Plushie deflates",
+  "subtitles.nova3.pel_pof": "Plushie flops down"
 }

@@ -121,7 +121,7 @@ O=$MISC/src/main/resources; D=src/main/resources
 mkdir -p $D/assets/nova3/{blockstates,models/block,models/item,textures/block,sounds} $D/data/nova3/loot_tables/blocks
 for n in doug nikki aaron nova yayi cloud kyo; do
   cp $O/assets/miscelanea/blockstates/peluche_$n.json $D/assets/nova3/blockstates/
-  cp $O/assets/miscelanea/models/block/peluche_$n{,_22,_45,_m22}.json $D/assets/nova3/models/block/
+  cp $O/assets/miscelanea/models/block/peluche_${n}{,_22,_45,_m22}.json $D/assets/nova3/models/block/
   cp $O/assets/miscelanea/models/item/peluche_$n.json $D/assets/nova3/models/item/
   cp $O/assets/miscelanea/textures/block/peluche_$n.png $D/assets/nova3/textures/block/
   cp $O/data/miscelanea/loot_tables/blocks/peluche_$n.json $D/data/nova3/loot_tables/blocks/

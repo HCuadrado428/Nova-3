@@ -27,7 +27,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: nova3
-          path: build/libs/
+          # solo el mod: el .jar de fuentes no se pone en la carpeta mods
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
       - name: Subir el informe de pruebas
         if: always()
         uses: actions/upload-artifact@v7

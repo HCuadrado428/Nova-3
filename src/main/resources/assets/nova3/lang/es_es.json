@@ -1,3 +1,18 @@
 {
-  "itemGroup.nova3.principal": "Nova 3"
+  "itemGroup.nova3.principal": "Nova 3",
+  "block.nova3.peluche_doug": "Peluche de Doug",
+  "block.nova3.peluche_nikki": "Peluche de Nikki",
+  "block.nova3.peluche_aaron": "Peluche de Aaron",
+  "block.nova3.peluche_nova": "Peluche de Nova",
+  "block.nova3.peluche_yayi": "Peluche de Yayi",
+  "block.nova3.peluche_cloud": "Peluche de Cloud",
+  "block.nova3.peluche_kyo": "Peluche de Kyo",
+  "tooltip.nova3.peluche.ayuda1": "Clic derecho lo aprieta y chilla. Si abusas se cansa y le baja el tono.",
+  "tooltip.nova3.peluche.ayuda2": "Agachado lo abrazas. En la mano y mirando al aire: clic derecho lo lanza, y agachado te lo pones de gorro.",
+  "tooltip.nova3.peluche.ayuda3": "Si lo llevas encima, los fantasmas te dejan en paz.",
+  "entity.nova3.peluche_vuelo": "Peluche lanzado",
+  "subtitles.nova3.pel_chirrido": "Peluche: chirrido",
+  "subtitles.nova3.pel_abrazo": "Peluche: abrazo",
+  "subtitles.nova3.pel_cansado": "Peluche: se desinfla",
+  "subtitles.nova3.pel_pof": "Peluche: cae blandito"
 }

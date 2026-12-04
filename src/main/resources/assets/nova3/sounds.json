@@ -1,0 +1,28 @@
+{
+  "pel_chirrido": {
+    "sounds": [
+      "nova3:pel_chirrido1",
+      "nova3:pel_chirrido2",
+      "nova3:pel_chirrido3"
+    ],
+    "subtitle": "subtitles.nova3.pel_chirrido"
+  },
+  "pel_abrazo": {
+    "sounds": [
+      "nova3:pel_abrazo"
+    ],
+    "subtitle": "subtitles.nova3.pel_abrazo"
+  },
+  "pel_cansado": {
+    "sounds": [
+      "nova3:pel_cansado"
+    ],
+    "subtitle": "subtitles.nova3.pel_cansado"
+  },
+  "pel_pof": {
+    "sounds": [
+      "nova3:pel_pof"
+    ],
+    "subtitle": "subtitles.nova3.pel_pof"
+  }
+}
