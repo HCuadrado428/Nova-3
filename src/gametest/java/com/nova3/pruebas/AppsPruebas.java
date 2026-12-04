@@ -60,6 +60,17 @@ public class AppsPruebas implements FabricGameTest {
 
     // ---- reloj ----
 
+    /** Cada app tiene su sitio en la pantalla de inicio: dos con el mismo orden saldrían en un orden cualquiera. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void appsConOrdenDistinto(GameTestHelper h) {
+        java.util.Map<Integer, String> vistos = new java.util.HashMap<>();
+        for (com.nova3.movil.AppMovil app : com.nova3.movil.Apps.todas()) {
+            String otra = vistos.put(app.orden(), app.id());
+            comprobar(otra == null, "las apps " + otra + " y " + app.id() + " tienen el mismo orden (" + app.orden() + ")");
+        }
+        h.succeed();
+    }
+
     @GameTest(template = EMPTY_STRUCTURE)
     public void horaDelJuego(GameTestHelper h) {
         comprobar(Reloj.minutoDelDia(0L) == 360, "el día de Minecraft empieza a las 6:00, sale el minuto " + Reloj.minutoDelDia(0L));

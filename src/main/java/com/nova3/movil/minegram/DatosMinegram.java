@@ -44,9 +44,16 @@ import java.util.concurrent.Executor;
  * ({@link ArchivoSeguro}).
  *
  * <p><b>Al disco por tandas.</b> Igual que el índice de las fotos: cuando cambia, como mucho cada {@link #CADA_MS} ms
- * se copia en el hilo del servidor y se escribe fuera de él ({@link #volcarSiToca}), a un temporal que luego ocupa su
+ * se prepara en el hilo del servidor y se escribe fuera de él ({@link #volcarSiToca}), a un temporal que luego ocupa su
  * sitio de una vez; además se guarda con el mundo y al parar. Cada copia lleva un número y nunca se escribe una más
  * vieja encima de una más nueva.
+ *
+ * <p><b>Sin copiar todo cada vez.</b> Cada publicación y cada perfil guardan su NBT ya hecho; al preparar el archivo
+ * solo se rehace el de lo que ha cambiado desde la vez anterior ({@link #cambiado(Publicacion)},
+ * {@link #cambiado(Perfil)}) y lo demás se reutiliza tal cual. Ese NBT no se toca nunca después de hecho (cuando algo
+ * cambia se hace uno nuevo), así que el hilo del disco lo puede leer mientras el servidor sigue. En el hilo del
+ * servidor queda solo juntar las listas (una referencia por publicación y perfil) y rehacer lo cambiado.
+ * {@link #cambiado()} sin nada rehace todo la próxima vez (por si alguien cambia algo sin decir qué).
  *
  * <p>Esta clase solo guarda: las reglas (quién puede hacer qué) están en {@link Minegram}.
  */
@@ -182,6 +189,13 @@ public class DatosMinegram extends SavedData {
     private final Map<UUID, TreeMap<Long, Publicacion>> deCadaUno = new HashMap<>();
     private final Map<String, Publicacion> porFoto = new HashMap<>();
     private final Map<UUID, Set<UUID>> seguidores = new HashMap<>();
+    // el NBT ya hecho de cada cosa (no se toca después de hecho) y lo que hay que rehacer
+    private final Map<Long, CompoundTag> nbtPub = new HashMap<>();
+    private final Map<UUID, CompoundTag> nbtPerfil = new HashMap<>();
+    private final Set<Long> pubsCambiadas = new HashSet<>();
+    private final Set<UUID> perfilesCambiados = new HashSet<>();
+    private boolean todoCambiado = true;
+    private int pubsRehechas, perfilesRehechos;
 
     // ------------------------------------------------------------------ abrir y escribir
 
@@ -205,8 +219,27 @@ public class DatosMinegram extends SavedData {
         abiertos = null;
     }
 
+    /** Algo ha cambiado sin decir qué: la próxima vez se rehace todo. */
     public void cambiado() {
+        todoCambiado = true;
         setDirty();
+    }
+
+    /** Esa publicación ha cambiado (me gusta, comentarios...). */
+    public void cambiado(Publicacion p) {
+        pubsCambiadas.add(p.n);
+        setDirty();
+    }
+
+    /** Ese perfil ha cambiado (presentación, a quién sigue, avisos...). */
+    public void cambiado(Perfil p) {
+        perfilesCambiados.add(p.id);
+        setDirty();
+    }
+
+    /** Cuántas publicaciones y perfiles se rehicieron la última vez que se preparó el archivo (para las pruebas). */
+    public int[] rehechos() {
+        return new int[]{pubsRehechas, perfilesRehechos};
     }
 
     private CompoundTag copia() {
@@ -332,7 +365,7 @@ public class DatosMinegram extends SavedData {
     public Publicacion nueva(UUID autor, String foto, int ancho, int alto, String pie, long cuando) {
         Publicacion p = new Publicacion(siguiente++, autor, foto, ancho, alto, pie, cuando);
         meter(p);
-        setDirty();
+        cambiado(p);
         return p;
     }
 
@@ -350,7 +383,7 @@ public class DatosMinegram extends SavedData {
             if (suyas.isEmpty()) deCadaUno.remove(p.autor);
         }
         if (porFoto.get(p.foto) == p) porFoto.remove(p.foto);
-        setDirty();
+        cambiado(p);
     }
 
     /** Añade un comentario; si pasa de {@code maximo}, se va el más viejo. */
@@ -358,7 +391,7 @@ public class DatosMinegram extends SavedData {
         Comentario c = new Comentario(p.siguiente++, autor, texto, cuando);
         p.comentarios.put(c.n, c);
         while (p.comentarios.size() > maximo) p.comentarios.pollFirstEntry();
-        setDirty();
+        cambiado(p);
         return c;
     }
 
@@ -374,10 +407,10 @@ public class DatosMinegram extends SavedData {
         if (p == null) {
             p = new Perfil(id, nombre);
             perfiles.put(id, p);
-            setDirty();
+            cambiado(p);
         } else if (!p.nombre.equals(nombre)) {
             p.nombre = nombre;
-            setDirty();
+            cambiado(p);
         }
         return p;
     }
@@ -410,7 +443,7 @@ public class DatosMinegram extends SavedData {
                 if (s.isEmpty()) seguidores.remove(aQuien);
             }
         }
-        setDirty();
+        cambiado(quien);
         return true;
     }
 
@@ -516,65 +549,100 @@ public class DatosMinegram extends SavedData {
         return d;
     }
 
+    /**
+     * El archivo entero. Lo de cada publicación y perfil sale de su NBT ya hecho si no ha cambiado (el mismo objeto:
+     * quien lo reciba no debe cambiarlo).
+     */
     @Override
     public CompoundTag save(CompoundTag tag) {
         for (String clave : original.getAllKeys()) tag.put(clave, original.get(clave).copy());
         tag.putInt("version", Math.max(VERSION, original.getInt("version")));
         tag.putLong("siguiente", siguiente);
+        if (todoCambiado) {
+            nbtPub.clear();
+            nbtPerfil.clear();
+            todoCambiado = false;
+        }
+        for (Long n : pubsCambiadas) nbtPub.remove(n);
+        for (UUID u : perfilesCambiados) nbtPerfil.remove(u);
+        pubsCambiadas.clear();
+        perfilesCambiados.clear();
+        pubsRehechas = 0;
+        perfilesRehechos = 0;
         ListTag pubs = new ListTag();
         for (Publicacion p : publicaciones.values()) {
-            CompoundTag c = p.otros == null ? new CompoundTag() : p.otros.copy();
-            c.putLong("n", p.n);
-            c.putUUID("autor", p.autor);
-            c.putString("foto", p.foto);
-            c.putInt("ancho", p.ancho);
-            c.putInt("alto", p.alto);
-            c.putString("pie", p.pie);
-            c.putLong("cuando", p.cuando);
-            c.put("megusta", uuids(p.megusta));
-            ListTag coms = new ListTag();
-            for (Comentario com : p.comentarios.values()) {
-                CompoundTag cc = com.otros == null ? new CompoundTag() : com.otros.copy();
-                cc.putLong("n", com.n);
-                cc.putUUID("autor", com.autor);
-                cc.putString("texto", com.texto);
-                cc.putLong("cuando", com.cuando);
-                coms.add(cc);
+            CompoundTag hecho = nbtPub.get(p.n);
+            if (hecho == null) {
+                hecho = nbt(p);
+                nbtPub.put(p.n, hecho);
+                pubsRehechas++;
             }
-            for (Tag raro : p.comentariosRaros) coms.add(raro.copy());
-            c.put("comentarios", coms);
-            c.putLong("siguiente", p.siguiente);
-            pubs.add(c);
+            pubs.add(hecho);
         }
         for (Tag raro : pubsRaras) pubs.add(raro.copy());
         tag.put("publicaciones", pubs);
         ListTag ps = new ListTag();
         for (Perfil p : perfiles.values()) {
-            CompoundTag c = p.otros == null ? new CompoundTag() : p.otros.copy();
-            c.putUUID("id", p.id);
-            c.putString("nombre", p.nombre);
-            c.putString("bio", p.bio);
-            c.put("sigue", uuids(p.sigue));
-            ListTag avisos = new ListTag();
-            for (Aviso a : p.avisos) {
-                CompoundTag ca = a.otros == null ? new CompoundTag() : a.otros.copy();
-                ca.putLong("n", a.n);
-                ca.putInt("tipo", a.tipo);
-                ca.putLong("pub", a.pub);
-                ca.put("quienes", uuids(a.quienes));
-                ca.putInt("total", a.total);
-                ca.putLong("cuando", a.cuando);
-                ca.putString("texto", a.texto);
-                avisos.add(ca);
+            CompoundTag hecho = nbtPerfil.get(p.id);
+            if (hecho == null) {
+                hecho = nbt(p);
+                nbtPerfil.put(p.id, hecho);
+                perfilesRehechos++;
             }
-            for (Tag raro : p.avisosRaros) avisos.add(raro.copy());
-            c.put("avisos", avisos);
-            c.putLong("siguiente", p.siguiente);
-            c.putLong("visto", p.visto);
-            ps.add(c);
+            ps.add(hecho);
         }
         for (Tag raro : perfilesRaros) ps.add(raro.copy());
         tag.put("perfiles", ps);
         return tag;
+    }
+
+    private static CompoundTag nbt(Publicacion p) {
+        CompoundTag c = p.otros == null ? new CompoundTag() : p.otros.copy();
+        c.putLong("n", p.n);
+        c.putUUID("autor", p.autor);
+        c.putString("foto", p.foto);
+        c.putInt("ancho", p.ancho);
+        c.putInt("alto", p.alto);
+        c.putString("pie", p.pie);
+        c.putLong("cuando", p.cuando);
+        c.put("megusta", uuids(p.megusta));
+        ListTag coms = new ListTag();
+        for (Comentario com : p.comentarios.values()) {
+            CompoundTag cc = com.otros == null ? new CompoundTag() : com.otros.copy();
+            cc.putLong("n", com.n);
+            cc.putUUID("autor", com.autor);
+            cc.putString("texto", com.texto);
+            cc.putLong("cuando", com.cuando);
+            coms.add(cc);
+        }
+        for (Tag raro : p.comentariosRaros) coms.add(raro.copy());
+        c.put("comentarios", coms);
+        c.putLong("siguiente", p.siguiente);
+        return c;
+    }
+
+    private static CompoundTag nbt(Perfil p) {
+        CompoundTag c = p.otros == null ? new CompoundTag() : p.otros.copy();
+        c.putUUID("id", p.id);
+        c.putString("nombre", p.nombre);
+        c.putString("bio", p.bio);
+        c.put("sigue", uuids(p.sigue));
+        ListTag avisos = new ListTag();
+        for (Aviso a : p.avisos) {
+            CompoundTag ca = a.otros == null ? new CompoundTag() : a.otros.copy();
+            ca.putLong("n", a.n);
+            ca.putInt("tipo", a.tipo);
+            ca.putLong("pub", a.pub);
+            ca.put("quienes", uuids(a.quienes));
+            ca.putInt("total", a.total);
+            ca.putLong("cuando", a.cuando);
+            ca.putString("texto", a.texto);
+            avisos.add(ca);
+        }
+        for (Tag raro : p.avisosRaros) avisos.add(raro.copy());
+        c.put("avisos", avisos);
+        c.putLong("siguiente", p.siguiente);
+        c.putLong("visto", p.visto);
+        return c;
     }
 }

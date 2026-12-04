@@ -42,7 +42,7 @@ public final class Mapa {
 
     private Mapa() {}
 
-    public static final AppMovil APP = Apps.registrar(new AppMovil("mapa", 8));
+    public static final AppMovil APP = Apps.registrar(new AppMovil("mapa", 9));
 
     /** Los colores que puede tener un punto (RGB). El cliente manda el número, nunca el color. */
     public static final int[] COLORES = {0xEF4B4B, 0xF5A33C, 0xF5C84C, 0x35D07F, 0x2FC4C4, 0x4EA4F6, 0x8A56C2, 0xE85AAE};

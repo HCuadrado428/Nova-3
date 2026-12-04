@@ -116,6 +116,10 @@ public final class FotosCliente {
     // la caché
     private static final int MAX_MINIS = 300, MAX_ENTERAS = 16 * 1024 * 1024, MAX_TEXTURAS = 96;
     private static final long TEXTURA_SIN_USAR_MS = 15_000L, PEDIDA_MS = 8_000L;
+    /** Una textura usada hace menos de esto no se suelta aunque haya demasiadas (se está dibujando). */
+    private static final long EN_USO_MS = 1_000L;
+    /** Los nombres de las texturas, que se reutilizan; al soltar una se cierra de verdad (ver {@link com.nova3.client.movil.ui.RanurasTextura}). */
+    private static final com.nova3.client.movil.ui.RanurasTextura RANURAS = new com.nova3.client.movil.ui.RanurasTextura("foto/t");
     /** Fotos pedidas a la vez (por debajo de las que el servidor lee a la vez por jugador: si no, alguna se queda sin contestar). */
     private static final int PEDIDAS_A_LA_VEZ = 4;
     private static final LinkedHashMap<String, byte[]> MINIS = new LinkedHashMap<>(16, 0.75F, true);
@@ -373,14 +377,13 @@ public final class FotosCliente {
             try {
                 // si ya había una con esa clave, fuera antes (la nueva se registra con el mismo nombre)
                 liberar(k);
-                ResourceLocation id = Nova3.id("foto/" + k);
                 DynamicTexture tex = new DynamicTexture(lista);
                 tex.setFilter(true, false);
                 // sin repetirse por los bordes: con el suavizado se colaría el borde de enfrente
                 tex.bind();
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-                Minecraft.getInstance().getTextureManager().register(id, tex);
+                ResourceLocation id = RANURAS.registrar(tex);
                 IMAGENES.put(k, new Imagen(id, tex, ancho, alto));
             } catch (RuntimeException e) {
                 Nova3.LOG.warn("[Fotos] No se ha podido subir una imagen a la tarjeta gráfica", e);
@@ -420,7 +423,7 @@ public final class FotosCliente {
 
     private static void liberar(String k) {
         Imagen im = IMAGENES.remove(k);
-        if (im != null) Minecraft.getInstance().getTextureManager().release(im.textura);
+        if (im != null) RANURAS.soltar(im.textura, im.tex);
     }
 
     /** Libera las texturas que llevan un rato sin dibujarse (o todas), y las más viejas si hay demasiadas. */
@@ -429,10 +432,22 @@ public final class FotosCliente {
         for (String k : new ArrayList<>(IMAGENES.keySet()))
             if (todas || IMAGENES.get(k).usada < limite) liberar(k);
         if (IMAGENES.size() > MAX_TEXTURAS) {
+            // las más viejas, pero nunca una que se está dibujando
+            long enUso = Util.getMillis() - EN_USO_MS;
             List<Map.Entry<String, Imagen>> l = new ArrayList<>(IMAGENES.entrySet());
             l.sort(Comparator.comparingLong(e -> e.getValue().usada));
-            for (int i = 0; i < l.size() - MAX_TEXTURAS; i++) liberar(l.get(i).getKey());
+            int sobran = l.size() - MAX_TEXTURAS;
+            for (int i = 0; i < l.size() && sobran > 0; i++) {
+                if (l.get(i).getValue().usada >= enUso) break;
+                liberar(l.get(i).getKey());
+                sobran--;
+            }
         }
+    }
+
+    /** Cuántas texturas de fotos hay vivas y cuántos nombres distintos se han usado (para la prueba). */
+    public static String resumenTexturas() {
+        return "vivas=" + RANURAS.vivas() + " hechas=" + RANURAS.registradas() + " nombres=" + RANURAS.nombres();
     }
 
     /** Cuántas texturas de fotos de esa forma hay ahora en la tarjeta gráfica (para la prueba). */

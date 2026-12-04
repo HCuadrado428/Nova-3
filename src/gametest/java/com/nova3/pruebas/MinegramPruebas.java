@@ -20,6 +20,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -515,9 +516,20 @@ public class MinegramPruebas implements FabricGameTest {
 
     // ------------------------------------------------------------------ vanish
 
-    /** A quien está en vanish no se le empieza a seguir ni sale al buscar (salvo para quien lo ve); él sí sigue a otros. */
+    /** Si al último «sin_ver» que le llegó a ese jugador le acompañaba el cartel (null si no le llegó ninguno). */
+    private static Boolean cartel(List<Envio> enviado, ServerPlayer j) {
+        FriendlyByteBuf r = ultimo(enviado, j, "sin_ver");
+        if (r == null) return null;
+        r.readVarInt();
+        return r.readBoolean();
+    }
+
+    /**
+     * Vanish, como la agenda: quien está en vanish sale al buscar y se le puede seguir (esconderle le delataría, porque a
+     * los desconectados sí se les ve). Los avisos que provoca él se apuntan, pero sin cartel para quien no puede verle.
+     */
     @GameTest(template = EMPTY_STRUCTURE)
-    public void vanishAlSeguirYBuscar(GameTestHelper h) {
+    public void vanishSeVeComoDesconectadoYAvisaSinCartel(GameTestHelper h) {
         ServerPlayer fantasma = jugador(h, "mgvan_fantasma"), normal = jugador(h, "mgvan_normal"), admin = jugador(h, "mgvan_admin");
         perfil(h, fantasma);
         perfil(h, normal);
@@ -526,25 +538,129 @@ public class MinegramPruebas implements FabricGameTest {
         Agenda.verConectado = antes.and((para, quien) -> !quien.equals(fantasma.getUUID()) || para.getUUID().equals(admin.getUUID()));
         try {
             DatosMinegram d = DatosMinegram.de(servidor(h));
-            seguir(normal, fantasma, true);
-            comprobar(!d.perfil(normal.getUUID()).sigue.contains(fantasma.getUUID()), "se sigue a alguien en vanish");
-            seguir(admin, fantasma, true);
-            comprobar(d.perfil(admin.getUUID()).sigue.contains(fantasma.getUUID()), "quien ve el vanish no puede seguir");
-            seguir(fantasma, normal, true);
-            comprobar(d.perfil(fantasma.getUUID()).sigue.contains(normal.getUUID()), "quien está en vanish no puede seguir");
             List<Info.Persona> vistoPorNormal = Minegram.buscar(normal, "mgvan_", 0);
-            comprobar(vistoPorNormal.stream().noneMatch(p -> p.id().equals(fantasma.getUUID())), "sale al buscar alguien en vanish");
-            comprobar(vistoPorNormal.size() == 2, "al buscar faltan: " + vistoPorNormal.size());
-            comprobar(Minegram.buscar(admin, "MGVAN", 0).stream().anyMatch(p -> p.id().equals(fantasma.getUUID())), "quien ve el vanish no lo encuentra");
-            // el perfil no ofrece seguirle
+            comprobar(vistoPorNormal.stream().anyMatch(p -> p.id().equals(fantasma.getUUID())), "quien está en vanish no sale al buscar (le delata)");
+            comprobar(vistoPorNormal.size() == 3, "al buscar faltan: " + vistoPorNormal.size());
             List<Envio> e = capturar(() -> pedir(normal, "perfil", x -> x.writeUUID(fantasma.getUUID())));
-            comprobar(!Info.Perfil.leer(ultimo(e, normal, "perfil")).puedoSeguir(), "el perfil ofrece seguir a alguien en vanish");
-            // dejar de seguir, siempre
-            Agenda.verConectado = antes.and((para, quien) -> !quien.equals(fantasma.getUUID()));
-            seguir(admin, fantasma, false);
-            comprobar(!d.perfil(admin.getUUID()).sigue.contains(fantasma.getUUID()), "no se puede dejar de seguir a alguien en vanish");
+            comprobar(Info.Perfil.leer(ultimo(e, normal, "perfil")).puedoSeguir(), "el perfil no ofrece seguir a alguien en vanish (le delata)");
+            seguir(normal, fantasma, true);
+            comprobar(d.perfil(normal.getUUID()).sigue.contains(fantasma.getUUID()), "no se puede seguir a alguien en vanish (le delata)");
+
+            // lo que provoca él: apuntado, pero sin cartel para quien no le ve; con cartel para quien sí
+            DatosMinegram.Perfil deNormal = d.perfil(normal.getUUID()), deAdmin = d.perfil(admin.getUUID());
+            int avisosAntes = deNormal.avisos.size();
+            e = capturar(() -> seguir(fantasma, normal, true));
+            comprobar(deNormal.avisos.size() == avisosAntes + 1, "el aviso de alguien en vanish no se apunta");
+            comprobar(Boolean.FALSE.equals(cartel(e, normal)), "el aviso de alguien en vanish sale con cartel: " + cartel(e, normal));
+            DatosMinegram.Publicacion p = publicacion(h, normal, "de normal");
+            e = capturar(() -> {
+                megusta(fantasma, p.n, true);
+                comentar(fantasma, p.n, "hola");
+            });
+            comprobar(deNormal.avisos.size() == avisosAntes + 3, "los avisos de me gusta y comentario en vanish no se apuntan");
+            comprobar(cuantos(e, normal, "sin_ver") == 2 && e.stream().filter(x -> x.es(normal, APP, "sin_ver")).allMatch(x -> {
+                FriendlyByteBuf r = x.leer();
+                r.readVarInt();
+                return !r.readBoolean();
+            }), "el me gusta o el comentario de alguien en vanish sale con cartel");
+            e = capturar(() -> seguir(fantasma, admin, true));
+            comprobar(Boolean.TRUE.equals(cartel(e, admin)) && deAdmin.sinVer() == 1, "quien sí ve al de vanish no tiene su cartel");
         } finally {
             Agenda.verConectado = antes;
+        }
+        h.succeed();
+    }
+
+    /** Dejar de seguir y volver a seguir no avisa otra vez. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void volverASeguirNoAvisa(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "mg_vs_ana"), b = jugador(h, "mg_vs_beto");
+        perfil(h, a);
+        perfil(h, b);
+        DatosMinegram.Perfil deAna = DatosMinegram.de(servidor(h)).perfil(a.getUUID());
+        seguir(b, a, true);
+        comprobar(deAna.avisos.size() == 1 && deAna.sinVer() == 1, "seguir no avisa");
+        seguir(b, a, false);
+        List<Envio> e = capturar(() -> seguir(b, a, true));
+        comprobar(DatosMinegram.de(servidor(h)).perfil(b.getUUID()).sigue.contains(a.getUUID()), "no se vuelve a seguir");
+        comprobar(deAna.avisos.size() == 1 && deAna.avisos.peekLast().total == 1 && cuantos(e, a, "sin_ver") == 0, "volver a seguir avisa otra vez");
+        h.succeed();
+    }
+
+    /** Con Minegram apagado, una foto publicada vuelve a ser solo de su dueño. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void conMinegramApagadoLaFotoVuelveASerPrivada(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "mg_off_ana"), b = jugador(h, "mg_off_beto");
+        DatosMinegram.Publicacion p = publicacion(h, a, "pública");
+        comprobar(Fotos.puedeVer(b, p.foto), "una foto publicada no se puede ver");
+        try {
+            com.nova3.config.Config.SERVIDOR.fijar("movil.minegram.activa", "false");
+            comprobar(!Fotos.puedeVer(b, p.foto), "con Minegram apagado se sigue viendo una foto publicada");
+            comprobar(Fotos.puedeVer(a, p.foto), "con Minegram apagado el dueño no ve su foto");
+        } finally {
+            com.nova3.config.Config.SERVIDOR.fijar("movil.minegram.activa", "true");
+        }
+        comprobar(Fotos.puedeVer(b, p.foto), "al encender Minegram la foto publicada no vuelve a verse");
+        h.succeed();
+    }
+
+    /** Los comentarios por persona en una publicación y al día tienen tope (los dos en la configuración). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void comentariosTopePorPersonaYAlDia(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "mg_tc_ana"), b = jugador(h, "mg_tc_beto");
+        java.util.function.LongSupplier reloj = Minegram.ahora;
+        long[] ahora = {40_000L * 86_400_000L + 3_600_000L};
+        com.nova3.config.Config c = com.nova3.config.Config.SERVIDOR;
+        String porPersona = String.valueOf(c.entero(Minegram.COMENTARIOS_POR_PERSONA)), alDia = String.valueOf(c.entero(Minegram.COMENTARIOS_AL_DIA));
+        try {
+            Minegram.ahora = () -> ahora[0];
+            c.fijar(Minegram.COMENTARIOS_POR_PERSONA, "3");
+            c.fijar(Minegram.COMENTARIOS_AL_DIA, "6");
+            DatosMinegram.Publicacion p = publicacion(h, a, "uno"), p2 = publicacion(h, a, "dos");
+            for (int i = 0; i < 4; i++) comentar(b, p.n, "en la uno " + i);
+            comprobar(p.comentarios.size() == 3, "una persona pasa del tope de comentarios en una publicación: " + p.comentarios.size());
+            // borrando uno, cabe otro
+            comprobar(Minegram.borrarComentario(b, p.n, p.comentarios.firstKey()), "no se borra el comentario propio");
+            comentar(b, p.n, "otra vez");
+            comprobar(p.comentarios.size() == 3, "tras borrar uno no cabe otro");
+            // la autora no cuenta para el tope de Beto
+            comentar(a, p.n, "gracias");
+            comprobar(p.comentarios.size() == 4, "el tope de una persona frena a otra");
+            // al día: Beto lleva 4; dos más en la otra y ya no
+            comentar(b, p2.n, "en la dos 1");
+            comentar(b, p2.n, "en la dos 2");
+            comentar(b, p2.n, "en la dos 3");
+            comprobar(p2.comentarios.size() == 2, "se pasa del tope de comentarios al día: " + p2.comentarios.size());
+            // al día siguiente, sí
+            ahora[0] += 86_400_000L;
+            comentar(b, p2.n, "mañana");
+            comprobar(p2.comentarios.size() == 3, "al día siguiente no se puede comentar");
+        } finally {
+            Minegram.ahora = reloj;
+            c.fijar(Minegram.COMENTARIOS_POR_PERSONA, porPersona);
+            c.fijar(Minegram.COMENTARIOS_AL_DIA, alDia);
+        }
+        h.succeed();
+    }
+
+    /** Lo que se guarda en una publicación tiene tope (la configuración), también pidiéndolo como un cliente. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void recorteDeComentariosPorLaConfiguracion(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "mg_rc_ana"), b = jugador(h, "mg_rc_beto");
+        com.nova3.config.Config c = com.nova3.config.Config.SERVIDOR;
+        String porPublicacion = String.valueOf(c.entero(Minegram.COMENTARIOS_POR_PUBLICACION)),
+                porPersona = String.valueOf(c.entero(Minegram.COMENTARIOS_POR_PERSONA));
+        try {
+            c.fijar(Minegram.COMENTARIOS_POR_PUBLICACION, "10");
+            c.fijar(Minegram.COMENTARIOS_POR_PERSONA, "50");
+            DatosMinegram.Publicacion p = publicacion(h, a, "muchos");
+            for (int i = 0; i < 12; i++) comentar(b, p.n, "comentario " + i);
+            comprobar(p.comentarios.size() == 10, "no se recorta a 10: " + p.comentarios.size());
+            comprobar(p.comentarios.firstEntry().getValue().texto.equals("comentario 2") && p.comentarios.lastEntry().getValue().texto.equals("comentario 11"),
+                    "no se van los más viejos");
+        } finally {
+            c.fijar(Minegram.COMENTARIOS_POR_PUBLICACION, porPublicacion);
+            c.fijar(Minegram.COMENTARIOS_POR_PERSONA, porPersona);
         }
         h.succeed();
     }
@@ -604,8 +720,8 @@ public class MinegramPruebas implements FabricGameTest {
         comentar(b, p.n, "algo feo");
         comprobar(Minegram.quienDaMeGusta(servidor(h), p.n).equals(List.of(b.getUUID())), "no se ve quién dio me gusta");
         long cn = p.comentarios.firstKey();
-        comprobar(Minegram.borrarComentario(servidor(h), p.n, cn) && p.comentarios.isEmpty(), "no se borra el comentario");
-        comprobar(!Minegram.borrarComentario(servidor(h), p.n, cn), "se borra dos veces");
+        comprobar(Minegram.moderarComentario(servidor(h), p.n, cn) && p.comentarios.isEmpty(), "no se borra el comentario");
+        comprobar(!Minegram.moderarComentario(servidor(h), p.n, cn), "se borra dos veces");
         comprobar(Minegram.borrarPublicacion(servidor(h), p.n) && DatosMinegram.de(servidor(h)).publicacion(p.n) == null, "no se borra la publicación");
         comprobar(!Fotos.puedeVer(b, p.foto), "tras moderar se sigue viendo la foto");
         h.succeed();
@@ -702,6 +818,50 @@ public class MinegramPruebas implements FabricGameTest {
         for (String debe : new String[]{"filtro_del_futuro", "reaccion_del_futuro", "lo_que_sea", "video", "tema_del_futuro", "extra"})
             comprobar(texto.contains(debe), "se pierde lo desconocido: " + debe);
         comprobar(otraVez.getLong("siguiente") == 41, "se pierde el número de la siguiente");
+        h.succeed();
+    }
+
+    /**
+     * Al preparar el archivo solo se rehace lo que ha cambiado (lo demás se reutiliza) y lo que sale es lo mismo que
+     * rehaciéndolo todo; y se vuelve a leer bien.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void archivoSoloRehaceLoCambiado(GameTestHelper h) {
+        UUID ana = UUID.nameUUIDFromBytes("mg_inc_ana".getBytes()), beto = UUID.nameUUIDFromBytes("mg_inc_beto".getBytes());
+        DatosMinegram d = DatosMinegram.cargar(new CompoundTag());
+        DatosMinegram.Perfil pa = d.perfil(ana, "Ana"), pb = d.perfil(beto, "Beto");
+        List<DatosMinegram.Publicacion> pubs = new ArrayList<>();
+        for (int i = 0; i < 20; i++) pubs.add(d.nueva(i % 2 == 0 ? ana : beto, String.format("%016x", 0x1C0000L + i), 10, 10, "pub " + i, i));
+        CompoundTag primero = d.save(new CompoundTag());
+        comprobar(d.rehechos()[0] == 20 && d.rehechos()[1] == 2, "la primera vez no se hace todo: " + d.rehechos()[0] + "/" + d.rehechos()[1]);
+        CompoundTag otraVez = d.save(new CompoundTag());
+        comprobar(d.rehechos()[0] == 0 && d.rehechos()[1] == 0 && otraVez.equals(primero), "sin cambios se rehace algo");
+
+        // un comentario: solo esa publicación
+        d.comentar(pubs.get(5), beto, "¡Qué bien!", 99L, 500);
+        CompoundTag conComentario = d.save(new CompoundTag());
+        comprobar(d.rehechos()[0] == 1 && d.rehechos()[1] == 0, "por un comentario se rehace de más: " + d.rehechos()[0] + "/" + d.rehechos()[1]);
+        // seguir: solo ese perfil
+        d.seguir(pb, ana, true);
+        CompoundTag conSeguir = d.save(new CompoundTag());
+        comprobar(d.rehechos()[0] == 0 && d.rehechos()[1] == 1, "por seguir se rehace de más: " + d.rehechos()[0] + "/" + d.rehechos()[1]);
+        // quitar una: no queda en el archivo
+        d.quitar(pubs.get(7));
+        CompoundTag sinUna = d.save(new CompoundTag());
+        comprobar(sinUna.getList("publicaciones", Tag.TAG_COMPOUND).size() == 19, "la publicación quitada sigue en el archivo");
+
+        // lo que sale es lo mismo que rehaciéndolo todo
+        d.cambiado();
+        CompoundTag todo = d.save(new CompoundTag());
+        comprobar(d.rehechos()[0] == 19 && todo.equals(sinUna), "lo hecho por partes no es igual que rehacerlo todo");
+        comprobar(!conComentario.equals(primero) && !conSeguir.equals(conComentario), "los cambios no llegan al archivo");
+
+        // y se vuelve a leer bien
+        DatosMinegram e = DatosMinegram.cargar(todo.copy());
+        comprobar(e.todas().size() == 19 && e.publicacion(pubs.get(7).n) == null, "al leerlo no salen las publicaciones que tocan");
+        comprobar(e.publicacion(pubs.get(5).n).comentarios.size() == 1 && e.publicacion(pubs.get(5).n).comentarios.firstEntry().getValue().texto.equals("¡Qué bien!"),
+                "al leerlo no sale el comentario");
+        comprobar(e.perfil(beto).sigue.contains(ana) && e.seguidores(ana) == 1 && e.perfil(ana).nombre.equals("Ana"), "al leerlo no salen los perfiles");
         h.succeed();
     }
 }

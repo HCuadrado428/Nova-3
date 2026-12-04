@@ -3,6 +3,7 @@
 	"package": "com.nova3.client.mixin",
 	"compatibilityLevel": "JAVA_17",
 	"client": [
+		"BarrasJefeAccessor",
 		"CreativoPantallaMixin",
 		"CreativoPestanaMixin",
 		"HudCamaraMixin",

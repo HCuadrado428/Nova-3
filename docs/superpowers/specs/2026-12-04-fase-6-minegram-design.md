@@ -28,8 +28,9 @@ seguidores, perfiles y notificaciones»). Se pueden cambiar.
 - **Las fotos publicadas las puede ver cualquiera con móvil** (es público): la puerta de permisos de las fotos
   (`Fotos.puedeVer`) se amplía para las fotos publicadas. Borrar la publicación las vuelve privadas otra vez; borrar
   la foto de la galería borra también sus publicaciones (avisándolo al borrar).
-- **Vanish**: un admin en vanish no recibe seguidores nuevos ni sale en la búsqueda para quien no puede verle (igual
-  que la agenda); lo que publique él es acción suya.
+- **Vanish** (como la agenda: para quien no puede verle, un admin en vanish es uno más que no está conectado): sale en
+  la búsqueda y se le puede seguir (ocultarle le delataría); los avisos que provoca se apuntan sin cartel ni sonido para
+  quien no puede verle; lo que publique él es acción suya.
 - Datos en su propio archivo (`data/nova3_minegram.dat`) con versión, conservando lo desconocido, por `ArchivoSeguro`,
   y escritos a disco por tandas (no en cada acción, no en el hilo del servidor).
 - Puerta para los admins (moderación, en otra entrega): borrar una publicación o un comentario de cualquiera y ver

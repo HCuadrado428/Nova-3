@@ -43,6 +43,7 @@ final class Pasos {
         camara();
         minegram();
         mapa();
+        mapaRevision();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -1481,5 +1482,110 @@ final class Pasos {
             BlockPos o = new BlockPos(sp.getBlockX() - BASE_X, ALTURA, sp.getBlockZ() - BASE_Z);
             sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 180.0F, 20.0F);
         }));
+    }
+
+    /** Lo que se le pide al mapa tras la revisión: texturas estables muy lejos, el Nether sin rayos X y el GPS con jefes. */
+    private static final long[] texturasAntes = {0};
+    /** Dónde se monta la prueba del Nether, y dónde estaba el jugador antes (para volver). */
+    private static final int NETHER_X = 40, NETHER_Z = -40;
+    private static final int[] antesDelNether = new int[2];
+
+    private static void mapaRevision() {
+        Minecraft mc = Minecraft.getInstance();
+
+        // muy lejos y con muchas regiones a la vista: las texturas no se sueltan y rehacen sin parar
+        sin("mapa_lejos_abrir", 20, () -> {
+            PruebaCI.comprobar("dos mundos que solo cambian en mayúsculas y acentos van a la misma carpeta",
+                    !com.nova3.client.movil.mapa.Explorado.nombreCarpeta("mundo_Árbol").equals(com.nova3.client.movil.mapa.Explorado.nombreCarpeta("mundo_arbol")));
+            abrirApp("mapa");
+        });
+        sin("mapa_lejos_regiones", 100, () -> {
+            int puestas = com.nova3.client.movil.mapa.Explorado.regionesDePrueba(2, 2);
+            com.nova3.Nova3.LOG.info("[PruebaCI] mapa: {} regiones de prueba; {}", puestas, com.nova3.client.movil.mapa.Explorado.resumen());
+            for (int i = 0; i < 3; i++) vistaMapa().rueda(com.nova3.client.movil.Vista.W / 2.0, 100, -1);
+            PruebaCI.comprobar("el mapa no llega al zoom más lejano: " + vistaMapa().escalaActual(), vistaMapa().escalaActual() == 0.125F);
+        });
+        sin("mapa_lejos_contar", 100, () -> {
+            texturasAntes[0] = com.nova3.client.movil.mapa.Explorado.texturasHechas();
+            com.nova3.Nova3.LOG.info("[PruebaCI] mapa lejos (antes): {} visibles={}", com.nova3.client.movil.mapa.Explorado.resumen(),
+                    com.nova3.client.movil.mapa.Explorado.visibles());
+        });
+        paso("175_mapa_muy_lejos", 20, () -> {
+            long hechas = com.nova3.client.movil.mapa.Explorado.texturasHechas();
+            int vivas = com.nova3.client.movil.mapa.Explorado.enMemoria()[1], visibles = com.nova3.client.movil.mapa.Explorado.visibles();
+            com.nova3.Nova3.LOG.info("[PruebaCI] mapa lejos (después): {} visibles={}", com.nova3.client.movil.mapa.Explorado.resumen(), visibles);
+            PruebaCI.comprobar("con el mapa quieto se siguen haciendo texturas: " + texturasAntes[0] + " -> " + hechas, hechas == texturasAntes[0]);
+            PruebaCI.comprobar("hay más texturas vivas que el tope: " + vivas, vivas <= com.nova3.client.movil.mapa.Explorado.MAX_TEXTURAS);
+            PruebaCI.comprobar("se ven pocas regiones (" + visibles + ") o alguna sin textura (" + vivas + ")", visibles >= 9 && vivas >= visibles);
+        });
+
+        // el Nether: una sala escondida bajo la roca no sale en el mapa; la cueva en la que se está, sí
+        sin("nether_preparar", 80, () -> {
+            mc.setScreen(null);
+            enServidor(sp -> {
+                antesDelNether[0] = sp.getBlockX();
+                antesDelNether[1] = sp.getBlockZ();
+                ServerLevel nether = sp.server.getLevel(net.minecraft.world.level.Level.NETHER);
+                BlockPos o = new BlockPos(NETHER_X, 80, NETHER_Z);
+                for (int x = -20; x <= 20; x++)
+                    for (int z = -20; z <= 20; z++)
+                        for (int y = -20; y <= 20; y++)
+                            nether.setBlock(o.offset(x, y, z), Blocks.NETHERRACK.defaultBlockState(), 2);
+                // la cueva del jugador
+                for (int x = -1; x <= 1; x++)
+                    for (int z = -1; z <= 1; z++)
+                        for (int y = 0; y <= 2; y++) nether.setBlock(o.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                // la sala escondida, más abajo y separada por roca, con suelo de oro
+                for (int x = 8; x <= 14; x++)
+                    for (int z = -3; z <= 3; z++) {
+                        nether.setBlock(o.offset(x, -11, z), Blocks.GOLD_BLOCK.defaultBlockState(), 2);
+                        for (int y = -10; y <= -6; y++) nether.setBlock(o.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                    }
+                sp.teleportTo(nether, o.getX() + 0.5D, o.getY(), o.getZ() + 0.5D, 180.0F, 20.0F);
+            });
+        });
+        paso("176_mapa_nether", 30, () -> {
+            int sala = com.nova3.client.movil.mapa.Explorado.color(NETHER_X + 11, NETHER_Z), cueva = com.nova3.client.movil.mapa.Explorado.color(NETHER_X, NETHER_Z);
+            com.nova3.Nova3.LOG.info("[PruebaCI] nether: dim={} sala={} cueva={} {}", com.nova3.client.movil.mapa.Explorado.dimension(), sala, cueva,
+                    com.nova3.client.movil.mapa.Explorado.resumen());
+            PruebaCI.comprobar("el mapa no está en el Nether: " + com.nova3.client.movil.mapa.Explorado.dimension(),
+                    "minecraft:the_nether".equals(com.nova3.client.movil.mapa.Explorado.dimension()));
+            PruebaCI.comprobar("no se ha pintado la cueva en la que estoy", cueva != 0);
+            PruebaCI.comprobar("encima de la sala escondida no se ha pintado nada", sala != 0);
+            PruebaCI.comprobar("el mapa enseña la sala escondida bajo la roca (oro)", (sala >> 2) != net.minecraft.world.level.material.MapColor.GOLD.id);
+            PruebaCI.comprobar("encima de la sala escondida no sale la roca: " + (sala >> 2), (sala >> 2) == net.minecraft.world.level.material.MapColor.NETHER.id);
+            abrirApp("mapa");
+        });
+        sin("nether_volver", 40, () -> {
+            mc.setScreen(null);
+            enServidor(sp -> sp.teleportTo(sp.server.overworld(), antesDelNether[0] + 0.5D, ALTURA, antesDelNether[1] + 0.5D, 180.0F, 20.0F));
+        });
+
+        // el GPS con una barra de jefe: va debajo; sin móvil no sale
+        paso("177_gps_jefe", 20, () -> {
+            enServidor(sp -> {
+                net.minecraft.server.bossevents.CustomBossEvent jefe = sp.server.getCustomBossEvents()
+                        .create(com.nova3.Nova3.id("prueba_gps"), net.minecraft.network.chat.Component.literal("Jefe de prueba"));
+                jefe.addPlayer(sp);
+            });
+            com.nova3.client.movil.mapa.MapaCliente.irA(puntoLlamado("Portal"));
+        });
+        sin("gps_sin_movil", 20, () -> {
+            int y = com.nova3.client.movil.mapa.Gps.ultimaY;
+            PruebaCI.comprobar("el GPS tapa la barra de jefe (y = " + y + ")", y >= 12 + 5);
+            enServidor(sp -> {
+                var jefe = sp.server.getCustomBossEvents().get(com.nova3.Nova3.id("prueba_gps"));
+                if (jefe != null) {
+                    jefe.removeAllPlayers();
+                    sp.server.getCustomBossEvents().remove(jefe);
+                }
+                sp.getInventory().clearContent();
+            });
+        });
+        sin("gps_fin", 10, () -> {
+            PruebaCI.comprobar("el GPS sale sin llevar el móvil", com.nova3.client.movil.mapa.Gps.ultimaY == -1);
+            com.nova3.client.movil.mapa.MapaCliente.destino = null;
+            enServidor(sp -> sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL)));
+        });
     }
 }

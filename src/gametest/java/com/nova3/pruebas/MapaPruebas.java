@@ -398,7 +398,8 @@ public class MapaPruebas implements FabricGameTest {
             comprobar(!compartir(a, fuera, 15), "se puede compartir con otro con el compartir apagado");
             a.setPos(a.getX() + 40, a.getY(), a.getZ());
             List<Envio> enviado = capturar(() -> Ubicacion.actualizar(s));
-            comprobar(cuantos(enviado, b) == 0, "con el compartir apagado se sigue mandando la posición");
+            comprobar(de(enviado, b, "ubicacion").isEmpty(), "con el compartir apagado se sigue mandando la posición");
+            comprobar(DatosMapa.de(s).de(a.getUUID()).isEmpty(), "con el compartir apagado sigue habiendo compartidas");
             enviado = capturar(() -> Mapa.alEntrar(b));
             comprobar(de(enviado, b, "ubicacion").isEmpty(), "con el compartir apagado al entrar llegan ubicaciones");
             FriendlyByteBuf lim = de(enviado, b, "limites").get(0).datos();
@@ -409,6 +410,127 @@ public class MapaPruebas implements FabricGameTest {
             limpio(a);
             limpio(b);
         }
+        h.succeed();
+    }
+
+
+    // ================================================================== apagar, avisos y posiciones
+
+    /**
+     * Con el compartir o la app Mapa apagados (cambiado con el servidor en marcha), se terminan todas las compartidas:
+     * a quien recibía le llega {@code fin}, a quien compartía su lista vacía, y se olvidan las últimas posiciones.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void apagarTerminaTodasLasCompartidas(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "ap_ana", true), b = jugador(h, "ap_beto", true), c = jugador(h, "ap_carla", true);
+        for (ServerPlayer j : new ServerPlayer[]{a, b, c}) limpio(j);
+        MinecraftServer s = servidor(h);
+        try {
+            for (String clave : new String[]{Mapa.COMPARTIR, "movil.mapa.activa"}) {
+                comprobar(compartir(a, b.getUUID(), 30) && compartir(c, b.getUUID(), 15), "no se puede compartir con todo encendido (" + clave + ")");
+                // alguien que ya no comparte pero del que quedó una posición (de un archivo viejo)
+                DatosMapa.de(s).posicion(id("ap_suelto"), new DatosMapa.Posicion(1, 2, 3, DIM, 5L));
+                comprobar(DatosMapa.de(s).posicion(a.getUUID()) != null, "no se apunta la posición de quien comparte");
+                Config.SERVIDOR.fijar(clave, "false");
+                List<Envio> enviado = capturar(() -> comprobar(Ubicacion.revisarApagado(s), "no se ve apagado: " + clave));
+                comprobar(de(enviado, b, "fin").size() == 2, "a quien recibía no le llega «fin» de las dos (" + clave + ")");
+                comprobar(de(enviado, a, "mias").size() == 1 && de(enviado, c, "mias").size() == 1, "a quien compartía no le llega su lista (" + clave + ")");
+                comprobar(DatosMapa.de(s).todas().stream().noneMatch(x -> x.a.equals(b.getUUID())), "quedan compartidas con el compartir apagado (" + clave + ")");
+                comprobar(DatosMapa.de(s).posicion(a.getUUID()) == null && DatosMapa.de(s).posicion(id("ap_suelto")) == null,
+                        "quedan posiciones guardadas (" + clave + ")");
+                // y nada más: ni otra vez, ni al entrar
+                comprobar(capturar(() -> Ubicacion.actualizar(s)).stream().noneMatch(e -> e.para().equals(b.getUUID())), "se sigue mandando algo (" + clave + ")");
+                comprobar(de(capturar(() -> Ubicacion.alEntrar(b)), b, "ubicacion").isEmpty(), "al entrar llegan ubicaciones (" + clave + ")");
+                Config.SERVIDOR.fijar(clave, "true");
+                comprobar(!Ubicacion.revisarApagado(s), "encendido otra vez y se ve apagado (" + clave + ")");
+            }
+        } finally {
+            Config.SERVIDOR.fijar(Mapa.COMPARTIR, "true");
+            Config.SERVIDOR.fijar("movil.mapa.activa", "true");
+            for (ServerPlayer j : new ServerPlayer[]{a, b, c}) limpio(j);
+        }
+        h.succeed();
+    }
+
+    /** El aviso con cartel: solo al empezar (no al alargar), y como mucho uno por pareja cada 10 minutos. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void avisoSoloAlEmpezarYNoMasDeUnoCadaDiezMinutos(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "av_ana", true), b = jugador(h, "av_beto", true), c = jugador(h, "av_carla", true);
+        for (ServerPlayer j : new ServerPlayer[]{a, b, c}) limpio(j);
+        LongSupplier reloj = Mapa.reloj;
+        long[] ahora = {70_000_000L};
+        Mapa.reloj = () -> ahora[0];
+        try {
+            List<Envio> e = capturar(() -> compartir(a, b.getUUID(), 15));
+            comprobar(de(e, b, "compartida").size() == 1, "al empezar no hay aviso");
+            e = capturar(() -> comprobar(compartir(a, b.getUUID(), 60), "no se alarga"));
+            comprobar(de(e, b, "compartida").isEmpty(), "al alargarla avisa otra vez");
+            comprobar(ultima(e, b) != null && ultima(e, b).hasta() == ahora[0] + 60 * 60_000L, "al alargarla no le llega la hora nueva");
+            // parar y volver a empezar enseguida: llega la compartida, pero sin cartel
+            parar(a, b.getUUID());
+            ahora[0] += 60_000L;
+            e = capturar(() -> comprobar(compartir(a, b.getUUID(), 15), "no se vuelve a compartir"));
+            comprobar(de(e, b, "compartida").isEmpty(), "parar y volver a empezar avisa antes de 10 minutos");
+            comprobar(ultima(e, b) != null, "sin cartel no llega la ubicación");
+            // otra pareja tiene su propio aviso
+            e = capturar(() -> compartir(a, c.getUUID(), 15));
+            comprobar(de(e, c, "compartida").size() == 1, "otra pareja se queda sin aviso");
+            // pasados 10 minutos, otra vez
+            parar(a, b.getUUID());
+            ahora[0] += Ubicacion.MS_ENTRE_AVISOS;
+            e = capturar(() -> compartir(a, b.getUUID(), 30));
+            comprobar(de(e, b, "compartida").size() == 1, "pasados 10 minutos no avisa");
+        } finally {
+            Mapa.reloj = reloj;
+            for (ServerPlayer j : new ServerPlayer[]{a, b, c}) limpio(j);
+        }
+        h.succeed();
+    }
+
+    /** Quien está en vanish comparte (o para) su ubicación: le llega igual, pero sin cartel ni sonido a quien no puede verle. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void vanishCompartirSinCartel(GameTestHelper h) {
+        ServerPlayer admin = jugador(h, "vc_admin", true), r = jugador(h, "vc_receptor", true), otroAdmin = jugador(h, "vc_otro_admin", true);
+        for (ServerPlayer j : new ServerPlayer[]{admin, r, otroAdmin}) limpio(j);
+        java.util.function.BiPredicate<ServerPlayer, UUID> antes = Agenda.verConectado;
+        Agenda.verConectado = antes.and((para, quien) -> !quien.equals(admin.getUUID()) || para.getUUID().equals(otroAdmin.getUUID()));
+        try {
+            List<Envio> e = capturar(() -> {
+                comprobar(compartir(admin, r.getUUID(), 30), "en vanish no se puede compartir");
+                comprobar(compartir(admin, otroAdmin.getUUID(), 30), "en vanish no se puede compartir con otro admin");
+            });
+            comprobar(de(e, r, "compartida").isEmpty(), "a quien no puede ver al admin le sale el cartel");
+            comprobar(ultima(e, r) != null, "a quien no puede ver al admin no le llega la compartida");
+            comprobar(de(e, otroAdmin, "compartida").size() == 1, "a quien sí le ve no le sale el cartel");
+            e = capturar(() -> parar(admin, Ubicacion.TODOS));
+            comprobar(de(e, r, "fin").size() == 1 && de(e, r, "compartida").isEmpty(), "al parar no llega «fin» o llega un cartel");
+        } finally {
+            Agenda.verConectado = antes;
+            for (ServerPlayer j : new ServerPlayer[]{admin, r, otroAdmin}) limpio(j);
+        }
+        h.succeed();
+    }
+
+    /** Quien está quieto no hace que se escriba el archivo cada pocos segundos: solo al moverse, o una vez por minuto. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void posicionSoloMarcaCambiosAlMoverse(GameTestHelper h) {
+        DatosMapa d = DatosMapa.cargar(new CompoundTag());
+        UUID u = id("pos_quieto");
+        d.posicion(u, new DatosMapa.Posicion(10, 64, 10, DIM, 1_000L));
+        comprobar(d.isDirty(), "la primera posición no se apunta");
+        d.setDirty(false);
+        d.posicion(u, new DatosMapa.Posicion(10, 64, 10, DIM, 4_000L));
+        comprobar(!d.isDirty(), "quieto, se marca para escribir a los 3 segundos");
+        d.posicion(u, new DatosMapa.Posicion(10, 64, 10, DIM, 59_000L));
+        comprobar(!d.isDirty() && d.posicion(u).cuando() == 1_000L, "quieto, se marca antes del minuto");
+        d.posicion(u, new DatosMapa.Posicion(10, 64, 10, DIM, 61_000L));
+        comprobar(d.isDirty() && d.posicion(u).cuando() == 61_000L, "quieto, no se pone al día la hora al minuto");
+        d.setDirty(false);
+        d.posicion(u, new DatosMapa.Posicion(11, 64, 10, DIM, 62_000L));
+        comprobar(d.isDirty() && d.posicion(u).x() == 11, "al moverse no se apunta");
+        d.setDirty(false);
+        d.posicion(u, new DatosMapa.Posicion(11, 64, 10, "minecraft:the_nether", 63_000L));
+        comprobar(d.isDirty(), "al cambiar de dimensión no se apunta");
         h.succeed();
     }
 

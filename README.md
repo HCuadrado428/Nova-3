@@ -96,25 +96,31 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
 - **Perfiles, seguir, buscar y avisos** (agrupados, como mucho 30, y un cartel cada 8 segundos como mucho).
 - **Quién ve qué**: una foto publicada la puede bajar cualquiera con móvil mientras siga publicada; al borrar la
   publicación vuelve a ser privada. Borrar la foto de la galería borra su publicación.
-- **Vanish**: quien está en vanish no recibe seguidores nuevos ni sale al buscar para quien no puede verle.
+- **Vanish**: como en la agenda, quien está en vanish es, para quien no puede verle, uno más que no está conectado: sale
+  al buscar y se le puede seguir. Los avisos que provoca se apuntan sin cartel ni sonido para quien no puede verle.
+- **Topes**: además de los de por segundo, 20 comentarios por persona en una misma publicación y 200 al día.
 - **Para admins**: `data/nova3_minegram.dat` (con versión, conserva lo desconocido, escrito por tandas fuera del hilo
-  del servidor). Moderación desde el servidor, sin pantalla todavía: `Minegram.borrarPublicacion`,
-  `Minegram.borrarComentario` y `Minegram.quienDaMeGusta`. Opciones: `movil.minegram.activa` y
-  `movil.minegram.comentarios_por_publicacion`.
+  del servidor; en cada tanda solo se rehace el NBT de lo que ha cambiado). Moderación desde el servidor, sin pantalla
+  todavía: `Minegram.borrarPublicacion`, `Minegram.moderarComentario` (las dos dejan línea en el registro) y
+  `Minegram.quienDaMeGusta`. Opciones: `movil.minegram.activa`, `movil.minegram.comentarios_por_publicacion`,
+  `movil.minegram.comentarios_por_persona` y `movil.minegram.comentarios_al_dia`.
 
 ## Mapa y GPS
 
 - **Lo explorado** lo pinta y lo guarda cada cliente: mira los chunks que tu juego tiene cargados (unas cuantas columnas
   por tic, primero lo nuevo y lo cercano), con los colores del mapa del juego y relieve. Va en la carpeta del juego,
-  `nova3/mapa/<servidor o mundo>/<dimensión>/`, en regiones de 512×512 bloques (un byte por columna). En memoria solo
-  hay unas pocas regiones y solo tienen textura las que se están viendo. En el Nether no se mira por encima del techo.
+  `nova3/mapa/<servidor o mundo>_<hash>/<dimensión>/`, en regiones de 512×512 bloques (un byte por columna). En memoria
+  solo hay unas pocas regiones y solo tienen textura las que se están viendo (con tope por encima de lo que cabe con el
+  zoom más lejano). En el Nether no se mira por encima del techo ni se baja a través de la roca: solo por aire.
 - **Puntos guardados** (nombre y color) y **ubicaciones compartidas**: en el servidor, `data/nova3_mapa.dat`, escrito
   por tandas y fuera del hilo del servidor, con su copia `.bien` como los demás.
 - **Compartir la ubicación** (15, 30 o 60 minutos) solo con quien sale en tu agenda. El servidor manda la posición que
   tiene de verdad, cada pocos segundos, solo a quien la ha recibido y solo mientras dure; se puede parar y caduca sola.
   Quien está en vanish es, para quien no puede verle, igual que un desconectado: su última posición de antes, y nada más.
-- **GPS**: una flecha arriba en el HUD hacia el punto, el sitio o la persona elegida, con la distancia; se quita sola al
-  llegar.
+  El aviso sale solo al empezar (no al alargar) y como mucho uno por pareja cada 10 minutos. Con la app o el compartir
+  apagados se termina todo lo compartido y se olvidan las últimas posiciones.
+- **GPS**: una flecha arriba en el HUD (debajo de las barras de jefe) hacia el punto, el sitio o la persona elegida, con
+  la distancia; se quita sola al llegar. No sale sin móvil ni con la app Mapa apagada.
 
 ## Banco, Bizum y cajero
 

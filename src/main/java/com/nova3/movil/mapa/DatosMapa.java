@@ -203,10 +203,25 @@ public class DatosMapa extends SavedData {
         return posiciones.get(quien);
     }
 
+    /**
+     * Apunta la última posición de alguien. Si sigue en el mismo sitio solo se pone al día la hora, y como mucho una vez
+     * por minuto: así quien está quieto no hace que se escriba el archivo cada pocos segundos.
+     */
     public void posicion(UUID quien, Posicion p) {
-        if (p.equals(posiciones.get(quien))) return;
+        Posicion antes = posiciones.get(quien);
+        if (antes != null && antes.x() == p.x() && antes.y() == p.y() && antes.z() == p.z() && antes.dim().equals(p.dim())
+                && p.cuando() - antes.cuando() < 60_000L) return;
         posiciones.put(quien, p);
         setDirty();
+    }
+
+    /** Olvida todas las últimas posiciones (el compartir se ha apagado). @return si había alguna */
+    public boolean olvidarPosiciones() {
+        if (posiciones.isEmpty()) return false;
+        posiciones.clear();
+        otrosPosicion.clear();
+        setDirty();
+        return true;
     }
 
     // ------------------------------------------------------------------ disco

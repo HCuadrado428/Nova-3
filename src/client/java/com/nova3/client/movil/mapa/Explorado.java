@@ -3,6 +3,7 @@ package com.nova3.client.movil.mapa;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.nova3.Nova3;
+import com.nova3.client.movil.ui.RanurasTextura;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -45,8 +46,9 @@ import java.util.zip.GZIPOutputStream;
  * El mapa de lo explorado, en el cliente. No pregunta nada al servidor: mira los chunks que este cliente tiene
  * cargados de verdad y pinta cada columna con el color del mapa del juego ({@link MapColor}) del bloque de arriba, con
  * el mismo relieve que un mapa de papel (más claro si sube respecto a la de su norte, más oscuro si baja; el agua, más
- * oscura cuanto más honda). En el Nether no se mira nunca por encima del techo de roca: se pinta el suelo de la cueva
- * en la que se está.
+ * oscura cuanto más honda). En el Nether (y en cualquier dimensión con techo) no se mira nunca por encima del techo de
+ * roca ni a través de la roca: cada columna empieza a la altura de la cabeza del jugador y solo baja por aire, así que
+ * donde hay roca se pinta roca y nunca sale una sala escondida detrás.
  *
  * <p><b>Sin tirones.</b> Cada tic se leen como mucho {@link #COLUMNAS_POR_TIC} columnas (chunks enteros), primero los
  * que aún no se han leído nunca y los más cercanos, y luego, cada vez menos a menudo según lo lejos que estén, los que
@@ -55,9 +57,13 @@ import java.util.zip.GZIPOutputStream;
  * <p><b>Regiones.</b> El mundo se parte en regiones de {@link #LADO}×{@link #LADO} bloques; cada una guarda un byte por
  * columna (el color empaquetado del mapa del juego, 0 = sin explorar): 256 KiB. En memoria hay como mucho
  * {@link #MAX_REGIONES} (las que no se usan se guardan y se sueltan) y, de ellas, solo tienen textura las que se están
- * dibujando, como mucho {@link #MAX_TEXTURAS}: una textura que lleva un rato sin dibujarse se libera.
+ * dibujando: una textura que lleva un rato sin dibujarse se libera, y si hay más de {@link #MAX_TEXTURAS} se van las que
+ * llevan más sin dibujarse, pero nunca una dibujada en este tic (si no, con muchas en pantalla se soltarían y se
+ * volverían a hacer sin parar). Las texturas se cierran al soltarlas y sus nombres se reutilizan ({@link RanurasTextura}).
  *
- * <p>En disco van en la carpeta del juego: {@code nova3/mapa/<servidor o mundo>/<dimensión>/r.<x>.<z>.dat}.
+ * <p>En disco van en la carpeta del juego: {@code nova3/mapa/<servidor o mundo>_<hash>/<dimensión>/r.<x>.<z>.dat} (el
+ * hash, del nombre sin limpiar: así no se mezclan dos que solo se diferencian en mayúsculas, acentos o lo que pasa de 80
+ * letras).
  */
 public final class Explorado {
 
@@ -65,7 +71,13 @@ public final class Explorado {
 
     public static final int LADO = 512;
     private static final int CHUNKS = LADO / 16;
-    public static final int MAX_REGIONES = 40, MAX_TEXTURAS = 16;
+    public static final int MAX_REGIONES = 40;
+    /**
+     * Las texturas que se tienen a la vez, como mucho (si no hay más dibujándose ahora). Con el zoom más lejano (1/8 de
+     * píxel por bloque) la vista del mapa (132×186 píxeles) abarca 1056×1488 bloques: hasta 4×4 = 16 regiones a la vez.
+     * 32 deja margen para lo que se acaba de ver al mover el mapa y para una vista algo más grande.
+     */
+    public static final int MAX_TEXTURAS = 32;
     /** Cuántas columnas se leen del mundo, como mucho, en cada tic (y nunca más de {@link #MAX_NANOS} de tiempo). */
     public static final int COLUMNAS_POR_TIC = 768;
     private static final long MAX_NANOS = 1_500_000L;
@@ -85,7 +97,7 @@ public final class Explorado {
         DynamicTexture textura;
         ResourceLocation id;
         boolean subir;
-        long dibujada;
+        long dibujada, fotograma;
 
         Region(int rx, int rz, byte[] colores) {
             this.rx = rx;
@@ -94,13 +106,14 @@ public final class Explorado {
         }
 
         void soltarTextura() {
-            if (id != null) Minecraft.getInstance().getTextureManager().release(id);
+            if (id != null) TEXTURAS.soltar(id, textura);
             id = null;
             textura = null;
         }
     }
 
     private static final LinkedHashMap<Long, Region> REGIONES = new LinkedHashMap<>(64, 0.75F, true);
+    private static final RanurasTextura TEXTURAS = new RanurasTextura("mapa/r");
     /** Las que se están leyendo del disco y las que se sabe que no tienen archivo. */
     private static final Set<Long> LEYENDO = new HashSet<>(), SIN_ARCHIVO = new HashSet<>();
     /** Lo que ha terminado de leer el hilo del disco: {clave, colores (o null), generación}. */
@@ -112,7 +125,9 @@ public final class Explorado {
     private static Path carpeta;
     private static String dimension;
     private static long tics, ultimoGuardado;
-    private static int creadas, subidas;
+    private static int creadas, subidas, visibles;
+    /** Cuenta los fotogramas en los que se ha dibujado el mapa. */
+    private static long fotogramas;
     /** Los chunks de alrededor, del más cercano al más lejano. */
     private static List<int[]> espiral;
 
@@ -146,8 +161,20 @@ public final class Explorado {
     // ------------------------------------------------------------------ carpetas
 
     private static String limpio(String s) {
-        String t = s.toLowerCase().replaceAll("[^a-z0-9._-]", "_");
+        String t = s.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
         return t.length() > 80 ? t.substring(0, 80) : t;
+    }
+
+    /** El nombre de la carpeta de un servidor o mundo: limpio, y con un trozo del hash del nombre de verdad. */
+    public static String nombreCarpeta(String n) {
+        String hash;
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-1").digest(n.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            hash = java.util.HexFormat.of().formatHex(h, 0, 4);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            hash = String.format("%08x", n.hashCode());
+        }
+        return limpio(n) + "_" + hash;
     }
 
     /** La carpeta de este servidor (por su dirección) o de este mundo de un jugador (por su carpeta). */
@@ -160,7 +187,7 @@ public final class Explorado {
             ServerData s = mc.getCurrentServer();
             n = s != null ? "servidor_" + s.ip : "desconocido";
         }
-        return mc.gameDirectory.toPath().resolve("nova3").resolve("mapa").resolve(limpio(n));
+        return mc.gameDirectory.toPath().resolve("nova3").resolve("mapa").resolve(nombreCarpeta(n));
     }
 
     private static Path archivo(Path dondeDim, int rx, int rz) {
@@ -353,15 +380,17 @@ public final class Explorado {
         }
     }
 
-    /** El bloque de arriba de una columna (lo que se ve desde el cielo) y su altura; en el Nether, bajo el techo. */
+    /**
+     * El bloque de arriba de una columna (lo que se ve desde el cielo) y su altura. Con techo (el Nether): se empieza a
+     * la altura de la cabeza del jugador (nunca por encima del techo de roca); si ahí hay algo, se pinta eso, y si hay
+     * aire se baja, solo por aire, hasta el suelo. Nunca se atraviesa nada: lo que hay detrás de la roca no sale.
+     */
     private static int altura(ClientLevel l, LevelChunk ch, int x, int z, int yJugador, BlockPos.MutableBlockPos p) {
         int abajo = l.getMinBuildHeight();
         if (!l.dimensionType().hasCeiling()) return ch.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
-        // en el Nether: desde la altura del jugador (nunca por encima del techo de roca) hasta el suelo de la cueva
         int techo = abajo + l.dimensionType().logicalHeight() - 6;
         int y = Math.min(yJugador + 1, techo);
         p.set(x, y, z);
-        while (y > abajo && !ch.getBlockState(p).isAir()) p.setY(--y);
         while (y > abajo && ch.getBlockState(p).isAir()) p.setY(--y);
         return y;
     }
@@ -445,6 +474,11 @@ public final class Explorado {
 
     // ------------------------------------------------------------------ dibujar
 
+    /** Si esa región se está dibujando: en este tic o en el último fotograma del mapa (por si van muy despacio). */
+    private static boolean dibujadaAhora(Region r) {
+        return tics - r.dibujada <= 1 || r.fotograma >= fotogramas - 1;
+    }
+
     private static void liberarTexturas() {
         int conTextura = 0;
         for (Region r : REGIONES.values()) {
@@ -452,11 +486,11 @@ public final class Explorado {
             if (tics - r.dibujada > TICS_SIN_USO) r.soltarTextura();
             else conTextura++;
         }
-        // si aun así hay demasiadas, fuera las que llevan más tiempo sin dibujarse
+        // si aun así hay demasiadas, fuera las que llevan más tiempo sin dibujarse (nunca una que se está dibujando)
         while (conTextura > MAX_TEXTURAS) {
             Region vieja = null;
             for (Region r : REGIONES.values())
-                if (r.id != null && (vieja == null || r.dibujada < vieja.dibujada)) vieja = r;
+                if (r.id != null && !dibujadaAhora(r) && (vieja == null || r.dibujada < vieja.dibujada)) vieja = r;
             if (vieja == null) break;
             vieja.soltarTextura();
             conTextura--;
@@ -468,7 +502,7 @@ public final class Explorado {
         for (int z = 0; z < LADO; z++)
             for (int x = 0; x < LADO; x++) img.setPixelRGBA(x, z, rgba(r.colores[z * LADO + x]));
         r.textura = new DynamicTexture(img);
-        r.id = Minecraft.getInstance().getTextureManager().register("nova3_mapa", r.textura);
+        r.id = TEXTURAS.registrar(r.textura);
         r.subir = false;
     }
 
@@ -476,6 +510,13 @@ public final class Explorado {
     static void nuevoFotograma() {
         creadas = 0;
         subidas = 0;
+        visibles = 0;
+        fotogramas++;
+    }
+
+    /** Cuántas regiones con textura se dibujaron en el último fotograma del mapa (para la prueba). */
+    public static int visibles() {
+        return visibles;
     }
 
     /**
@@ -493,6 +534,7 @@ public final class Explorado {
                 Region r = region(rx, rz, false);
                 if (r == null) continue;
                 r.dibujada = tics;
+                r.fotograma = fotogramas;
                 if (r.id == null) {
                     if (creadas >= CREAR_POR_FOTOGRAMA) continue;
                     creadas++;
@@ -509,6 +551,7 @@ public final class Explorado {
                 g.pose().scale(escala, escala, 1);
                 g.blit(r.id, 0, 0, 0, 0, LADO, LADO, LADO, LADO);
                 g.pose().popPose();
+                visibles++;
             }
     }
 
@@ -529,7 +572,50 @@ public final class Explorado {
     /** Para que se vea en las pruebas: lo que hay en memoria, en una línea. */
     public static String resumen() {
         int[] m = enMemoria();
-        return "regiones=" + m[0] + " texturas=" + m[1] + " leyendo=" + LEYENDO.size();
+        return "regiones=" + m[0] + " texturas=" + m[1] + " leyendo=" + LEYENDO.size() + " texturas_hechas=" + TEXTURAS.registradas()
+                + " nombres=" + TEXTURAS.nombres();
+    }
+
+    /** Cuántas texturas de regiones se han hecho desde que se arrancó el juego (si crece sin parar, se están rehaciendo). */
+    public static long texturasHechas() {
+        return TEXTURAS.registradas();
+    }
+
+    /** El byte del mapa de esa columna (0 = sin explorar o región que no está en memoria). */
+    public static int color(int x, int z) {
+        Region r = REGIONES.get(clave(Math.floorDiv(x, LADO), Math.floorDiv(z, LADO)));
+        return r == null ? 0 : r.colores[Math.floorMod(z, LADO) * LADO + Math.floorMod(x, LADO)] & 0xFF;
+    }
+
+    /**
+     * Solo para la prueba en el juego: rellena con un dibujo las regiones de alrededor del jugador que no tienen nada
+     * (ni en memoria ni en disco), para tener muchas regiones a la vista con el zoom más lejano. No se guardan.
+     *
+     * @return cuántas ha puesto
+     */
+    public static int regionesDePrueba(int radioX, int radioZ) {
+        Minecraft mc = Minecraft.getInstance();
+        if (carpeta == null || mc.player == null) return 0;
+        int prx = Math.floorDiv(mc.player.getBlockX(), LADO), prz = Math.floorDiv(mc.player.getBlockZ(), LADO);
+        byte agua = MapColor.WATER.getPackedId(MapColor.Brightness.NORMAL), hierba = MapColor.GRASS.getPackedId(MapColor.Brightness.NORMAL),
+                arena = MapColor.SAND.getPackedId(MapColor.Brightness.HIGH);
+        int puestas = 0;
+        for (int rx = prx - radioX; rx <= prx + radioX; rx++)
+            for (int rz = prz - radioZ; rz <= prz + radioZ; rz++) {
+                long k = clave(rx, rz);
+                if (REGIONES.containsKey(k) || LEYENDO.contains(k) || Files.exists(archivo(carpeta, rx, rz))) continue;
+                byte[] c = new byte[LADO * LADO];
+                for (int z = 0; z < LADO; z++)
+                    for (int x = 0; x < LADO; x++) {
+                        int dx = x - LADO / 2, dz = z - LADO / 2;
+                        int d2 = dx * dx + dz * dz;
+                        c[z * LADO + x] = d2 < 150 * 150 ? agua : d2 < 170 * 170 ? arena : hierba;
+                    }
+                SIN_ARCHIVO.remove(k);
+                meter(new Region(rx, rz, c));
+                puestas++;
+            }
+        return puestas;
     }
 
     static Map<Long, Region> regiones() {

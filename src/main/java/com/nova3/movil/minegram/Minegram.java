@@ -47,11 +47,17 @@ import java.util.function.LongSupplier;
  * y 3 más les gusta tu foto»), hay como mucho {@link #MAX_AVISOS} por persona, quitar y volver a dar me gusta (o
  * seguir) no avisa otra vez, y el cartel con sonido sale como mucho cada {@link #MS_ENTRE_CARTELES} ms.
  *
- * <p><b>Vanish.</b> La misma regla que la agenda ({@link Agenda#verConectado}): a quien no puedes ver no le puedes
- * empezar a seguir ni te sale al buscar. Lo que publique él es cosa suya.
+ * <p><b>Vanish.</b> Como en la agenda, un admin en vanish es, para quien no puede verle, uno más que no está
+ * conectado: sale al buscar y se le puede seguir (ocultarle le delataría, porque a los desconectados sí se les ve).
+ * Los avisos que provoca él (seguir, me gusta, comentar) se apuntan en la lista del otro, pero sin cartel ni sonido en
+ * ese momento si el otro no puede verle ({@link Agenda#verConectado}). Lo que publique él es cosa suya.
  *
- * <p><b>Moderación.</b> {@link #borrarPublicacion(MinecraftServer, long)}, {@link #borrarComentario(MinecraftServer,
- * long, long)} y {@link #quienDaMeGusta}: la puerta para el panel de admins (no comprueban quién lo pide).
+ * <p><b>Sin crecer sin fin.</b> Además de los topes por segundo, cada persona puede tener como mucho
+ * {@link #COMENTARIOS_POR_PERSONA} comentarios en una misma publicación y escribir {@link #COMENTARIOS_AL_DIA} al día
+ * (los dos en la configuración; la cuenta del día va en memoria y empieza de cero al reiniciar el servidor).
+ *
+ * <p><b>Moderación.</b> {@link #borrarPublicacion(MinecraftServer, long)}, {@link #moderarComentario} y
+ * {@link #quienDaMeGusta}: la puerta para el panel de admins (no comprueban quién lo pide; dejan línea en el registro).
  */
 public final class Minegram {
 
@@ -77,7 +83,8 @@ public final class Minegram {
     /** Por qué no se publica. */
     public static final String NO_HAY = "no_hay", YA = "ya", PIE = "pie", RAPIDO = "rapido";
 
-    public static final String COMENTARIOS_POR_PUBLICACION = "movil.minegram.comentarios_por_publicacion";
+    public static final String COMENTARIOS_POR_PUBLICACION = "movil.minegram.comentarios_por_publicacion",
+            COMENTARIOS_POR_PERSONA = "movil.minegram.comentarios_por_persona", COMENTARIOS_AL_DIA = "movil.minegram.comentarios_al_dia";
 
     /**
      * Un tope de acciones por jugador: como mucho {@code maximo} en cada tramo de {@code tics} tics del servidor.
@@ -116,10 +123,16 @@ public final class Minegram {
     public static LongSupplier ahora = System::currentTimeMillis;
     /** Cuándo salió el último cartel de cada uno. */
     private static final Map<UUID, Long> ULTIMO_CARTEL = new HashMap<>();
+    /** Cuántos comentarios ha escrito cada uno hoy: {día, cuántos}. */
+    private static final Map<UUID, long[]> COMENTADOS_HOY = new HashMap<>();
 
     public static void registrar() {
         Config.SERVIDOR.definirEntero(COMENTARIOS_POR_PUBLICACION, 500, 10, 5000,
                 "Minegram: cuántos comentarios se guardan en cada publicación. Al pasar de ahí se van borrando los más viejos.");
+        Config.SERVIDOR.definirEntero(COMENTARIOS_POR_PERSONA, 20, 1, 500,
+                "Minegram: cuántos comentarios puede tener una misma persona en una publicación.");
+        Config.SERVIDOR.definirEntero(COMENTARIOS_AL_DIA, 200, 1, 10000,
+                "Minegram: cuántos comentarios puede escribir cada persona al día (se cuenta desde que arranca el servidor).");
 
         String app = APP.id();
         Movil.alEntrar(app, Minegram::alEntrar);
@@ -152,6 +165,7 @@ public final class Minegram {
             DatosMinegram.cerrar();
             reiniciarTopes();
             ULTIMO_CARTEL.clear();
+            COMENTADOS_HOY.clear();
         });
         ServerTickEvents.END_SERVER_TICK.register(s -> DatosMinegram.volcarSiToca(s, disco));
     }
@@ -169,14 +183,6 @@ public final class Minegram {
     /** Si esa foto está publicada ahora (y Minegram está activo): entonces es pública. */
     public static boolean publica(MinecraftServer s, String foto) {
         return Apps.activa(APP.id()) && DatosMinegram.de(s).deFoto(foto) != null;
-    }
-
-    /**
-     * Si {@code para} puede ver a {@code quien} al buscar o para empezar a seguirle: la regla del vanish de la agenda
-     * ({@link Agenda#verConectado}), esté conectado o no. A uno mismo, siempre.
-     */
-    public static boolean visible(ServerPlayer para, UUID quien) {
-        return para.getUUID().equals(quien) || Agenda.verConectado.test(para, quien);
     }
 
     /** Un texto como se guarda: con las reglas del chat del juego (sin caracteres de control ni «§»), sin espacios a los lados. */
@@ -320,7 +326,7 @@ public final class Minegram {
         DatosMinegram d = DatosMinegram.de(s);
         d.quitar(p);
         DatosMinegram.Perfil autor = d.perfil(p.autor);
-        if (autor != null && autor.avisos.removeIf(a -> a.pub == p.n)) d.cambiado();
+        if (autor != null && autor.avisos.removeIf(a -> a.pub == p.n)) d.cambiado(autor);
         ServerPlayer j = Agenda.conectado(p.autor);
         if (j != null) {
             MovilRed.enviar(j, APP.id(), "borrada", b -> b.writeVarLong(p.n));
@@ -354,7 +360,7 @@ public final class Minegram {
             perfil(j);
             if (dar) p.megusta.add(j.getUUID());
             else p.megusta.remove(j.getUUID());
-            d.cambiado();
+            d.cambiado(p);
             if (dar && !p.autor.equals(j.getUUID()) && p.avisados.add(j.getUUID())) avisar(j.server, p.autor, AVISO_MEGUSTA, p.n, j, "");
         }
         mandarPublicacion(j, p);
@@ -365,7 +371,38 @@ public final class Minegram {
         return new Info.Comentario(c.n, c.autor, d.nombre(c.autor), c.texto, c.cuando, c.autor.equals(para) || p.autor.equals(para));
     }
 
-    /** Ese jugador comenta una publicación. @return el comentario, o null si no ha entrado */
+    /** Si ese jugador puede escribir otro comentario hoy (sin contarlo). */
+    private static boolean quedanHoy(ServerPlayer j) {
+        long[] hoy = COMENTADOS_HOY.get(j.getUUID());
+        long dia = Math.floorDiv(ahora.getAsLong(), 86_400_000L);
+        return hoy == null || hoy[0] != dia || hoy[1] < Config.SERVIDOR.entero(COMENTARIOS_AL_DIA);
+    }
+
+    private static void contarHoy(ServerPlayer j) {
+        long dia = Math.floorDiv(ahora.getAsLong(), 86_400_000L);
+        long[] hoy = COMENTADOS_HOY.computeIfAbsent(j.getUUID(), u -> new long[]{dia, 0});
+        if (hoy[0] != dia) {
+            hoy[0] = dia;
+            hoy[1] = 0;
+        }
+        hoy[1]++;
+    }
+
+    /** Cuántos comentarios tiene ese jugador en esa publicación. */
+    private static int suyos(DatosMinegram.Publicacion p, UUID quien) {
+        int n = 0;
+        for (DatosMinegram.Comentario c : p.comentarios.values())
+            if (c.autor.equals(quien)) n++;
+        return n;
+    }
+
+    /**
+     * Ese jugador comenta una publicación: texto limpio y visible, de {@link #MAX_COMENTARIO} como mucho, sin pasarse de
+     * sus comentarios en esa publicación ({@link #COMENTARIOS_POR_PERSONA}), de los del día ({@link #COMENTARIOS_AL_DIA})
+     * ni del tope por segundo.
+     *
+     * @return el comentario, o null si no ha entrado
+     */
     public static DatosMinegram.Comentario comentar(ServerPlayer j, long n, String texto) {
         DatosMinegram d = DatosMinegram.de(j.server);
         DatosMinegram.Publicacion p = d.publicacion(n);
@@ -374,7 +411,9 @@ public final class Minegram {
             return null;
         }
         String limpio = limpiar(texto);
-        if (!seVe(limpio) || limpio.length() > MAX_COMENTARIO || !COMENTAR.pasa(j)) return null;
+        if (!seVe(limpio) || limpio.length() > MAX_COMENTARIO) return null;
+        if (suyos(p, j.getUUID()) >= Config.SERVIDOR.entero(COMENTARIOS_POR_PERSONA) || !quedanHoy(j) || !COMENTAR.pasa(j)) return null;
+        contarHoy(j);
         perfil(j);
         DatosMinegram.Comentario c = d.comentar(p, j.getUUID(), limpio, ahora.getAsLong(), Config.SERVIDOR.entero(COMENTARIOS_POR_PUBLICACION));
         if (!p.autor.equals(j.getUUID()))
@@ -395,7 +434,7 @@ public final class Minegram {
         DatosMinegram.Comentario c = p == null ? null : p.comentarios.get(cn);
         if (c == null || !(c.autor.equals(j.getUUID()) || p.autor.equals(j.getUUID()))) return false;
         p.comentarios.remove(cn);
-        d.cambiado();
+        d.cambiado(p);
         MovilRed.enviar(j, APP.id(), "comentario_borrado", b -> {
             b.writeVarLong(n);
             b.writeVarLong(cn);
@@ -432,7 +471,7 @@ public final class Minegram {
         DatosMinegram.Perfil yo = d.perfil(para.getUUID());
         boolean loSigo = yo != null && yo.sigue.contains(p.id);
         return new Info.Perfil(p.id, p.nombre, p.bio, d.cuantas(p.id), d.seguidores(p.id), p.sigue.size(), loSigo,
-                !para.getUUID().equals(p.id) && visible(para, p.id));
+                !para.getUUID().equals(p.id));
     }
 
     /** La cabecera del perfil de alguien (o {@code sin_perfil} si no usa Minegram). */
@@ -465,8 +504,8 @@ public final class Minegram {
     }
 
     /**
-     * Ese jugador empieza (o deja) de seguir a alguien. Para empezar: que tenga perfil, que no sea él mismo, que lo
-     * pueda ver ({@link #visible}: el vanish) y que no siga ya a demasiada gente. Dejar de seguir, siempre.
+     * Ese jugador empieza (o deja) de seguir a alguien. Para empezar: que tenga perfil, que no sea él mismo y que no
+     * siga ya a demasiada gente (el vanish no cuenta: ocultarlo lo delataría). Dejar de seguir, siempre.
      *
      * @return si ha cambiado algo
      */
@@ -476,7 +515,7 @@ public final class Minegram {
         if (otro == null || quien.equals(j.getUUID())) return false;
         DatosMinegram.Perfil yo = perfil(j);
         boolean cambia;
-        if (si) cambia = !yo.sigue.contains(quien) && visible(j, quien) && yo.sigue.size() < MAX_SIGUE && SEGUIR.pasa(j) && d.seguir(yo, quien, true);
+        if (si) cambia = !yo.sigue.contains(quien) && yo.sigue.size() < MAX_SIGUE && SEGUIR.pasa(j) && d.seguir(yo, quien, true);
         else cambia = yo.sigue.contains(quien) && SEGUIR.pasa(j) && d.seguir(yo, quien, false);
         if (cambia && si && otro.seguidoresAvisados.add(j.getUUID())) avisar(j.server, quien, AVISO_SEGUIR, 0, j, "");
         enviarPerfil(j, quien);
@@ -489,14 +528,14 @@ public final class Minegram {
         if (limpio.length() > MAX_BIO) return false;
         DatosMinegram.Perfil yo = perfil(j);
         yo.bio = seVe(limpio) ? limpio : "";
-        DatosMinegram.de(j.server).cambiado();
+        DatosMinegram.de(j.server).cambiado(yo);
         enviarPerfil(j, j.getUUID());
         return true;
     }
 
     /**
-     * Busca gente con perfil cuyo nombre contenga ese texto (primero los que empiezan por él), sin quien no se pueda
-     * ver ({@link #visible}). Por páginas, desde la posición {@code desde}.
+     * Busca gente con perfil cuyo nombre contenga ese texto (primero los que empiezan por él), conectados o no (también
+     * quien está en vanish: ocultarlo lo delataría). Por páginas, desde la posición {@code desde}.
      *
      * @return la página que se ha mandado (vacía si lo pedido no vale)
      */
@@ -506,7 +545,7 @@ public final class Minegram {
         DatosMinegram d = DatosMinegram.de(j.server);
         List<DatosMinegram.Perfil> todos = new ArrayList<>();
         for (DatosMinegram.Perfil p : d.perfiles())
-            if (p.nombre.toLowerCase(Locale.ROOT).contains(q) && visible(j, p.id)) todos.add(p);
+            if (p.nombre.toLowerCase(Locale.ROOT).contains(q)) todos.add(p);
         todos.sort(Comparator.comparing((DatosMinegram.Perfil p) -> !p.nombre.toLowerCase(Locale.ROOT).startsWith(q))
                 .thenComparing(p -> p.nombre.toLowerCase(Locale.ROOT)));
         List<Info.Persona> pagina = new ArrayList<>();
@@ -527,7 +566,7 @@ public final class Minegram {
     /**
      * Apunta un aviso para {@code destino}: si tiene uno sin ver del mismo tipo y de la misma publicación, se junta con
      * él; si no, uno nuevo (y si pasa de {@link #MAX_AVISOS}, se va el más viejo). Si está conectado con el móvil, se
-     * le dice cuántos tiene sin ver, con cartel si hace rato del último.
+     * le dice cuántos tiene sin ver, con cartel si hace rato del último y puede ver a quien lo provoca (el vanish).
      */
     static void avisar(MinecraftServer s, UUID destino, int tipo, long pub, ServerPlayer quien, String texto) {
         DatosMinegram d = DatosMinegram.de(s);
@@ -551,13 +590,14 @@ public final class Minegram {
         a.texto = texto;
         per.avisos.addLast(a);
         while (per.avisos.size() > MAX_AVISOS) per.avisos.removeFirst();
-        d.cambiado();
+        d.cambiado(per);
 
         ServerPlayer j = Agenda.conectado(destino);
         if (j == null || !Movil.tieneMovil(j)) return;
         long ahoraMs = ahora.getAsLong();
         Long ultimo = ULTIMO_CARTEL.get(destino);
-        boolean cartel = ultimo == null || ahoraMs - ultimo >= MS_ENTRE_CARTELES;
+        // de alguien a quien no puede ver (vanish): apuntado, pero sin cartel ni sonido ahora
+        boolean cartel = (ultimo == null || ahoraMs - ultimo >= MS_ENTRE_CARTELES) && Agenda.verConectado.test(j, id);
         if (cartel) ULTIMO_CARTEL.put(destino, ahoraMs);
         int sinVer = per.sinVer(), total = a.total;
         String nombre = d.nombre(id);
@@ -607,7 +647,7 @@ public final class Minegram {
         long ultimo = per.siguiente - 1;
         if (per.visto != ultimo) {
             per.visto = ultimo;
-            DatosMinegram.de(j.server).cambiado();
+            DatosMinegram.de(j.server).cambiado(per);
         }
         enviarSinVer(j, per);
     }
@@ -623,12 +663,14 @@ public final class Minegram {
         return true;
     }
 
-    /** Borra un comentario de quien sea. No comprueba quién lo pide. @return si existía */
-    public static boolean borrarComentario(MinecraftServer s, long n, long cn) {
+    /** Borra un comentario de quien sea (moderación). No comprueba quién lo pide. @return si existía */
+    public static boolean moderarComentario(MinecraftServer s, long n, long cn) {
         DatosMinegram d = DatosMinegram.de(s);
         DatosMinegram.Publicacion p = d.publicacion(n);
-        if (p == null || p.comentarios.remove(cn) == null) return false;
-        d.cambiado();
+        DatosMinegram.Comentario c = p == null ? null : p.comentarios.remove(cn);
+        if (c == null) return false;
+        d.cambiado(p);
+        Nova3.LOG.info("[Minegram] Borrado el comentario {} de {} en la publicación {} (moderación)", cn, c.autor, n);
         return true;
     }
 

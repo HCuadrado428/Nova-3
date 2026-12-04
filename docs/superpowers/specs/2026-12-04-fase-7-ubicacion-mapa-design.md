@@ -15,7 +15,7 @@ explorado, puntos guardados, amigos que comparten ubicación y una flecha de nav
    - En el Nether, como mucho lo que hay bajo el techo de roca (o el mapa dice «sin señal»); en el End, normal.
 2. **Puntos guardados**: guardar el sitio donde estás o uno tocado en el mapa, con nombre y color; verlos en el mapa;
    borrarlos. Se guardan en el servidor (te siguen de un PC a otro), con tope.
-3. **Compartir ubicación** con contactos de tu agenda durante 15, 30 o 60 minutos (o hasta que lo pares). Quien la
+3. **Compartir ubicación** con contactos de tu agenda durante 15, 30 o 60 minutos. Quien la
    recibe ve tu punto en su mapa, en directo mientras estés conectado y con móvil, y la última posición conocida si
    no. Se puede parar en cualquier momento y caduca sola. Aviso al que la recibe (como los chats). Se puede compartir
    desde el chat con esa persona o desde el mapa.

@@ -143,8 +143,8 @@ public final class MapaCliente {
         Gps.registrar();
         ClientPlayConnectionEvents.DISCONNECT.register((conexion, mc) -> mc.execute(MapaCliente::limpiar));
         // en un chat entre dos, un botón para compartirle la ubicación
-        VistaChat.botonPrivado = new VistaChat.BotonCabecera(G_PIN, r -> activa() && sePuedeCompartir,
-                (movil, r) -> movil.abrir(new VistaCompartir(r.quien(), r.nombre())));
+        VistaChat.registrarBotonPrivado(new VistaChat.BotonCabecera(G_PIN, r -> activa() && sePuedeCompartir,
+                (movil, r) -> movil.abrir(new VistaCompartir(r.quien(), r.nombre()))));
 
         String app = app();
         MovilCliente.alRecibir(app, "limites", b -> {

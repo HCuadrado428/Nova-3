@@ -1,6 +1,7 @@
 package com.nova3.movil.mapa;
 
 import com.nova3.config.Config;
+import com.nova3.movil.Apps;
 import com.nova3.movil.Movil;
 import com.nova3.movil.chats.Agenda;
 import com.nova3.movil.chats.DatosChats;
@@ -20,7 +21,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Compartir la ubicación con alguien de la agenda durante un rato (15, 30 o 60 minutos, o hasta pararlo).
+ * Compartir la ubicación con alguien de la agenda durante un rato: 15, 30 o 60 minutos (se puede parar antes).
  *
  * <p><b>El servidor manda.</b> La posición que se reparte es la que el servidor tiene del jugador (nunca una que diga
  * un cliente), cada {@link Mapa#SEGUNDOS} segundos, y solo a quien la ha recibido, mientras dure. Al acabar (o al
@@ -33,6 +34,14 @@ import java.util.UUID;
  * que uno desconectado: la última posición de antes del vanish, y nada más (los paquetes son los mismos byte a byte).
  *
  * <p>A cada receptor solo se le manda algo cuando cambia: lo que ya tiene no se repite.
+ *
+ * <p><b>El aviso</b> («te comparte su ubicación», con cartel y sonido) sale solo cuando la compartida es nueva (no al
+ * alargarla), como mucho uno por pareja cada {@link #MS_ENTRE_AVISOS} ms, y nunca si quien recibe no puede ver a quien
+ * comparte (vanish). Si no sale, la compartida llega igual (en el mapa), sin cartel.
+ *
+ * <p><b>Apagado.</b> Con la app Mapa apagada o el compartir apagado en la configuración (al arrancar o cambiado con el
+ * servidor en marcha), se terminan todas las compartidas (a cada receptor conectado le llega {@code fin}) y se olvidan
+ * las últimas posiciones. Se mira cada segundo ({@link #revisarApagado}).
  */
 public final class Ubicacion {
 
@@ -45,6 +54,12 @@ public final class Ubicacion {
     /** «Con todos»: parar de compartir con todo el mundo. */
     public static final UUID TODOS = new UUID(0L, 0L);
 
+    /** Cada cuánto, como mucho, sale el aviso con cartel de una misma persona a otra. */
+    public static final long MS_ENTRE_AVISOS = 10 * 60_000L;
+
+    /** Cuándo salió el último aviso con cartel de cada pareja (quien comparte → quien recibe). */
+    private static final Map<UUID, Map<UUID, Long>> AVISADO = new HashMap<>();
+
     /** Lo último que se ha mandado a cada receptor de cada persona que le comparte (receptor → quien comparte → bytes). */
     private static final Map<UUID, Map<UUID, byte[]>> ENVIADO = new HashMap<>();
 
@@ -52,13 +67,39 @@ public final class Ubicacion {
         ServerTickEvents.END_SERVER_TICK.register(s -> {
             int tic = s.getTickCount();
             if (tic % (20 * Math.max(1, Config.SERVIDOR.entero(Mapa.SEGUNDOS))) == 0) actualizar(s);
-            else if (tic % 20 == 0) caducar(s);
+            else if (tic % 20 == 0) {
+                if (!revisarApagado(s)) caducar(s);
+            }
         });
         ServerPlayConnectionEvents.DISCONNECT.register((conexion, s) -> s.execute(() -> ENVIADO.remove(conexion.player.getUUID())));
     }
 
     static void reiniciar() {
         ENVIADO.clear();
+        AVISADO.clear();
+    }
+
+    /** Si se puede compartir ahora: la app Mapa encendida y el compartir permitido. */
+    public static boolean enMarcha() {
+        return Apps.activa(Mapa.APP.id()) && Mapa.sePuedeCompartir();
+    }
+
+    /**
+     * Si el compartir está apagado (o la app Mapa), termina todas las compartidas (con {@code fin} a cada receptor
+     * conectado y la lista nueva a quien compartía) y olvida las últimas posiciones.
+     *
+     * @return si está apagado
+     */
+    public static boolean revisarApagado(MinecraftServer s) {
+        if (enMarcha()) return false;
+        DatosMapa d = DatosMapa.de(s);
+        for (UUID de : d.quienesComparten()) {
+            for (UUID a : new ArrayList<>(d.de(de).keySet())) terminar(s, de, a);
+            ServerPlayer e = Agenda.conectado(de);
+            if (e != null) enviarMias(e);
+        }
+        d.olvidarPosiciones();
+        return true;
     }
 
     public static boolean duracionValida(int minutos) {
@@ -85,24 +126,41 @@ public final class Ubicacion {
      * @return si se ha hecho
      */
     public static boolean compartir(ServerPlayer j, UUID a, int minutos) {
-        if (!Mapa.sePuedeCompartir() || !duracionValida(minutos)) return false;
+        if (!enMarcha() || !duracionValida(minutos)) return false;
         if (a == null || a.equals(j.getUUID()) || TODOS.equals(a) || !Agenda.conMovil(j.server, a)) return false;
         DatosMapa d = DatosMapa.de(j.server);
-        if (d.compartida(j.getUUID(), a) == null && d.de(j.getUUID()).size() >= MAX_COMPARTIDAS) return false;
+        boolean nueva = d.compartida(j.getUUID(), a) == null;
+        if (nueva && d.de(j.getUUID()).size() >= MAX_COMPARTIDAS) return false;
         long ahora = Mapa.reloj.getAsLong();
         DatosMapa.Compartida c = d.compartir(j.getUUID(), a, ahora + minutos * 60_000L);
         if (publico(j)) d.posicion(j.getUUID(), posicionDe(j, ahora));
         enviarMias(j);
         ServerPlayer r = Agenda.conectado(a);
         if (r != null) {
-            String nombre = j.getGameProfile().getName();
-            MovilRed.enviar(r, Mapa.APP.id(), "compartida", b -> {
-                b.writeUUID(j.getUUID());
-                b.writeUtf(nombre);
-                b.writeVarInt(minutos);
-            });
+            if (nueva && avisar(r, j.getUUID(), ahora)) {
+                String nombre = j.getGameProfile().getName();
+                MovilRed.enviar(r, Mapa.APP.id(), "compartida", b -> {
+                    b.writeUUID(j.getUUID());
+                    b.writeUtf(nombre);
+                    b.writeVarInt(minutos);
+                });
+            }
             mandar(r, c, ahora, true);
         }
+        return true;
+    }
+
+    /**
+     * Si a ese receptor le toca el aviso con cartel de que {@code de} le comparte su ubicación: si puede verle (vanish)
+     * y no ha tenido otro de él en los últimos {@link #MS_ENTRE_AVISOS} ms. Si le toca, lo apunta.
+     */
+    private static boolean avisar(ServerPlayer r, UUID de, long ahora) {
+        if (!Agenda.verConectado.test(r, de)) return false;
+        Map<UUID, Long> suyos = AVISADO.computeIfAbsent(de, u -> new HashMap<>());
+        Long antes = suyos.get(r.getUUID());
+        if (antes != null && ahora - antes < MS_ENTRE_AVISOS) return false;
+        suyos.put(r.getUUID(), ahora);
+        if (suyos.size() > 64) suyos.values().removeIf(t -> ahora - t >= MS_ENTRE_AVISOS);
         return true;
     }
 
@@ -179,7 +237,7 @@ public final class Ubicacion {
     public static void alEntrar(ServerPlayer j) {
         ENVIADO.remove(j.getUUID());
         enviarMias(j);
-        if (!Mapa.sePuedeCompartir()) return;
+        if (!enMarcha()) return;
         long ahora = Mapa.reloj.getAsLong();
         for (DatosMapa.Compartida c : DatosMapa.de(j.server).para(j.getUUID()))
             if (c.hasta > ahora) mandar(j, c, ahora, true);
@@ -199,11 +257,12 @@ public final class Ubicacion {
 
     /**
      * La vuelta de cada pocos segundos: caduca lo que toque, apunta la última posición de quien se puede enseñar y
-     * manda a cada receptor conectado lo que haya cambiado. Con el compartir apagado en el servidor no se manda nada.
+     * manda a cada receptor conectado lo que haya cambiado. Con el compartir (o la app) apagado se termina todo
+     * ({@link #revisarApagado}).
      */
     public static void actualizar(MinecraftServer s) {
+        if (revisarApagado(s)) return;
         caducar(s);
-        if (!Mapa.sePuedeCompartir()) return;
         long ahora = Mapa.reloj.getAsLong();
         DatosMapa d = DatosMapa.de(s);
         for (UUID de : d.quienesComparten()) {

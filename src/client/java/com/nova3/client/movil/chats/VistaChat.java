@@ -148,11 +148,22 @@ public class VistaChat extends Vista {
     public record BotonCabecera(int glifo, java.util.function.Predicate<Resumen> visible,
                                 java.util.function.BiConsumer<com.nova3.client.movil.MovilScreen, Resumen> alTocar) {}
 
-    /** El botón de los chats entre dos, o null. */
-    public static BotonCabecera botonPrivado;
+    /** Los botones que han puesto las apps para los chats entre dos, en el orden en que se registraron. */
+    private static final java.util.List<BotonCabecera> BOTONES_PRIVADOS = new java.util.ArrayList<>();
+
+    /**
+     * Una app pone su botón en la cabecera de los chats entre dos. La cabecera tiene sitio para uno: sale el primero
+     * (en orden de registro) que diga que es visible en ese chat.
+     */
+    public static void registrarBotonPrivado(BotonCabecera b) {
+        BOTONES_PRIVADOS.add(b);
+    }
 
     private BotonCabecera boton(Resumen r) {
-        return r != null && !r.grupo() && botonPrivado != null && botonPrivado.visible().test(r) ? botonPrivado : null;
+        if (r == null || r.grupo()) return null;
+        for (BotonCabecera b : BOTONES_PRIVADOS)
+            if (b.visible().test(r)) return b;
+        return null;
     }
 
     @Override
