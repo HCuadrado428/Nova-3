@@ -16,6 +16,20 @@ haciendo poco a poco, con lo que de verdad se usa, herramientas para admins y co
 2. Pon en la carpeta `mods` el `.jar` de Nova 3 y **Fabric API** (para 1.20.1).
 3. En un servidor, el mod y Fabric API van **en el servidor y en todos los clientes**, en la misma versión.
 
+## Peluches del staff
+
+Siete peluches, uno por persona: **Doug, Nikki, Aaron, Nova, Yayi, Cloud y Kyo**. Están en la pestaña **Nova 3** del
+creativo (no tienen receta) y al romperlos se recuperan.
+
+| Qué haces | Qué pasa |
+|---|---|
+| Colocarlo | Mira hacia ti, en 16 direcciones |
+| Clic derecho en el bloque | Chilla, cada uno con su tono. Si abusas se cansa y le baja el tono; descansa solo |
+| Agachado + clic derecho en el bloque | Lo abrazas: un corazón, algo de regeneración y el peluche descansa |
+| Clic derecho con él en la mano, mirando al aire | Lo lanzas: rebota, chilla, no hace daño y se queda en el suelo |
+| Agachado + clic derecho con él en la mano, mirando al aire | Te lo pones de gorro |
+| Llevarlo encima (inventario, cabeza o mano secundaria) | Los fantasmas te dejan en paz |
+
 ## Compilar desde el código
 
 ```bash
