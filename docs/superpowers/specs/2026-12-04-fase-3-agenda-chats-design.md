@@ -1,6 +1,6 @@
 # Nova 3 · Fase 3: agenda y chats
 
-Fecha: 2026-12-04 · Estado: pendiente de aprobación
+Fecha: 2026-12-04 · Estado: aprobado por el dueño (2026-12-04)
 
 Diseño general: `2026-12-04-nova3-base-peluches-movil-design.md` (fase 3 de 8). Nova 3 empieza de cero: no se trae
 nada de Miscelánea.
