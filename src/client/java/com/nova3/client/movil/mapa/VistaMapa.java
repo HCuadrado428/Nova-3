@@ -166,6 +166,13 @@ public class VistaMapa extends Vista {
 
     @Override
     public void tic() {
+        // si el sitio tocado se acaba de guardar como punto, queda elegido el punto
+        if (tipo == Tipo.SITIO)
+            for (Punto p : MapaCliente.PUNTOS.values())
+                if (p.x() == sitioX && p.z() == sitioZ && p.y() == sitioY && p.dim().equals(dim())) {
+                    elegirPunto(p.n());
+                    break;
+                }
         if (tipo == Tipo.PUNTO && puntoElegido() == null) tipo = Tipo.NADA;
         if (tipo == Tipo.AMIGO && amigoElegido() == null) tipo = Tipo.NADA;
     }

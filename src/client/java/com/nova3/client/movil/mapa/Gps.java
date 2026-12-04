@@ -60,13 +60,17 @@ public final class Gps {
         Minecraft mc = Minecraft.getInstance();
         MapaCliente.Destino d = MapaCliente.destino;
         if (d == null || mc.player == null || mc.options.hideGui || MovilScreen.sinHud()) return;
-        int x = (g.guiWidth() - ANCHO) / 2, y = AvisoChat.visible() ? 40 : 4;
-        Ui.redondo(g, x - 1, y - 1, ANCHO + 2, ALTO + 2, 7, 0xC02E3944);
-        Ui.redondo(g, x, y, ANCHO, ALTO, 6, 0xD0151B22);
+        String linea2;
+        boolean misma = mismaDimension(d);
+        if (!misma) linea2 = I18n.get("movil.nova3.mapa.en_dimension", MapaCliente.nombreDimension(d.dim()));
+        else linea2 = "";
+        int ancho = Math.min(220, Math.max(ANCHO, 31 + Math.max(Ui.ancho(d.nombre()), Ui.ancho(linea2) + 20)));
+        int x = (g.guiWidth() - ancho) / 2, y = AvisoChat.visible() ? 40 : 4;
+        Ui.redondo(g, x - 1, y - 1, ancho + 2, ALTO + 2, 7, 0xC02E3944);
+        Ui.redondo(g, x, y, ancho, ALTO, 6, 0xD0151B22);
         int cx = x + 12, cy = y + ALTO / 2;
         Ui.circulo(g, cx, cy, 9, 0xFF1F5E43);
-        String linea2;
-        if (mismaDimension(d)) {
+        if (misma) {
             Vec3 yo = mc.player.getPosition(parcial), aDonde = centro(d);
             double dx = aDonde.x - yo.x, dz = aDonde.z - yo.z;
             // hacia dónde habría que mirar, menos hacia dónde se mira: 0 es «de frente»
@@ -78,9 +82,8 @@ public final class Gps {
             if (Math.abs(alto) >= 8) linea2 += "  Y" + (alto > 0 ? "+" : "-") + Math.round(Math.abs(alto));
         } else {
             Ui.glifo(g, MapaCliente.G_PIN, cx - 4, cy - 4, Ui.BLANCO);
-            linea2 = I18n.get("movil.nova3.mapa.en_dimension", MapaCliente.nombreDimension(d.dim()));
         }
-        Ui.texto(g, Ui.cortar(d.nombre(), ANCHO - 30), x + 25, y + 3, Ui.BLANCO);
-        Ui.texto(g, Ui.cortar(linea2, ANCHO - 30), x + 25, y + 13, Ui.TEXTO2);
+        Ui.texto(g, Ui.cortar(d.nombre(), ancho - 30), x + 25, y + 3, Ui.BLANCO);
+        Ui.texto(g, Ui.cortar(linea2, ancho - 30), x + 25, y + 13, Ui.TEXTO2);
     }
 }
