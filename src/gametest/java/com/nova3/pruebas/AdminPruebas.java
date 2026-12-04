@@ -714,4 +714,24 @@ public class AdminPruebas implements FabricGameTest {
         comprobar(com.nova3.movil.chats.Chats.enviarMiembros(b, c.id), "con un mensaje ya, el otro sigue sin verlo");
         h.succeed();
     }
+
+    /** En vanish, coger o soltar el móvil no cambia nada para los demás: sería una forma de notar que está conectado. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void enVanishElMovilNoTeDelata(GameTestHelper h) {
+        ServerPlayer admin = conMovil(h, "movil_admin");
+        conOps(h, Set.of(admin), () -> {
+            try {
+                Vanish.poner(admin, true);
+                admin.getInventory().clearContent();
+                com.nova3.movil.chats.Agenda.revisar(admin);
+                comprobar(com.nova3.movil.chats.Agenda.conMovil(admin.server, admin.getUUID()), "al soltar el móvil en vanish, desaparece para los demás");
+                Vanish.poner(admin, false);
+                com.nova3.movil.chats.Agenda.revisar(admin);
+                comprobar(!com.nova3.movil.chats.Agenda.conMovil(admin.server, admin.getUUID()), "fuera del vanish no se entera de que ya no lleva móvil");
+            } finally {
+                Vanish.poner(admin, false);
+            }
+        });
+        h.succeed();
+    }
 }
