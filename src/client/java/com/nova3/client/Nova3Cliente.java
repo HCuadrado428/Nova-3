@@ -1,5 +1,7 @@
 package com.nova3.client;
 
+import com.nova3.client.admin.PanelCliente;
+import com.nova3.client.admin.SeccionesBase;
 import com.nova3.client.movil.MovilCliente;
 import com.nova3.client.movil.apps.AppsBase;
 import com.nova3.client.peluches.PeluchesCliente;
@@ -11,6 +13,8 @@ public class Nova3Cliente implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        PanelCliente.registrar();
+        SeccionesBase.registrar();
         MovilCliente.registrar();
         AppsBase.registrar();
         PeluchesCliente.registrar();

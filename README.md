@@ -55,6 +55,29 @@ pueden dejar mensajes. Si la otra persona de un chat se queda sin móvil, el cha
 escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer al arrancar, se guarda una copia al lado
 (`.roto-<fecha>`) antes de empezar de cero.
 
+## Panel de admins
+
+Una pantalla para llevar el servidor sin escribir comandos. Se abre con su tecla (**N** por defecto, se cambia en
+Controles → Nova 3) y solo si eres **op** o tienes un **rango** que te dé alguna sección: a los demás la tecla no les
+hace nada. El servidor comprueba cada cosa que se pide desde el panel.
+
+| Sección | Qué hace | Quién |
+|---|---|---|
+| **Jugadores** | Los conectados y su rango; dar o quitar el rango a cada uno | Solo op |
+| **Rangos** | Crear, renombrar y borrar rangos: nombre, etiqueta, color y secciones del panel que da | Solo op |
+| **Vanish** | Un interruptor para ti (ver abajo) | Op, o un rango que la dé |
+| **Mundo** | Hora (amanecer, mediodía, atardecer, medianoche) y clima (despejado, lluvia, tormenta) | Op, o un rango que la dé |
+
+- **Rangos:** son de Nova 3 (no hace falta LuckPerms). Hasta 32; un jugador tiene como mucho uno. La **etiqueta** del
+  rango sale delante del nombre en el chat, en el tabulador y encima de la cabeza, sin tocar los equipos del marcador.
+  Un rango nunca puede dar las secciones Jugadores ni Rangos: repartir permisos es cosa de los op.
+- **Vanish:** no sales en el tabulador, no se ve tu nombre encima, no se anuncia tu entrada ni tu salida, no cuentas en
+  la lista de servidores ni en `/list`, y tus muertes y logros no salen en el chat. **Tu cuerpo se sigue viendo**: no es
+  invisibilidad. Los op y quien tenga la sección Vanish te ven marcado con «(vanish)». Se guarda al salir. Tapa, no es
+  un secreto total: lo que escribas en el chat se ve, `@a` y los demás selectores te incluyen, y un cliente modificado
+  puede saber que estás. Los minimapas aún no se tapan.
+- **Dónde se guarda:** `data/nova3_rangos.dat`, dentro del mundo (rangos, quién tiene cuál y quién está en vanish).
+
 ## Configuración
 
 Todo está en **`config/nova3-servidor.toml`**, en la carpeta del servidor. Cada opción lleva encima un comentario en
@@ -62,6 +85,8 @@ español que explica qué hace. Hay un interruptor por cada app del móvil (`mov
 linterna (`movil.linterna.alcance`). Los chats tienen sus límites: largo de un mensaje (`movil.chats.mensaje_largo`, 256),
 mensajes guardados por chat (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
 (`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20). Los cambios se aplican al reiniciar. Si borras una línea, vuelve con su valor por
+linterna (`movil.linterna.alcance`). También hay uno por cada sección del panel de admins
+(`panel.<sección>.activa`). Los cambios se aplican al reiniciar. Si borras una línea, vuelve con su valor por
 defecto; un valor que no vale también vuelve al de defecto y se avisa en el registro.
 
 ## Compilar desde el código
