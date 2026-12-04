@@ -10,4 +10,4 @@
   - **Con él en la mano y mirando al aire**, clic derecho lo lanza: rebota, chilla, no hace daño a nadie y se queda en el suelo para recogerlo. Agachado te lo pones de gorro.
   - **Si lo llevas encima** (en el inventario, en la cabeza o, ahora también, en la mano secundaria), los fantasmas te dejan en paz.
   - No tienen receta: se sacan del creativo. Al romperlos se recuperan.
-  - Novedad respecto a Miscelánea: un peluche cansado descansa siempre, también si lo mueve un pistón (antes podía quedarse con la voz grave para siempre). Los logros de los peluches no se han traído.
+  - Arreglos respecto a Miscelánea: un peluche cansado descansa siempre, también si lo mueve un pistón (antes podía quedarse con la voz grave para siempre); y si al lanzarlo cae encima de alguien que no se mueve, da unos botes y se queda en el suelo (antes podía quedarse botando y chillando sobre su cabeza medio minuto). Los logros de los peluches no se han traído.

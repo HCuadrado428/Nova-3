@@ -58,6 +58,8 @@ public class PelucheVueloEntity extends ThrowableItemProjectile {
         chilla(0.8F);
         setDeltaMovement(getDeltaMovement().scale(-REBOTE));
         rebotes++;
+        // sin esto, encima de alguien que no se mueve se quedaba botando y chillando hasta medio minuto
+        if (rebotes > REBOTES) posar();
     }
 
     @Override
