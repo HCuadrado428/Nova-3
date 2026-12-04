@@ -20,3 +20,12 @@
   - **Ajustes**: cuatro fondos de pantalla.
   - La alarma y el fondo se guardan **en el servidor**: te siguen de un ordenador a otro.
 - **Configuración del servidor** en `config/nova3-servidor.toml`: un interruptor por cada app del móvil y el alcance de la linterna, cada opción con su explicación en español. Se aplica al reiniciar.
+- **Agenda del móvil**: sale sola. Aparece todo el que lleva un móvil en el inventario, sin números ni agregarse. Quien sale del servidor con el móvil encima sigue en la agenda como «desconectado»; quien lo suelta o lo pierde, desaparece. Tocar a alguien abre su chat.
+- **Chats del móvil**: mensajes entre dos y **grupos**.
+  - Escribes, Intro y enviado. Los mensajes salen en burbujas con su hora; en los grupos, con el nombre de quien escribe. Los mensajes antiguos se cargan tocando «Mensajes anteriores».
+  - A quien está desconectado (y llevaba móvil) se le pueden dejar mensajes: los ve al volver.
+  - Si la otra persona se queda sin móvil, el chat no se borra: se pone **en gris** y no se le puede escribir hasta que tenga uno otra vez.
+  - **Grupos**: con el **+** de la lista de chats → «Nuevo grupo», le pones nombre y eliges gente de la agenda. Cualquiera puede salirse; quien lo creó puede añadir y quitar gente (si se sale, el grupo pasa a quien más tiempo lleve).
+  - **Avisos**: el icono de Chats enseña cuántos mensajes tienes sin leer, y al llegar uno suena y sale un cartel arriba en la pantalla. Solo si llevas el móvil encima.
+  - Todo se guarda **en el servidor**, en un archivo aparte (`data/nova3_chats.dat`). Solo texto por ahora: las fotos llegarán con la cámara.
+  - En la configuración del servidor: largo de un mensaje (256), mensajes guardados por chat (500, se borran los más viejos), gente por grupo (16) y grupos por jugador (20).

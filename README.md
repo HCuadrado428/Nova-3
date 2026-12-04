@@ -43,15 +43,25 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Reloj** | La hora del juego y una alarma. Suena de verdad (la oye quien esté cerca) y solo si llevas el móvil |
 | **Linterna** | Alumbra el mundo donde miras, y lo ve todo el mundo. Se apaga si te quedas sin móvil, mueres o sales |
 | **Ajustes** | Fondo de pantalla |
+| **Agenda** | Sale sola: todo el que lleva un móvil en el inventario, conectado o no. Tocar a alguien abre su chat |
+| **Chats** | Mensajes entre dos y grupos (crearlos, salirse y, quien lo creó, añadir y quitar gente). Avisa con sonido, un cartel y el número de sin leer en el icono |
 
-La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (chats,
-banco, cámara, Minegram, mapa y llamadas) irán llegando.
+La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (banco,
+cámara, Minegram, mapa y llamadas) irán llegando.
+
+Los chats y la agenda se guardan también en el servidor, en su propio archivo (`data/nova3_chats.dat`). Quien no lleva
+móvil no sale en la agenda; quien sale del servidor con el móvil encima sigue saliendo como «desconectado» y se le
+pueden dejar mensajes. Si la otra persona de un chat se queda sin móvil, el chat se pone en gris y no se le puede
+escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer al arrancar, se guarda una copia al lado
+(`.roto-<fecha>`) antes de empezar de cero.
 
 ## Configuración
 
 Todo está en **`config/nova3-servidor.toml`**, en la carpeta del servidor. Cada opción lleva encima un comentario en
 español que explica qué hace. Hay un interruptor por cada app del móvil (`movil.<app>.activa`) y el alcance de la
-linterna (`movil.linterna.alcance`). Los cambios se aplican al reiniciar. Si borras una línea, vuelve con su valor por
+linterna (`movil.linterna.alcance`). Los chats tienen sus límites: largo de un mensaje (`movil.chats.mensaje_largo`, 256),
+mensajes guardados por chat (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
+(`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20). Los cambios se aplican al reiniciar. Si borras una línea, vuelve con su valor por
 defecto; un valor que no vale también vuelve al de defecto y se avisa en el registro.
 
 ## Compilar desde el código

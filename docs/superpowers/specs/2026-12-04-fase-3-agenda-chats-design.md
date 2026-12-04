@@ -57,3 +57,33 @@ Lo que un chat necesita y la base no tiene todavía (lo avisó la revisión de l
 - Perder mensajes al reiniciar, o que un archivo dañado se lleve los de todo el mundo.
 - Que un jugador con miles de mensajes tarde en entrar o sea expulsado al entrar.
 - Lag por escribir muy deprisa o por mensajes enormes.
+
+## Cómo ha quedado (decisiones al construirlo)
+
+Lo que el dueño no había dicho y se ha decidido por lo más pequeño; todo se puede cambiar.
+
+- **Quién está conectado y con móvil** se mira cada segundo (y al entrar y al salir). El archivo es
+  `data/nova3_chats.dat` (`DatosChats`): personas vistas (nombre, si llevaban móvil) y chats con sus mensajes.
+- **La pregunta «¿puede A abrir un chat nuevo con B?»** es `Chats.puedeAbrirChat`, con el enganche
+  `Chats.permisoAbrir` (por defecto, sí). Se consulta al crear un chat entre dos, al crear un grupo y al añadir a
+  alguien; nunca al escribir en un chat que ya existe.
+- **Un chat vacío entre dos** solo lo ve quien lo abrió hasta que alguien escribe: tocar a alguien en la agenda no le
+  llena la lista al otro.
+- **En los grupos se puede escribir siempre**, aunque alguno no lleve móvil: lo verá cuando lo recupere. Solo los
+  chats entre dos se ponen en gris.
+- **Al crear un grupo**, a quien no se puede meter (sin móvil, en vanish, ya en demasiados grupos) se le salta sin
+  decir por qué; si no queda nadie más, el grupo no se crea. Una petición con más gente de la que cabe se rechaza
+  entera. El nombre del grupo mide como mucho 24 letras y no se puede cambiar después.
+- **Si quien creó el grupo se sale**, el grupo pasa a quien más tiempo lleve dentro. Un grupo sin nadie se borra.
+- **Quien entra en un grupo** puede leer lo que había antes, pero no le cuenta como sin leer.
+- **Un mensaje más largo que el tope se rechaza** (no se recorta). El texto se limpia con las reglas del chat del
+  juego y se le quitan los espacios de los lados.
+- **Páginas de 25 mensajes.** Al entrar solo va la lista de chats (en trozos de 40) con el principio del último
+  mensaje (40 letras).
+- **El aviso** es un cartel propio arriba en la pantalla (no el de logros del juego) y el sonido solo lo oye quien
+  recibe el mensaje. Abrir un chat marca como leído todo lo que hay en él.
+- **No hay** mensajes del sistema en los grupos («X ha salido»), ni borrar mensajes o chats, ni silenciar, ni un
+  tope de mensajes por segundo propio (vale el de la red del móvil: 40 acciones por segundo).
+- **Adjuntos**: cada mensaje guardado tiene un hueco `adjunto` (un trozo de datos con su `tipo`) y al cliente viaja
+  ya el tipo; hoy siempre va vacío.
+
