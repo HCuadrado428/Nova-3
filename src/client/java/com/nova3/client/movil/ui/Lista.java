@@ -41,6 +41,15 @@ public class Lista {
         desplazado = maximo();
     }
 
+    /** Desplaza el contenido esos píxeles (hacia abajo si es positivo), sin salirse. */
+    public void mover(double cuanto) {
+        desplazado = Mth.clamp(desplazado + cuanto, 0, maximo());
+    }
+
+    public boolean alPrincipio() {
+        return desplazado <= 1;
+    }
+
     public void irAlPrincipio() {
         desplazado = 0;
     }

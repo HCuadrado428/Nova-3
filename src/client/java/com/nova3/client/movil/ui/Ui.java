@@ -32,7 +32,7 @@ public final class Ui {
 
     // glifos blancos de 9×9 (fila y=32 de la hoja, uno cada 10 px, 25 por fila)
     public static final int G_ATRAS = 0, G_MAS = 2, G_OK = 9, G_ALARMA = 18, G_DERECHA = 19, G_MENOS = 20, G_LINTERNA = 22,
-            G_CAMPANA = 39, G_FLASH = 45;
+            G_CAMPANA = 39, G_FLASH = 45, G_ENVIAR = 31, G_PAPELERA = 7, G_SALIR = 11, G_CHAT = 15, G_GRUPO = 16, G_PERSONA = 36;
 
     public static Font fuente() {
         return Minecraft.getInstance().font;

@@ -30,6 +30,14 @@ public abstract class Vista {
         return null;
     }
 
+    /** Un botón a la derecha de la cabecera: su glifo ({@code Ui.G_*}), o -1 si no hay. */
+    public int glifoCabecera() {
+        return -1;
+    }
+
+    /** Han tocado el botón de la cabecera. */
+    public void clicCabecera() {}
+
     public void alAbrir() {}
 
     public void alCerrar() {}
