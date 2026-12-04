@@ -112,6 +112,11 @@ public final class Pinata implements Evento {
         return soltadas;
     }
 
+    /** Los tics que faltan para poder lanzar otra piñata (0: ya se puede). */
+    public int espera() {
+        return 0;
+    }
+
     /** Los tics que le quedan. */
     public int quedan() {
         return quedan;

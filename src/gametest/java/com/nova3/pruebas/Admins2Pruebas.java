@@ -20,30 +20,42 @@ import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageSources;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -149,6 +161,7 @@ public class Admins2Pruebas implements FabricGameTest {
             Config.SERVIDOR.fijar("eventos.pinata.chuches_por_segundo", "4");
             Config.SERVIDOR.fijar("eventos.pinata.chuches_total", "80");
             Config.SERVIDOR.fijar("eventos.pinata.chuches", Pinata.CHUCHES_BASE);
+            Config.SERVIDOR.fijar("eventos.pinata.espera", "120");
             for (ServerPlayer j : conectados) {
                 datos.vanish(j.getUUID(), false);
                 datos.asignar(j.getUUID(), "");
@@ -631,7 +644,7 @@ public class Admins2Pruebas implements FabricGameTest {
                 FriendlyByteBuf suyo = new FriendlyByteBuf(Unpooled.wrappedBuffer(estado.readByteArray()));
                 if (!id.equals(Pinata.ID)) continue;
                 vista = true;
-                comprobar(activo && suyo.readBoolean() && suyo.readVarInt() == 60 && suyo.readVarInt() == 80, "el estado de la piñata no cuadra");
+                comprobar(activo && suyo.readBoolean() && suyo.readVarInt() == 60 && suyo.readVarInt() == 80 && suyo.readVarInt() == 0, "el estado de la piñata no cuadra");
                 comprobar(suyo.readUUID().equals(victima.getUUID()) && suyo.readUtf().equals("victima") && suyo.readVarInt() == 1200 && suyo.readVarInt() == 0,
                         "el estado no dice quién es la piñata");
             }
@@ -653,7 +666,7 @@ public class Admins2Pruebas implements FabricGameTest {
         h.succeed();
     }
 
-    /** Los golpes: sueltan chuches con tope, no hacen daño, y la piñata no se puede pegar a sí misma. */
+    /** Los golpes de otro jugador: sueltan chuches con tope y no hacen daño. Lo demás (una caída, pegarse a sí misma) le duele como siempre. */
     @GameTest(template = EMPTY_STRUCTURE)
     public void pinataGolpesYTopes(GameTestHelper h) {
         ServerPlayer op = jugador(h, "op_pinata2"), victima = jugador(h, "victima2"), pegon = jugador(h, "pegon"), otro = jugador(h, "otro_p2");
@@ -666,14 +679,19 @@ public class Admins2Pruebas implements FabricGameTest {
             comprobar(Pinata.EVENTO.permitirDano(victima, golpe), "sin piñata se cancela el daño");
 
             Config.SERVIDOR.fijar("eventos.pinata.chuches_por_segundo", "2");
+            // la espera entre piñatas tiene su propia prueba
+            Config.SERVIDOR.fijar("eventos.pinata.espera", "0");
             comprobar(Pinata.EVENTO.lanzar(op, victima.getUUID()) == null, "no se lanza");
             comprobar(Pinata.EVENTO.permitirDano(otro, golpe), "se cancela el daño a quien no es la piñata");
             int antes = chuchesCerca(h);
             comprobar(!Pinata.EVENTO.permitirDano(victima, golpe), "el golpe le hace daño a la piñata");
             comprobar(Pinata.EVENTO.soltadas() == 1 && chuchesCerca(h) == antes + 1, "un golpe no suelta una chuche: " + Pinata.EVENTO.soltadas());
-            comprobar(!Pinata.EVENTO.permitirDano(victima, caida) && !Pinata.EVENTO.permitirDano(victima, propio) && Pinata.EVENTO.soltadas() == 1,
-                    "una caída o pegarse a sí misma hace daño o suelta chuches");
+            comprobar(Pinata.EVENTO.permitirDano(victima, caida) && Pinata.EVENTO.permitirDano(victima, propio) && Pinata.EVENTO.soltadas() == 1,
+                    "una caída o pegarse a sí misma no le hace daño, o suelta chuches");
             comprobar(Pinata.EVENTO.permitirDano(victima, vacio), "ni el vacío puede con la piñata");
+            // la piñata no puede pegar a otros jugadores; los demás, entre ellos, sí
+            comprobar(!Pinata.EVENTO.permitirDano(otro, propio) && Pinata.EVENTO.permitirDano(otro, golpe) && Pinata.EVENTO.soltadas() == 1,
+                    "la piñata puede hacer daño a otro jugador, o los demás ya no pueden pegarse");
             // tope por segundo: dos
             for (int i = 0; i < 10; i++) Pinata.EVENTO.permitirDano(victima, golpe);
             comprobar(Pinata.EVENTO.soltadas() == 2, "con tope de 2 por segundo ha soltado " + Pinata.EVENTO.soltadas());
@@ -710,6 +728,7 @@ public class Admins2Pruebas implements FabricGameTest {
         DatosAdmin d = DatosAdmin.de(s);
         montar(h, Set.of(op), List.of(op, victima), m -> {
             Config.SERVIDOR.fijar("eventos.pinata.segundos", "10");
+            Config.SERVIDOR.fijar("eventos.pinata.espera", "0");
             comprobar(Pinata.EVENTO.lanzar(op, victima.getUUID()) == null, "no se lanza");
             for (int i = 0; i < 199; i++) Pinata.EVENTO.tic(s);
             comprobar(Pinata.EVENTO.enMarcha() && victima.hasEffect(MobEffects.GLOWING), "se acaba antes de tiempo");
@@ -822,12 +841,443 @@ public class Admins2Pruebas implements FabricGameTest {
             List<String> titulos = m.titulos();
             comprobar(titulos.size() == 6 && titulos.get(0).equals("2") && titulos.get(2).equals("1") && !titulos.get(4).matches("[0-9]+"), "los títulos que salen son " + titulos);
 
-            // lanzar otra sustituye a la que había, y se puede parar
-            comprobar(CuentaAtras.EVENTO.lanzar(op, buf(b -> b.writeVarInt(30))) == null && CuentaAtras.EVENTO.lanzar(op, buf(b -> b.writeVarInt(10))) == null
-                    && CuentaAtras.EVENTO.quedan() == 200, "lanzar otra no sustituye a la anterior");
+            // seguidas no: como con el aviso, hay que esperar un poco entre una y la siguiente
+            comprobar(CuentaAtras.EVENTO.lanzar(op, buf(b -> b.writeVarInt(30))) == null && CuentaAtras.EVENTO.quedan() == 600, "acabada una, no deja lanzar otra");
+            comprobar(!PanelRed.despachar(op, Panel.EVENTOS, "lanzar", buf(b -> {
+                b.writeUtf(CuentaAtras.ID);
+                b.writeVarInt(5);
+            })) && CuentaAtras.EVENTO.quedan() == 600 && "evento.nova3.cuenta.espera".equals(motivo(m, op)), "deja lanzar cuentas atrás en ráfaga: " + motivo(m, op));
+            // pasada la espera, lanzar otra sustituye a la que había, y se puede parar
+            for (int i = 0; i < CuentaAtras.ESPERA; i++) CuentaAtras.EVENTO.tic(s);
+            comprobar(CuentaAtras.EVENTO.lanzar(op, buf(b -> b.writeVarInt(10))) == null && CuentaAtras.EVENTO.quedan() == 200, "lanzar otra no sustituye a la anterior");
             comprobar(!PanelRed.despachar(curioso, Panel.EVENTOS, "parar", parar(CuentaAtras.ID)) && CuentaAtras.EVENTO.enMarcha(), "cualquiera la para");
             comprobar(PanelRed.despachar(op, Panel.EVENTOS, "parar", parar(CuentaAtras.ID)) && !CuentaAtras.EVENTO.enMarcha(), "no se puede parar");
             comprobar(!PanelRed.despachar(op, Panel.EVENTOS, "parar", parar(CuentaAtras.ID)), "para lo que ya está parado");
+        });
+        h.succeed();
+    }
+
+
+    // ------------------------------------------------------------------ la revisión: la piñata no da ventaja
+
+    /** Un jugador de mentira al que sí se le puede hacer daño (los de Fabric son invulnerables a todo). */
+    private static final class Vulnerable extends FakePlayer {
+        Vulnerable(ServerLevel mundo, GameProfile perfil) {
+            super(mundo, perfil);
+        }
+
+        @Override
+        public boolean isInvulnerableTo(DamageSource fuente) {
+            return false;
+        }
+    }
+
+    private static ServerPlayer vulnerable(GameTestHelper h, String nombre) {
+        ServerPlayer j = new Vulnerable(h.getLevel(), new GameProfile(UUID.nameUUIDFromBytes(("admins2_" + nombre).getBytes()), nombre));
+        Vec3 c = Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(1, 2, 1)));
+        j.setPos(c.x, c.y, c.z);
+        // quien acaba de entrar no recibe daño durante unos segundos, y a estos jugadores nadie les hace pasar el tiempo
+        try {
+            java.lang.reflect.Field f = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+            f.setAccessible(true);
+            f.setInt(j, 0);
+        } catch (ReflectiveOperationException e) {
+            throw new GameTestAssertException("no se puede preparar a un jugador que reciba daño: " + e);
+        }
+        j.setHealth(20.0F);
+        return j;
+    }
+
+    /** Lo que el panel ve de ese evento, o null si no sale. */
+    private static FriendlyByteBuf estadoDe(String evento) {
+        FriendlyByteBuf estado = buf(Eventos::escribirEstado);
+        int cuantos = estado.readVarInt();
+        for (int i = 0; i < cuantos; i++) {
+            String id = estado.readUtf();
+            estado.readBoolean();
+            byte[] suyo = estado.readByteArray();
+            if (id.equals(evento)) return new FriendlyByteBuf(Unpooled.wrappedBuffer(suyo));
+        }
+        return null;
+    }
+
+    /**
+     * Con daño de verdad: a la piñata solo se le anula el golpe de otro jugador (directo o con flecha), que suelta
+     * una chuche; una caída, la magia o pegarse a sí misma le bajan la vida como siempre. Y mientras lo es, no puede
+     * hacer daño a otros jugadores.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void pinataConDanoDeVerdad(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_pinata5"), pegon = jugador(h, "pegon5"), fantasma = jugador(h, "fantasma5");
+        ServerPlayer victima = vulnerable(h, "victima5"), otro = vulnerable(h, "otro5");
+        MinecraftServer s = h.getLevel().getServer();
+        DatosAdmin d = DatosAdmin.de(s);
+        boolean pvp = s.isPvpAllowed();
+        montar(h, Set.of(op), List.of(op, pegon, fantasma, victima, otro), m -> {
+            try {
+                s.setPvpAllowed(true);
+                DamageSources f = h.getLevel().damageSources();
+                // sin piñata, un golpe de jugador hace daño: estos jugadores sienten los golpes
+                comprobar(victima.hurt(f.playerAttack(pegon), 2.0F) && victima.getHealth() == 18.0F, "sin piñata, un golpe no hace daño: " + victima.getHealth());
+                victima.setHealth(20.0F);
+                victima.invulnerableTime = 0;
+
+                comprobar(Pinata.EVENTO.lanzar(op, victima.getUUID()) == null, "no se lanza");
+                int antes = chuchesCerca(h);
+                // el golpe de otro jugador: no baja la vida y cae una chuche
+                comprobar(!victima.hurt(f.playerAttack(pegon), 6.0F) && victima.getHealth() == 20.0F, "el golpe de otro jugador le hace daño a la piñata: " + victima.getHealth());
+                comprobar(Pinata.EVENTO.soltadas() == 1 && chuchesCerca(h) == antes + 1, "un golpe de verdad no suelta una chuche: " + Pinata.EVENTO.soltadas());
+                // con una flecha suya, igual
+                comprobar(!victima.hurt(f.arrow(new Arrow(h.getLevel(), pegon), pegon), 6.0F) && victima.getHealth() == 20.0F && Pinata.EVENTO.soltadas() == 2,
+                        "la flecha de otro jugador le hace daño o no suelta chuche: " + victima.getHealth() + ", " + Pinata.EVENTO.soltadas());
+                // y aunque el servidor tenga el PvP apagado: la piñata es para pegarle
+                s.setPvpAllowed(false);
+                comprobar(!victima.hurt(f.playerAttack(pegon), 6.0F) && Pinata.EVENTO.soltadas() == 3, "con el PvP apagado la piñata no suelta chuches: " + Pinata.EVENTO.soltadas());
+                s.setPvpAllowed(true);
+
+                // el resto de daños, como siempre: una caída, la magia, pegarse a sí misma
+                victima.invulnerableTime = 0;
+                comprobar(victima.hurt(f.fall(), 4.0F) && victima.getHealth() == 16.0F, "una caída no le hace daño a la piñata: " + victima.getHealth());
+                victima.invulnerableTime = 0;
+                comprobar(victima.hurt(f.magic(), 3.0F) && victima.getHealth() == 13.0F, "la magia no le hace daño a la piñata: " + victima.getHealth());
+                victima.invulnerableTime = 0;
+                comprobar(victima.hurt(f.playerAttack(victima), 2.0F) && victima.getHealth() == 11.0F && Pinata.EVENTO.soltadas() == 3,
+                        "pegarse a sí misma no le hace daño, o suelta chuches: " + victima.getHealth());
+
+                // los golpes de alguien en vanish no sueltan nada (delatarían dónde está) ni hacen daño
+                Rango vigilante = rango(h, "Vigilante", "", Panel.VANISH);
+                d.asignar(fantasma.getUUID(), vigilante.id());
+                comprobar(Vanish.poner(fantasma, true), "no entra en vanish");
+                int chuches = chuchesCerca(h);
+                victima.invulnerableTime = 0;
+                comprobar(!victima.hurt(f.playerAttack(fantasma), 6.0F) && victima.getHealth() == 11.0F && Pinata.EVENTO.soltadas() == 3 && chuchesCerca(h) == chuches,
+                        "un golpe desde el vanish hace daño o suelta chuches: " + victima.getHealth() + ", " + Pinata.EVENTO.soltadas());
+
+                // la piñata no puede hacer daño a otros jugadores, ni con flechas
+                comprobar(!otro.hurt(f.playerAttack(victima), 5.0F) && otro.getHealth() == 20.0F, "la piñata le hace daño a otro jugador: " + otro.getHealth());
+                comprobar(!otro.hurt(f.arrow(new Arrow(h.getLevel(), victima), victima), 5.0F) && otro.getHealth() == 20.0F, "la piñata le hace daño a otro jugador con una flecha");
+                // entre los demás todo sigue igual
+                comprobar(otro.hurt(f.playerAttack(pegon), 3.0F) && otro.getHealth() == 17.0F, "con una piñata en marcha los demás no pueden pegarse: " + otro.getHealth());
+
+                // al acabar, todo vuelve a ser como siempre
+                comprobar(Pinata.EVENTO.parar(op), "no se para");
+                otro.invulnerableTime = 0;
+                comprobar(otro.hurt(f.playerAttack(victima), 2.0F) && otro.getHealth() == 15.0F, "acabada la piñata, sigue sin poder pegar: " + otro.getHealth());
+                victima.invulnerableTime = 0;
+                comprobar(victima.hurt(f.playerAttack(pegon), 2.0F) && victima.getHealth() == 9.0F, "acabada la piñata, sigue sin recibir golpes: " + victima.getHealth());
+            } finally {
+                s.setPvpAllowed(pvp);
+            }
+        });
+        h.succeed();
+    }
+
+    /** Entre piñata y piñata hay una espera (que el panel ve), nadie que no sea op se elige a sí mismo, y no se quita un brillo que ya tenía. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void pinataEsperaQuienYBrillo(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_pinata6"), animador = jugador(h, "animador6"), victima = jugador(h, "victima6");
+        MinecraftServer s = h.getLevel().getServer();
+        DatosAdmin d = DatosAdmin.de(s);
+        montar(h, Set.of(op), List.of(op, animador, victima), m -> {
+            Rango eventos = rango(h, "Animador", "", Panel.EVENTOS);
+            d.asignar(animador.getUUID(), eventos.id());
+            comprobar(Config.SERVIDOR.entero("eventos.pinata.espera") == 120, "la espera entre piñatas no es de 120 s por defecto");
+
+            // quien no es op no puede elegirse a sí mismo; un op, sí
+            comprobar(!PanelRed.despachar(animador, Panel.EVENTOS, "lanzar", lanzarPinata(animador)) && !Pinata.EVENTO.enMarcha(), "alguien que no es op se convierte a sí mismo en piñata");
+            comprobar("evento.nova3.pinata.tu_no".equals(motivo(m, animador)), "el motivo que llega es " + motivo(m, animador));
+            comprobar(PanelRed.despachar(op, Panel.EVENTOS, "lanzar", lanzarPinata(op)) && op.getUUID().equals(Pinata.EVENTO.objetivo()), "un op no puede elegirse a sí mismo");
+            comprobar(Pinata.EVENTO.espera() == 0, "hay espera con una piñata en marcha");
+            comprobar(PanelRed.despachar(op, Panel.EVENTOS, "parar", parar(Pinata.ID)), "no se para");
+
+            // desde que acaba, hay que esperar: ni el op lanza otra, y el panel sabe cuánto falta
+            comprobar(Pinata.EVENTO.espera() == 120 * 20, "al acabar una piñata no empieza la espera: " + Pinata.EVENTO.espera());
+            comprobar(!PanelRed.despachar(animador, Panel.EVENTOS, "lanzar", lanzarPinata(victima)) && !Pinata.EVENTO.enMarcha(), "se lanza otra piñata sin esperar");
+            comprobar("evento.nova3.pinata.espera".equals(motivo(m, animador)), "el motivo que llega es " + motivo(m, animador));
+            comprobar(!PanelRed.despachar(op, Panel.EVENTOS, "lanzar", lanzarPinata(victima)) && !Pinata.EVENTO.enMarcha(), "un op se salta la espera");
+            FriendlyByteBuf estado = estadoDe(Pinata.ID);
+            comprobar(estado != null && !estado.readBoolean() && estado.readVarInt() == 60 && estado.readVarInt() == 80 && estado.readVarInt() == 120 * 20,
+                    "el panel no ve cuánto falta para la siguiente piñata");
+            int firma = Pinata.EVENTO.firma();
+            for (int i = 0; i < 120 * 20 - 1; i++) Pinata.EVENTO.tic(s);
+            comprobar(Pinata.EVENTO.espera() == 1 && Pinata.EVENTO.firma() != firma, "la espera no baja con el tiempo, o el panel no se entera: " + Pinata.EVENTO.espera());
+            comprobar(!PanelRed.despachar(animador, Panel.EVENTOS, "lanzar", lanzarPinata(victima)), "se lanza un tic antes de tiempo");
+            Pinata.EVENTO.tic(s);
+            comprobar(Pinata.EVENTO.espera() == 0 && PanelRed.despachar(animador, Panel.EVENTOS, "lanzar", lanzarPinata(victima)) && Pinata.EVENTO.enMarcha(),
+                    "pasada la espera no se puede lanzar otra");
+
+            // la espera se cambia en la configuración; con 0 no hay
+            Config.SERVIDOR.fijar("eventos.pinata.espera", "0");
+            comprobar(Pinata.EVENTO.parar(op) && Pinata.EVENTO.espera() == 0, "con la espera a 0 hay espera");
+
+            // si ya brillaba por otra cosa, al acabar sigue brillando
+            victima.addEffect(new MobEffectInstance(MobEffects.GLOWING, 6000, 0));
+            comprobar(Pinata.EVENTO.lanzar(op, victima.getUUID()) == null && Pinata.EVENTO.parar(op), "no se lanza o no se para");
+            comprobar(victima.hasEffect(MobEffects.GLOWING), "al acabar la piñata se le quita un brillo que ya tenía");
+            victima.removeAllEffects();
+            // y si el brillo era de la piñata, se le quita
+            comprobar(Pinata.EVENTO.lanzar(op, victima.getUUID()) == null && victima.hasEffect(MobEffects.GLOWING), "la piñata no brilla");
+            comprobar(Pinata.EVENTO.parar(op) && !victima.hasEffect(MobEffects.GLOWING), "al acabar la piñata sigue brillando");
+        });
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ la revisión: el creativo mira los datos y lo que se usa
+
+    private static ItemStack pila(Item objeto, String datos) {
+        ItemStack p = new ItemStack(objeto);
+        try {
+            p.setTag(TagParser.parseTag(datos));
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            throw new GameTestAssertException("datos de prueba mal escritos: " + datos);
+        }
+        return p;
+    }
+
+    /** Para quien tiene límite, un objeto de su lista solo pasa si sus datos son inocuos: lista blanca de claves. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void creativoMiraLosDatos(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_creativo8"), obrero = jugador(h, "obrero8");
+        DatosAdmin d = DatosAdmin.de(h.getLevel().getServer());
+        LimiteCreativo l = limite(Set.of(), "minecraft:stone", "minecraft:chest", "minecraft:shulker_box", "minecraft:potion", "minecraft:splash_potion",
+                "minecraft:tipped_arrow", "minecraft:enchanted_book", "minecraft:diamond_sword", "minecraft:firework_rocket", "minecraft:goat_horn",
+                "minecraft:painting", "minecraft:white_banner", "minecraft:suspicious_stew", "minecraft:light", "minecraft:pig_spawn_egg", "minecraft:beehive",
+                "minecraft:player_head", "minecraft:spawner", "minecraft:armor_stand", "minecraft:item_frame");
+        // lo normal del creativo (lo que traen sus pestañas, lo que queda al usar o renombrar algo) sigue pasando
+        Object[][] pasan = {
+                {Items.STONE, "{}"},
+                {Items.DIAMOND_SWORD, "{Damage:5}"},
+                {Items.STONE, "{display:{Name:'{\"text\":\"Piedra de Ana\"}',Lore:['\"una\"','\"dos\"']}}"},
+                {Items.DIAMOND_SWORD, "{RepairCost:1,display:{Name:'{\"text\":\"Filo\"}'}}"},
+                {Items.POTION, "{Potion:'minecraft:healing'}"},
+                {Items.SPLASH_POTION, "{Potion:'minecraft:strong_harming'}"},
+                {Items.TIPPED_ARROW, "{Potion:'minecraft:poison'}"},
+                {Items.ENCHANTED_BOOK, "{StoredEnchantments:[{id:'minecraft:sharpness',lvl:5s}]}"},
+                {Items.ENCHANTED_BOOK, "{StoredEnchantments:[{id:'minecraft:mending',lvl:1s}]}"},
+                {Items.DIAMOND_SWORD, "{Enchantments:[{id:'minecraft:sharpness',lvl:5s},{id:'minecraft:unbreaking',lvl:3s}],Damage:0}"},
+                {Items.FIREWORK_ROCKET, "{Fireworks:{Flight:3b}}"},
+                {Items.GOAT_HORN, "{instrument:'minecraft:ponder_goat_horn'}"},
+                {Items.PAINTING, "{EntityTag:{variant:'minecraft:kebab'}}"},
+                {Items.WHITE_BANNER, "{BlockEntityTag:{Patterns:[{Pattern:'mr',Color:9},{Pattern:'bs',Color:8}]},HideFlags:32,"
+                        + "display:{Name:'{\"color\":\"gold\",\"translate\":\"block.minecraft.ominous_banner\"}'}}"},
+                {Items.SUSPICIOUS_STEW, "{Effects:[{EffectId:15,EffectDuration:160}]}"},
+                {Items.LIGHT, "{BlockStateTag:{level:'7'}}"},
+                {Items.SHULKER_BOX, "{BlockEntityTag:{id:'minecraft:shulker_box',Items:[{Slot:0b,id:'minecraft:stone',Count:64b},"
+                        + "{Slot:1b,id:'minecraft:potion',Count:1b,tag:{Potion:'minecraft:swiftness'}}]}}"},
+        };
+        // lo que da ventaja o no se sabe qué es, nunca
+        Object[][] noPasan = {
+                {Items.CHEST, "{BlockEntityTag:{LootTable:'minecraft:chests/end_city_treasure'}}"},
+                {Items.CHEST, "{BlockEntityTag:{LootTable:'minecraft:chests/end_city_treasure',LootTableSeed:1L}}"},
+                {Items.CHEST, "{BlockEntityTag:{Items:[],Lock:'llave'}}"},
+                {Items.DIAMOND_SWORD, "{AttributeModifiers:[{AttributeName:'generic.attack_damage',Name:'x',Amount:1000d,Operation:0,UUID:[I;1,2,3,4],Slot:'mainhand'}]}"},
+                {Items.PIG_SPAWN_EGG, "{EntityTag:{id:'minecraft:wither'}}"},
+                {Items.ARMOR_STAND, "{EntityTag:{Invisible:1b}}"},
+                {Items.ITEM_FRAME, "{EntityTag:{Invisible:1b}}"},
+                {Items.PAINTING, "{EntityTag:{variant:'minecraft:kebab',Invulnerable:1b}}"},
+                {Items.PAINTING, "{EntityTag:{variant:'otromod:no_existe'}}"},
+                {Items.POTION, "{CustomPotionEffects:[{Id:6,Amplifier:120b,Duration:10}]}"},
+                {Items.POTION, "{Potion:'minecraft:healing',CustomPotionEffects:[{Id:6,Amplifier:120b,Duration:10}]}"},
+                {Items.POTION, "{Potion:'otromod:inventada'}"},
+                {Items.POTION, "{Potion:'minecraft:healing',CustomPotionColor:255}"},
+                {Items.BEEHIVE, "{BlockEntityTag:{Bees:[{MinOccupationTicks:0,TicksInHive:0,EntityData:{id:'minecraft:wither'}}]}}"},
+                {Items.DIAMOND_SWORD, "{Enchantments:[{id:'minecraft:sharpness',lvl:6s}]}"},
+                {Items.DIAMOND_SWORD, "{Enchantments:[{id:'minecraft:sharpness',lvl:255s}]}"},
+                {Items.DIAMOND_SWORD, "{Enchantments:[{id:'minecraft:sharpness',lvl:0s}]}"},
+                {Items.DIAMOND_SWORD, "{Enchantments:[{id:'otromod:inventado',lvl:1s}]}"},
+                {Items.DIAMOND_SWORD, "{Enchantments:[{id:'minecraft:sharpness',lvl:1s,otra:1}]}"},
+                {Items.ENCHANTED_BOOK, "{StoredEnchantments:[{id:'minecraft:mending',lvl:2s}]}"},
+                {Items.DIAMOND_SWORD, "{Unbreakable:1b}"},
+                {Items.STONE, "{truco:1}"},
+                {Items.STONE, "{CanPlaceOn:['minecraft:bedrock']}"},
+                {Items.FIREWORK_ROCKET, "{Fireworks:{Flight:3b,Explosions:[{Type:1b,Colors:[I;255]}]}}"},
+                {Items.FIREWORK_ROCKET, "{Fireworks:{Flight:100b}}"},
+                {Items.SPAWNER, "{BlockEntityTag:{SpawnData:{entity:{id:'minecraft:wither'}}}}"},
+                {Items.PLAYER_HEAD, "{SkullOwner:'Notch'}"},
+                {Items.GOAT_HORN, "{instrument:'otromod:inventado'}"},
+                {Items.STONE, "{instrument:'minecraft:ponder_goat_horn'}"},
+                {Items.SUSPICIOUS_STEW, "{Effects:[{EffectId:7,EffectDuration:100000}]}"},
+                {Items.LIGHT, "{BlockStateTag:{level:'7',waterlogged:'true'}}"},
+                {Items.STONE, "{BlockStateTag:{level:'7'}}"},
+                {Items.STONE, "{display:{Name:'" + "x".repeat(5000) + "'}}"},
+                {Items.STONE, "{display:{Name:'\"a\"',otra:1}}"},
+                {Items.SHULKER_BOX, "{BlockEntityTag:{Items:[{Slot:0b,id:'minecraft:diamond_block',Count:64b}]}}"},
+                {Items.SHULKER_BOX, "{BlockEntityTag:{Items:[{Slot:0b,id:'minecraft:potion',Count:1b,tag:{CustomPotionEffects:[{Id:6,Amplifier:120b,Duration:10}]}}]}}"},
+                {Items.SHULKER_BOX, "{BlockEntityTag:{Items:[{Slot:0b,id:'minecraft:stone',Count:64b,otra:1}]}}"},
+                {Items.SHULKER_BOX, "{BlockEntityTag:{Items:[{Slot:0b,id:'minecraft:stone',Count:100b}]}}"},
+                {Items.SHULKER_BOX, "{BlockEntityTag:{Items:[{Slot:0b,id:'minecraft:chest',Count:1b,tag:{BlockEntityTag:{LootTable:'minecraft:chests/end_city_treasure'}}}]}}"},
+        };
+        for (Object[] caso : pasan)
+            comprobar(Creativo.permitido(l, pila((Item) caso[0], (String) caso[1])), "no deja algo normal del creativo: " + caso[0] + caso[1]);
+        for (Object[] caso : noPasan) {
+            String datos = (String) caso[1];
+            comprobar(!Creativo.permitido(l, pila((Item) caso[0], datos)), "deja pasar: " + caso[0] + (datos.length() > 200 ? datos.substring(0, 200) + "…" : datos));
+        }
+        // sin estar en la lista no pasa ni lo más inocente
+        comprobar(!Creativo.permitido(l, pila(Items.LINGERING_POTION, "{Potion:'minecraft:healing'}")), "deja una variante de algo que no está en la lista");
+
+        // y es lo que decide de verdad cuando un cliente en creativo dice que coge algo
+        montar(h, Set.of(op), List.of(op, obrero), m -> {
+            Rango r = rango(h, "Constructor", "[C]");
+            d.limitar(r.id(), l);
+            d.asignar(obrero.getUUID(), r.id());
+            d.asignar(op.getUUID(), r.id());
+            obrero.setGameMode(GameType.CREATIVE);
+            op.setGameMode(GameType.CREATIVE);
+            ItemStack botin = pila(Items.CHEST, "{BlockEntityTag:{LootTable:'minecraft:chests/end_city_treasure'}}");
+            comprobar(Creativo.dejarPoner(obrero, 36, pila(Items.POTION, "{Potion:'minecraft:healing'}")), "no deja coger una poción del creativo");
+            comprobar(!Creativo.dejarPoner(obrero, 36, botin), "deja coger un cofre con el botín de una ciudad del End");
+            comprobar(!Creativo.dejarPoner(obrero, -1, pila(Items.DIAMOND_SWORD, "{Enchantments:[{id:'minecraft:sharpness',lvl:255s}]}")), "deja tirar una espada con filo 255");
+            comprobar(Creativo.dejarPoner(op, 36, botin), "mira los datos de lo que coge un op");
+        });
+        h.succeed();
+    }
+
+    /** Con límite, en creativo no se usa ni se coloca lo que no está en la lista: se colocaría sin gastarse. Y el cliente vuelve a ver lo que hay. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void creativoNoUsaLoQueNoPuedeCoger(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_creativo7"), obrero = jugador(h, "obrero7");
+        ServerLevel l = h.getLevel();
+        DatosAdmin d = DatosAdmin.de(l.getServer());
+        h.setBlock(new BlockPos(4, 1, 4), Blocks.STONE);
+        BlockPos suelo = h.absolutePos(new BlockPos(4, 1, 4)), encima = suelo.above();
+        BlockHitResult golpe = new BlockHitResult(Vec3.atCenterOf(suelo).add(0.0D, 0.5D, 0.0D), Direction.UP, suelo, false);
+        BiConsumer<ServerPlayer, Packet<?>> salida = Creativo.salida;
+        BiConsumer<ServerPlayer, String> aviso = Creativo.aviso;
+        List<Packet<?>> paquetes = new ArrayList<>();
+        List<String> avisos = new ArrayList<>();
+        montar(h, Set.of(op), List.of(op, obrero), m -> {
+            Creativo.salida = (j, p) -> paquetes.add(p);
+            Creativo.aviso = (j, clave) -> avisos.add(clave);
+            try {
+                Rango r = rango(h, "Constructor", "[C]");
+                d.limitar(r.id(), limite(Set.of(), "minecraft:stone", "minecraft:chest"));
+                d.asignar(obrero.getUUID(), r.id());
+                d.asignar(op.getUUID(), r.id());
+
+                // en supervivencia, su bloque de esmeralda se coloca y se gasta, como siempre
+                obrero.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.EMERALD_BLOCK, 2));
+                InteractionResult res = obrero.gameMode.useItemOn(obrero, l, obrero.getMainHandItem(), InteractionHand.MAIN_HAND, golpe);
+                comprobar(res.consumesAction() && l.getBlockState(encima).is(Blocks.EMERALD_BLOCK) && obrero.getMainHandItem().getCount() == 1,
+                        "en supervivencia no puede colocar su bloque: " + res);
+                comprobar(Creativo.dejarUsar(obrero, InteractionHand.MAIN_HAND, suelo, Direction.UP) && avisos.isEmpty(), "se mete en lo que hace en supervivencia");
+                l.setBlockAndUpdate(encima, Blocks.AIR.defaultBlockState());
+
+                // en creativo no: se colocaría sin gastarse, las veces que quisiera
+                obrero.setGameMode(GameType.CREATIVE);
+                res = obrero.gameMode.useItemOn(obrero, l, obrero.getMainHandItem(), InteractionHand.MAIN_HAND, golpe);
+                comprobar(!res.consumesAction() && l.getBlockState(encima).isAir() && obrero.getMainHandItem().getCount() == 1,
+                        "en creativo coloca sin gastar un bloque que no está en su lista: " + res);
+                comprobar(avisos.equals(List.of("panel.nova3.creativo.no_usar")), "no le dice por qué no puede: " + avisos);
+                boolean vuelve = false;
+                for (Packet<?> p : paquetes) vuelve |= p instanceof ClientboundBlockUpdatePacket b && b.getPos().equals(encima);
+                comprobar(vuelve, "no le devuelve a su cliente el bloque que hay de verdad (se le quedaría uno fantasma)");
+                // usarlo al aire, tampoco
+                obrero.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.EGG, 5));
+                comprobar(!Creativo.dejarUsar(obrero, InteractionHand.MAIN_HAND, null, null), "deja usar al aire lo que no está en su lista");
+                res = obrero.gameMode.useItem(obrero, l, obrero.getMainHandItem(), InteractionHand.MAIN_HAND);
+                comprobar(!res.consumesAction() && obrero.getMainHandItem().getCount() == 5, "en creativo lanza huevos que no están en su lista: " + res);
+                // cada mano cuenta por lo que lleva
+                obrero.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                obrero.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DIAMOND_BLOCK));
+                comprobar(Creativo.dejarUsar(obrero, InteractionHand.MAIN_HAND, suelo, Direction.UP) && !Creativo.dejarUsar(obrero, InteractionHand.OFF_HAND, suelo, Direction.UP),
+                        "no mira lo que lleva en cada mano");
+                obrero.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+
+                // lo de su lista sí se coloca
+                obrero.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE));
+                res = obrero.gameMode.useItemOn(obrero, l, obrero.getMainHandItem(), InteractionHand.MAIN_HAND, golpe);
+                comprobar(res.consumesAction() && l.getBlockState(encima).is(Blocks.STONE), "en creativo no coloca lo que su rango permite: " + res);
+                l.setBlockAndUpdate(encima, Blocks.AIR.defaultBlockState());
+                // pero algo de su lista con datos que no pasan, no
+                obrero.setItemInHand(InteractionHand.MAIN_HAND, pila(Items.CHEST, "{BlockEntityTag:{LootTable:'minecraft:chests/end_city_treasure'}}"));
+                res = obrero.gameMode.useItemOn(obrero, l, obrero.getMainHandItem(), InteractionHand.MAIN_HAND, golpe);
+                comprobar(!res.consumesAction() && l.getBlockState(encima).isAir(), "coloca un cofre con el botín de una ciudad del End");
+
+                // el op no tiene límite
+                op.setGameMode(GameType.CREATIVE);
+                op.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.EMERALD_BLOCK));
+                comprobar(Creativo.dejarUsar(op, InteractionHand.MAIN_HAND, suelo, Direction.UP), "limita lo que usa un op");
+
+                // copiar con Ctrl + clic central lo que hay dentro de un cofre del mundo: no, y con su propio mensaje
+                avisos.clear();
+                obrero.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                comprobar(!Creativo.dejarPoner(obrero, 36, pila(Items.CHEST, "{BlockEntityTag:{x:0,y:64,z:0}}")), "deja copiar el contenido de un cofre del mundo");
+                comprobar(avisos.equals(List.of("panel.nova3.creativo.no_copiar")), "al copiar un cofre con Ctrl no le dice lo que pasa: " + avisos);
+                comprobar(!Creativo.dejarPoner(obrero, 36, new ItemStack(Items.DIAMOND_BLOCK)) && avisos.contains("panel.nova3.creativo.no_permitido"),
+                        "lo que no está en su lista ya no tiene el mensaje de siempre: " + avisos);
+            } finally {
+                Creativo.salida = salida;
+                Creativo.aviso = aviso;
+                l.setBlockAndUpdate(encima, Blocks.AIR.defaultBlockState());
+            }
+        });
+        h.succeed();
+    }
+
+    /** Lo que el panel contestó la última vez que se guardó el creativo de ese rango: "" si se guardó, el motivo si no, o null si no contestó. */
+    private static String respuestaCreativo(Mundillo m, ServerPlayer aQuien, String rango) {
+        Envio e = m.ultimo(aQuien, Panel.RANGOS, "creativo_guardado");
+        if (e == null) return null;
+        FriendlyByteBuf copia = new FriendlyByteBuf(e.datos().copy());
+        String suyo = copia.readUtf();
+        return suyo.equals(rango) ? copia.readUtf() : "es de otro rango: " + suyo;
+    }
+
+    /** Al guardar el límite del creativo el servidor contesta siempre: que sí, o por qué no (también si el paquete es enorme o trae demasiados objetos). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void creativoSiempreContesta(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_creativo9"), curioso = jugador(h, "curioso9");
+        DatosAdmin d = DatosAdmin.de(h.getLevel().getServer());
+        montar(h, Set.of(op), List.of(op, curioso), m -> {
+            Rango r = rango(h, "Constructor", "[C]");
+            long[] bits = Creativo.bits(List.of(Items.STONE));
+            comprobar(PanelRed.despachar(op, Panel.RANGOS, "creativo", buf(b -> {
+                b.writeUtf(r.id());
+                b.writeBoolean(true);
+                b.writeCollection(List.of("minecraft:building_blocks"), FriendlyByteBuf::writeUtf);
+                b.writeLongArray(bits);
+            })) && "".equals(respuestaCreativo(m, op, r.id())), "al guardar bien no contesta que se ha guardado: " + respuestaCreativo(m, op, r.id()));
+            LimiteCreativo guardado = d.rango(r.id()).creativo();
+            comprobar(guardado != null, "no se ha guardado");
+
+            // una pestaña con un nombre que no vale
+            m.envios.clear();
+            comprobar(!PanelRed.despachar(op, Panel.RANGOS, "creativo", buf(b -> {
+                b.writeUtf(r.id());
+                b.writeBoolean(true);
+                b.writeCollection(List.of("mal id"), FriendlyByteBuf::writeUtf);
+                b.writeLongArray(bits);
+            })) && "panel.nova3.creativo.error.pestanas".equals(respuestaCreativo(m, op, r.id())), "con una pestaña rara contesta: " + respuestaCreativo(m, op, r.id()));
+            // demasiados objetos
+            long[] muchos = new long[200];
+            java.util.Arrays.fill(muchos, -1L);
+            m.envios.clear();
+            comprobar(!PanelRed.despachar(op, Panel.RANGOS, "creativo", buf(b -> {
+                b.writeUtf(r.id());
+                b.writeBoolean(true);
+                b.writeCollection(List.<String>of(), FriendlyByteBuf::writeUtf);
+                b.writeLongArray(muchos);
+            })) && "panel.nova3.creativo.error.objetos".equals(respuestaCreativo(m, op, r.id())), "con demasiados objetos contesta: " + respuestaCreativo(m, op, r.id()));
+            // un rango que no existe
+            m.envios.clear();
+            comprobar(!PanelRed.despachar(op, Panel.RANGOS, "creativo", buf(b -> {
+                b.writeUtf("no_existe");
+                b.writeBoolean(false);
+            })) && "panel.nova3.creativo.error.rango".equals(respuestaCreativo(m, op, "no_existe")), "con un rango que no existe contesta: " + respuestaCreativo(m, op, "no_existe"));
+            // datos cortados
+            m.envios.clear();
+            comprobar(!PanelRed.despachar(op, Panel.RANGOS, "creativo", buf(b -> b.writeUtf(r.id())))
+                    && "panel.nova3.creativo.error.datos".equals(respuestaCreativo(m, op, r.id())), "con datos cortados contesta: " + respuestaCreativo(m, op, r.id()));
+            // un paquete demasiado grande: no se llega ni a leer, pero se contesta
+            m.envios.clear();
+            comprobar(!PanelRed.despachar(op, Panel.RANGOS, "creativo", buf(b -> b.writeBytes(new byte[PanelRed.MAX_BYTES + 1])))
+                    && "panel.nova3.creativo.error.grande".equals(respuestaCreativo(m, op, "")), "con un paquete enorme contesta: " + respuestaCreativo(m, op, ""));
+            // a quien no puede tocar los rangos no se le contesta nada
+            m.envios.clear();
+            comprobar(!PanelRed.despachar(curioso, Panel.RANGOS, "creativo", buf(b -> b.writeBytes(new byte[PanelRed.MAX_BYTES + 1])))
+                    && !PanelRed.despachar(curioso, Panel.RANGOS, "creativo", buf(b -> b.writeUtf(r.id()))) && m.envios.isEmpty(), "contesta a quien no puede usar la sección");
+            comprobar(guardado.equals(d.rango(r.id()).creativo()), "un guardado que no vale cambia el límite que había");
         });
         h.succeed();
     }

@@ -2,13 +2,17 @@ package com.nova3.admin;
 
 import com.nova3.Nova3;
 import com.nova3.config.Config;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.Item;
@@ -26,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.BiConsumer;
 
 /**
  * El creativo por rango: qué puede coger en creativo quien tiene un rango con límite ({@link LimiteCreativo}).
@@ -67,6 +72,21 @@ public final class Creativo {
     private static final Map<UUID, Integer> AVISADO = new HashMap<>();
     /** Los límites ya pasados a números de objeto, para mandarlos por la red sin rehacerlos cada vez. */
     private static final Map<LimiteCreativo, long[]> BITS = new WeakHashMap<>();
+
+    /** Por dónde salen los paquetes del juego que devuelven a un cliente a la realidad. Solo se cambia en las pruebas. */
+    public static BiConsumer<ServerPlayer, Packet<?>> salida = (j, p) -> j.connection.send(p);
+    /** Cómo se le dice a un jugador por qué no se le deja algo (la clave del mensaje). Solo se cambia en las pruebas. */
+    public static BiConsumer<ServerPlayer, String> aviso = (j, clave) -> j.displayClientMessage(Component.translatable(clave), true);
+
+    /**
+     * Alguien va a usar o colocar lo que lleva en esa mano (sobre un bloque, al aire o sobre una entidad).
+     *
+     * @param donde el bloque sobre el que lo usa y por qué cara, o null si no es sobre un bloque
+     * @return false si no se le deja: entonces ya se le ha devuelto a su cliente lo que hay de verdad
+     */
+    public static boolean dejarUsar(ServerPlayer j, InteractionHand mano, BlockPos donde, Direction cara) {
+        return true;
+    }
 
     static void registrar() {
         Config.SERVIDOR.definirBool(CLAVE, true, "Creativo por rango: aplica el límite de lo que cada rango puede coger en creativo.");

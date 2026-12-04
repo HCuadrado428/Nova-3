@@ -89,6 +89,10 @@ public final class Banco {
         Cajero.registrar();
     }
 
+    /** Al final de cada tic del servidor: lo que haya cambiado en el banco queda en el disco. */
+    public static void alFinalDelTic(MinecraftServer servidor) {
+    }
+
     // ------------------------------------------------------------------ para otros sistemas
 
     /** El saldo de esa persona (0 si nunca ha tenido cuenta). */

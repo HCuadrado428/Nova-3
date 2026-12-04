@@ -48,6 +48,16 @@ public final class Cajero {
     private static final int MAX_BYTES = 64;
     private static final String ACTIVO = "banco.cajero.activo";
 
+    /** Cuántas acciones por segundo se le atienden a un jugador en el cajero. */
+    public static final int MAX_POR_SEGUNDO = 5;
+
+    /** Cómo se guarda en disco a un jugador que acaba de mover efectivo. Solo se cambia en las pruebas. */
+    public static Consumer<ServerPlayer> guardarJugador = j -> {};
+
+    /** Pone a cero el tope de acciones por segundo (para las pruebas, que hacen muchas seguidas). */
+    public static void reiniciarTopes() {
+    }
+
     public static CajeroBlock BLOQUE;
     public static BlockItem OBJETO;
 

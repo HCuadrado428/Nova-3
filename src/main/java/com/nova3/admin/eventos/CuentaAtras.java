@@ -23,6 +23,9 @@ public final class CuentaAtras implements Evento {
     /** Lo mínimo que dura una cuenta atrás y cuántos segundos del final salen en grande. */
     public static final int MINIMO = 3, EN_GRANDE = 5;
 
+    /** Tics que tienen que pasar entre una cuenta atrás y la siguiente. */
+    public static final int ESPERA = 40;
+
     private static final String MAXIMO = "eventos.cuenta.maximo";
 
     private int quedan, total;

@@ -30,6 +30,7 @@ import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -41,8 +42,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -157,6 +162,8 @@ public class BancoPruebas implements FabricGameTest {
     /** Pide algo en el cajero como lo pediría un cliente y devuelve lo que contesta el servidor. */
     private static Respuesta pedir(ServerPlayer j, String accion, BlockPos pos, Long cuanto) {
         boolean[] atendida = new boolean[1];
+        // las pruebas hacen muchas operaciones seguidas: el tope por segundo tiene su propia prueba
+        Cajero.reiniciarTopes();
         List<EnvioCajero> enviado = capturarCajero(() -> atendida[0] = Cajero.despachar(j, accion, buf(b -> {
             b.writeBlockPos(pos);
             if (cuanto != null) b.writeVarLong(cuanto);
@@ -982,6 +989,236 @@ public class BancoPruebas implements FabricGameTest {
         Files.write(danado, new byte[]{9, 8, 7, 6, 5, 4});
         Path copia = ArchivoSeguro.respaldarSiEstaRoto(danado);
         comprobar(copia != null && Files.size(copia) == 6 && copia.getFileName().toString().startsWith("nova3_banco.dat.roto-"), "un archivo del banco dañado no deja copia");
+        h.succeed();
+    }
+
+
+    // ================================================================== la revisión: disco, archivo roto, creativo y topes
+
+    /** El saldo de esa persona tal como está ahora mismo en el archivo del banco, o -1 si no sale. */
+    private static long saldoEnDisco(MinecraftServer s, UUID quien) {
+        Path f = DatosBanco.archivo(s);
+        if (!Files.isRegularFile(f)) return -1;
+        try {
+            CompoundTag cuentas = NbtIo.readCompressed(f.toFile()).getCompound("data").getCompound("cuentas");
+            return cuentas.contains(quien.toString()) ? cuentas.getCompound(quien.toString()).getLong("saldo") : -1;
+        } catch (IOException e) {
+            throw new GameTestAssertException("el archivo del banco no se puede leer: " + e);
+        }
+    }
+
+    private static FriendlyByteBuf retirada(BlockPos pos, long cuanto) {
+        return buf(b -> {
+            b.writeBlockPos(pos);
+            b.writeVarLong(cuanto);
+        });
+    }
+
+    /** Con qué aviso se abre la pantalla del cajero al usar el bloque (null: sin aviso). */
+    private static Resultado avisoAlAbrir(GameTestHelper h, ServerPlayer j, BlockPos pos) {
+        List<EnvioCajero> enviado = capturarCajero(() -> usar(h, j));
+        comprobar(enviado.size() == 1 && enviado.get(0).tipo().equals("abrir"), "al usar el cajero no se abre: " + enviado.size());
+        FriendlyByteBuf b = enviado.get(0).datos();
+        comprobar(b.readBlockPos().equals(pos), "al abrir no llega la posición");
+        b.readVarLong();
+        if (!b.isReadable()) return null;
+        int aviso = b.readVarInt();
+        return aviso == 0 ? null : Resultado.deNumero(aviso - 1);
+    }
+
+    /**
+     * Un cierre brusco no puede duplicar ni perder dinero: al acabar el tic en que cambia, el archivo del banco ya
+     * está en el disco con el saldo nuevo, y el jugador que ha movido efectivo queda guardado en ese mismo momento.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void cajeroDejaElDineroEnDisco(GameTestHelper h) throws IOException {
+        ServerPlayer j = jugador(h, "disco_ana", false);
+        MinecraftServer s = servidor(h);
+        UUID id = j.getUUID();
+        BlockPos pos = cajero(h, j);
+        conSaldo(j, 0);
+        j.getInventory().setItem(0, new ItemStack(Items.EMERALD, 50));
+        List<UUID> guardados = new ArrayList<>();
+        Consumer<ServerPlayer> antes = Cajero.guardarJugador;
+        Cajero.guardarJugador = x -> guardados.add(x.getUUID());
+        try {
+            Banco.alFinalDelTic(s);
+            guardados.clear();
+            comprobar(ingresar(j, pos, 37).resultado() == Resultado.HECHO, "no ingresa");
+            Banco.alFinalDelTic(s);
+            comprobar(saldoEnDisco(s, id) == 37, "tras ingresar 37, al acabar el tic en el disco hay " + saldoEnDisco(s, id));
+            comprobar(guardados.equals(List.of(id)), "tras ingresar no se guarda al jugador (una vez): " + guardados);
+            // sin cambios, ni se vuelve a escribir ni se guarda a nadie
+            Banco.alFinalDelTic(s);
+            comprobar(guardados.size() == 1 && !DatosBanco.volcar(s), "sin cambios se vuelve a escribir el archivo o a guardar al jugador");
+            // dos operaciones en el mismo tic: un guardado; y una que no mueve nada no cuenta
+            comprobar(retirar(j, pos, 4).resultado() == Resultado.HECHO && retirar(j, pos, 3).resultado() == Resultado.HECHO, "no retira");
+            comprobar(retirar(j, pos, 5000).resultado() == Resultado.SIN_SALDO, "retira lo que no tiene");
+            Banco.alFinalDelTic(s);
+            comprobar(saldoEnDisco(s, id) == 30 && guardados.equals(List.of(id, id)), "tras retirar, en el disco hay " + saldoEnDisco(s, id) + " y se ha guardado a " + guardados);
+            comprobar(retirar(j, pos, 5000).resultado() == Resultado.SIN_SALDO, "retira lo que no tiene");
+            Banco.alFinalDelTic(s);
+            comprobar(guardados.size() == 2, "una operación que no mueve nada guarda al jugador");
+            // lo que no pasa por el cajero (un Bizum, un ajuste) también llega al disco, sin guardar a nadie
+            comprobar(Banco.mover(s, id, 5, "prueba") && DatosBanco.volcar(s) && saldoEnDisco(s, id) == 35 && guardados.size() == 2, "un ajuste no llega al disco");
+            // y el guardado de siempre del mundo sigue funcionando
+            comprobar(Banco.mover(s, id, 1, "prueba"), "no se puede ajustar");
+            s.overworld().getDataStorage().save();
+            comprobar(saldoEnDisco(s, id) == 36, "el guardado normal del mundo ya no guarda el banco: " + saldoEnDisco(s, id));
+            comprobar(!Files.exists(DatosBanco.archivo(s).resolveSibling("nova3_banco.dat.tmp")), "queda un archivo a medias al lado");
+        } finally {
+            Cajero.guardarJugador = antes;
+        }
+
+        // el guardado de verdad de un jugador deja su archivo en el mundo, con lo que lleva encima
+        Path suyo = s.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(id + ".dat");
+        Files.deleteIfExists(suyo);
+        j.getInventory().clearContent();
+        j.getInventory().setItem(3, new ItemStack(Items.EMERALD, 11));
+        Cajero.guardarJugador.accept(j);
+        comprobar(Files.isRegularFile(suyo), "guardar al jugador no deja su archivo en el mundo");
+        boolean estan = false;
+        for (net.minecraft.nbt.Tag t : NbtIo.readCompressed(suyo.toFile()).getList("Inventory", CompoundTag.TAG_COMPOUND))
+            estan |= ((CompoundTag) t).getString("id").equals("minecraft:emerald") && ((CompoundTag) t).getByte("Count") == 11;
+        comprobar(estan, "en el archivo del jugador no está lo que lleva encima");
+        Files.deleteIfExists(suyo);
+        j.getInventory().clearContent();
+
+        // y sin llamar a nada: el servidor lo hace solo al acabar cada tic
+        conSaldo(j, 4242);
+        h.runAfterDelay(2, () -> {
+            long hay = saldoEnDisco(s, id);
+            conSaldo(j, 0);
+            comprobar(hay == 4242, "dos tics después de cambiar el saldo, en el disco hay " + hay);
+            h.succeed();
+        });
+    }
+
+    /**
+     * Si el archivo del banco no se pudo leer al arrancar, los cajeros y el Bizum quedan cerrados con su propio motivo
+     * en vez de seguir con saldos a cero. Y de cada archivo que se lee bien queda una copia al lado.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void conElArchivoRotoElBancoCierra(GameTestHelper h) throws IOException {
+        ServerPlayer a = jugador(h, "roto_ana", true), b = jugador(h, "roto_beto", true);
+        MinecraftServer s = servidor(h);
+        BlockPos pos = cajero(h, a);
+        conSaldo(a, 500);
+        conSaldo(b, 0);
+        a.getInventory().setItem(0, new ItemStack(Items.EMERALD, 20));
+        comprobar(!DatosBanco.roto(s) && avisoAlAbrir(h, a, pos) == null, "el banco de las pruebas está cerrado sin motivo");
+        DatosBanco.marcarRoto(s, true);
+        try {
+            comprobar(DatosBanco.roto(s), "no queda marcado como roto");
+            comprobar(ingresar(a, pos, 10).resultado() == Resultado.CERRADO && retirar(a, pos, 10).resultado() == Resultado.CERRADO
+                    && pedir(a, "ingresar_todo", pos, null).resultado() == Resultado.CERRADO && pedir(a, "retirar_todo", pos, null).resultado() == Resultado.CERRADO,
+                    "con el archivo roto el cajero sigue funcionando");
+            comprobar(bizum(a, b.getUUID(), 10, "") == Resultado.CERRADO, "con el archivo roto se puede hacer un Bizum");
+            comprobar(Banco.transferir(s, a.getUUID(), b.getUUID(), 10, "") == Resultado.CERRADO && !Banco.mover(s, a.getUUID(), 10, "prueba"),
+                    "con el archivo roto se mueve dinero por dentro");
+            comprobar(saldo(a) == 500 && saldo(b) == 0 && cuantos(a, Items.EMERALD) == 20, "con el archivo roto se ha movido dinero");
+            comprobar(avisoAlAbrir(h, a, pos) == Resultado.CERRADO, "la pantalla del cajero no se abre avisando de que está cerrado");
+        } finally {
+            DatosBanco.marcarRoto(s, false);
+        }
+        comprobar(retirar(a, pos, 10).resultado() == Resultado.HECHO && saldo(a) == 490, "al dejar de estar roto no vuelve a funcionar");
+        conSaldo(a, 0);
+
+        // de un archivo que se lee bien queda una copia «.bien»; uno roto no la pisa
+        Path carpeta = Files.createTempDirectory("nova3-banco-copias");
+        Path archivo = carpeta.resolve("nova3_banco.dat"), bien = carpeta.resolve("nova3_banco.dat.bien");
+        comprobar(ArchivoSeguro.comprobar(archivo) == ArchivoSeguro.Estado.NO_HAY && !Files.exists(bien), "un archivo que no existe no está «sin archivo»");
+        CompoundTag bueno = new CompoundTag();
+        bueno.putInt("marca", 7);
+        NbtIo.writeCompressed(bueno, archivo.toFile());
+        comprobar(ArchivoSeguro.comprobar(archivo) == ArchivoSeguro.Estado.BIEN, "un archivo bueno no se da por bueno");
+        comprobar(Files.isRegularFile(bien) && NbtIo.readCompressed(bien.toFile()).getInt("marca") == 7, "de un archivo que se lee bien no queda copia «.bien»");
+        Files.write(archivo, new byte[]{9, 8, 7, 6, 5, 4});
+        comprobar(ArchivoSeguro.comprobar(archivo) == ArchivoSeguro.Estado.ROTO, "un archivo dañado no se da por roto");
+        comprobar(NbtIo.readCompressed(bien.toFile()).getInt("marca") == 7, "un archivo roto pisa la última copia buena");
+        try (java.util.stream.Stream<Path> lista = Files.list(carpeta)) {
+            comprobar(lista.anyMatch(p -> p.getFileName().toString().startsWith("nova3_banco.dat.roto-")), "un archivo roto no deja su copia «.roto»");
+        }
+        // lo mismo para los demás archivos del mod (chats, rangos), que pasan por la otra puerta
+        Path chats = carpeta.resolve("nova3_chats.dat");
+        NbtIo.writeCompressed(bueno, chats.toFile());
+        comprobar(ArchivoSeguro.respaldarSiEstaRoto(chats) == null && Files.isRegularFile(carpeta.resolve("nova3_chats.dat.bien")), "los demás archivos no dejan copia «.bien»");
+        h.succeed();
+    }
+
+    /** El cajero no admite a nadie en modo creativo, ni para ingresar ni para retirar, con su propio motivo. El Bizum sí. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void cajeroNoAdmiteCreativo(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "crea_ana", true), b = jugador(h, "crea_beto", true);
+        BlockPos pos = cajero(h, a);
+        conSaldo(a, 300);
+        conSaldo(b, 0);
+        a.getInventory().setItem(0, new ItemStack(Items.EMERALD_BLOCK, 10));
+        a.setGameMode(GameType.CREATIVE);
+        try {
+            comprobar(ingresar(a, pos, 9).resultado() == Resultado.CREATIVO && pedir(a, "ingresar_todo", pos, null).resultado() == Resultado.CREATIVO,
+                    "en creativo se puede ingresar");
+            comprobar(retirar(a, pos, 9).resultado() == Resultado.CREATIVO && pedir(a, "retirar_todo", pos, null).resultado() == Resultado.CREATIVO,
+                    "en creativo se puede retirar");
+            comprobar(saldo(a) == 300 && cuantos(a, Items.EMERALD_BLOCK) == 10 && cuantos(a, Items.EMERALD) == 0, "en creativo el cajero ha movido dinero");
+            comprobar(avisoAlAbrir(h, a, pos) == Resultado.CREATIVO, "la pantalla del cajero no se abre avisando de que en creativo no se puede");
+            // desde lejos sigue mandando lo de siempre: no se le cuenta nada a quien no está delante
+            a.setPos(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 30.5D);
+            comprobar(retirar(a, pos, 9).resultado() == Resultado.LEJOS, "desde lejos y en creativo no dice que está lejos");
+            acercar(a, pos);
+            // el Bizum no saca dinero de la nada: sigue pudiendo
+            comprobar(bizum(a, b.getUUID(), 25, "") == Resultado.HECHO && saldo(a) == 275 && saldo(b) == 25, "en creativo no se puede hacer un Bizum");
+        } finally {
+            a.setGameMode(GameType.SURVIVAL);
+        }
+        comprobar(avisoAlAbrir(h, a, pos) == null && retirar(a, pos, 5).resultado() == Resultado.HECHO, "al volver a supervivencia el cajero no funciona");
+        conSaldo(a, 0);
+        conSaldo(b, 0);
+        h.succeed();
+    }
+
+    /** El cajero tiene su propio tope: cinco acciones por segundo y jugador. A la sexta contesta «más despacio» y luego calla. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void cajeroConSuPropioTope(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tope_ana", false), b = jugador(h, "tope_beto", false);
+        BlockPos pos = cajero(h, a, b);
+        conSaldo(a, 100);
+        conSaldo(b, 100);
+        comprobar(Cajero.MAX_POR_SEGUNDO == 5, "el tope del cajero no es de 5 por segundo");
+        Cajero.reiniciarTopes();
+        List<EnvioCajero> enviado = capturarCajero(() -> {
+            for (int i = 0; i < Cajero.MAX_POR_SEGUNDO; i++) comprobar(Cajero.despachar(a, "retirar", retirada(pos, 1)), "no atiende la acción " + (i + 1));
+            for (int i = 0; i < 20; i++) comprobar(!Cajero.despachar(a, "retirar", retirada(pos, 1)), "atiende más de " + Cajero.MAX_POR_SEGUNDO + " acciones en un segundo");
+            comprobar(Cajero.despachar(b, "retirar", retirada(pos, 1)), "el tope de un jugador frena a otro");
+        });
+        comprobar(saldo(a) == 100 - Cajero.MAX_POR_SEGUNDO && saldo(b) == 99, "pasado el tope se sigue moviendo dinero: " + saldo(a));
+        int respuestas = 0, deprisa = 0;
+        for (EnvioCajero e : enviado) {
+            if (!e.para().equals(a.getUUID()) || !e.tipo().equals("resultado")) continue;
+            respuestas++;
+            if (Resultado.deNumero(e.datos().readVarInt()) == Resultado.DEPRISA) deprisa++;
+        }
+        comprobar(deprisa == 1 && respuestas == Cajero.MAX_POR_SEGUNDO + 1, "pasado el tope contesta " + deprisa + " veces «más despacio» (de " + respuestas + " respuestas)");
+        Cajero.reiniciarTopes();
+        comprobar(Cajero.despachar(a, "retirar", retirada(pos, 1)) && saldo(a) == 100 - Cajero.MAX_POR_SEGUNDO - 1, "al segundo siguiente no vuelve a atender");
+        Cajero.reiniciarTopes();
+        conSaldo(a, 0);
+        conSaldo(b, 0);
+        h.succeed();
+    }
+
+    /** El cajero gira bien con las estructuras y los editores de mundo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void cajeroGiraConLasEstructuras(GameTestHelper h) {
+        BlockState norte = Cajero.BLOQUE.defaultBlockState(), este = norte.setValue(HorizontalDirectionalBlock.FACING, Direction.EAST);
+        comprobar(norte.rotate(Rotation.NONE).getValue(HorizontalDirectionalBlock.FACING) == Direction.NORTH
+                && norte.rotate(Rotation.CLOCKWISE_90).getValue(HorizontalDirectionalBlock.FACING) == Direction.EAST
+                && norte.rotate(Rotation.CLOCKWISE_180).getValue(HorizontalDirectionalBlock.FACING) == Direction.SOUTH
+                && norte.rotate(Rotation.COUNTERCLOCKWISE_90).getValue(HorizontalDirectionalBlock.FACING) == Direction.WEST, "el cajero no gira con la estructura");
+        comprobar(norte.mirror(Mirror.LEFT_RIGHT).getValue(HorizontalDirectionalBlock.FACING) == Direction.SOUTH
+                && norte.mirror(Mirror.FRONT_BACK).getValue(HorizontalDirectionalBlock.FACING) == Direction.NORTH
+                && este.mirror(Mirror.FRONT_BACK).getValue(HorizontalDirectionalBlock.FACING) == Direction.WEST
+                && este.mirror(Mirror.LEFT_RIGHT).getValue(HorizontalDirectionalBlock.FACING) == Direction.EAST, "el cajero no se refleja con la estructura");
         h.succeed();
     }
 }

@@ -38,6 +38,8 @@ public class DatosBanco extends SavedData {
     private static final String[] CONOCIDAS = {"saldo", "dia", "enviado_hoy", "siguiente", "sin_ver", "movimientos"};
     /** El servidor cuyo archivo ya se ha comprobado (se mira una vez por arranque, antes de abrirlo). */
     private static MinecraftServer revisado;
+    /** Si el archivo de ese servidor estaba ilegible al arrancar. */
+    private static boolean roto;
 
     /** La cuenta de un jugador. */
     public static final class Cuenta {
@@ -70,6 +72,23 @@ public class DatosBanco extends SavedData {
             ArchivoSeguro.respaldarSiEstaRoto(archivo(servidor));
         }
         return servidor.overworld().getDataStorage().computeIfAbsent(DatosBanco::cargar, DatosBanco::new, ARCHIVO);
+    }
+
+    /** Si el archivo del banco de ese servidor no se pudo leer al arrancar. */
+    public static boolean roto(MinecraftServer servidor) {
+        if (revisado != servidor) de(servidor);
+        return roto;
+    }
+
+    /** Da el archivo por roto (o por bueno). Solo para las pruebas. */
+    public static void marcarRoto(MinecraftServer servidor, boolean siRoto) {
+        if (revisado != servidor) de(servidor);
+        roto = siRoto;
+    }
+
+    /** Escribe el archivo en disco ahora mismo, si ha cambiado algo desde la última vez. @return si se ha escrito */
+    public static boolean volcar(MinecraftServer servidor) {
+        return false;
     }
 
     /** Hay que llamarlo después de cambiar cualquier cosa, para que se guarde con el mundo. */

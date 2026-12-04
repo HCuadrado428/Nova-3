@@ -32,7 +32,11 @@ public enum Resultado {
     /** No está delante de un cajero (o el cajero ya no está). */
     LEJOS,
     /** No lleva el móvil encima. */
-    SIN_MOVIL;
+    SIN_MOVIL,
+    /** El banco está cerrado hasta que se reinicie el servidor: su archivo no se pudo leer al arrancar. */
+    CERRADO,
+    /** En el cajero: está en modo creativo, y ahí las esmeraldas salen de la nada. */
+    CREATIVO;
 
     /** El resultado con ese número de orden, o {@link #IMPORTE} si no existe. */
     public static Resultado deNumero(int n) {

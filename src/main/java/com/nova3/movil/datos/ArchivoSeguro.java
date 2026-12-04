@@ -17,6 +17,17 @@ public final class ArchivoSeguro {
 
     private ArchivoSeguro() {}
 
+    /** Cómo está un archivo de datos al ir a abrirlo. */
+    public enum Estado {
+        NO_HAY, BIEN, ROTO
+    }
+
+    /** Comprueba ese archivo antes de abrirlo. */
+    public static Estado comprobar(Path archivo) {
+        if (!Files.isRegularFile(archivo)) return Estado.NO_HAY;
+        return respaldarSiEstaRoto(archivo) != null ? Estado.ROTO : Estado.BIEN;
+    }
+
     /** @return la copia que se ha hecho, o null si el archivo no existe o se lee bien */
     public static Path respaldarSiEstaRoto(Path archivo) {
         if (!Files.isRegularFile(archivo)) return null;
