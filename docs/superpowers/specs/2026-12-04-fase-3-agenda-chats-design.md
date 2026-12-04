@@ -19,6 +19,11 @@ nada de Miscelánea.
   sin poder escribirle, y vuelven a funcionar cuando recupera un móvil.
 - Cuenta el inventario: con el móvil en un cofre no se está en la agenda.
 
+- **Vanish** (llegará con las herramientas de admin): un admin en vanish sigue en la agenda, pero nadie puede
+  abrirle un chat nuevo; él sí puede abrirlos, y en un chat que ya existía los demás pueden seguir escribiendo. Los
+  chats se construyen ya con esa regla prevista: «¿puede A abrir chat con B?» es una pregunta aparte que hoy siempre
+  dice que sí.
+
 ## Lo que propone quien lo construye (se puede cambiar)
 
 - **Chats privados y de grupo.** Los grupos se crean eligiendo gente de la agenda y poniéndoles nombre; cualquiera
