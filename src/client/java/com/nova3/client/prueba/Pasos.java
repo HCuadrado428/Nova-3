@@ -36,6 +36,7 @@ final class Pasos {
         escenario();
         peluches();
         movil();
+        chats();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -190,5 +191,174 @@ final class Pasos {
         });
 
         sin("cerrar_movil", 5, () -> Minecraft.getInstance().setScreen(null));
+    }
+
+    // ------------------------------------------------------------------ agenda y chats
+
+    /** Gente de mentira para los chats (no hay un segundo jugador en la prueba). */
+    private static java.util.UUID persona(String nombre) {
+        return java.util.UUID.nameUUIDFromBytes(("prueba:" + nombre).getBytes());
+    }
+
+    private static com.nova3.client.movil.MovilScreen pantallaMovil() {
+        if (!(Minecraft.getInstance().screen instanceof com.nova3.client.movil.MovilScreen m))
+            throw new IllegalStateException("el móvil no está abierto");
+        return m;
+    }
+
+    /** Abre el móvil directamente en esa vista. */
+    private static void abrirVista(com.nova3.client.movil.Vista v) {
+        MovilCliente.abrir(MovilItem.COLOR_BASE);
+        pantallaMovil().abrir(v);
+    }
+
+    /** El número de mi chat con ese nombre (el de la otra persona, o el del grupo). */
+    private static int chatLlamado(String nombre) {
+        return com.nova3.client.movil.chats.ChatsCliente.CHATS.values().stream().filter(r -> r.nombre().equals(nombre))
+                .findFirst().orElseThrow(() -> new IllegalStateException("no tengo ningún chat llamado " + nombre)).id();
+    }
+
+    private static void teclear(String texto) {
+        for (char c : texto.toCharArray()) pantallaMovil().charTyped(c, 0);
+    }
+
+    private static void chats() {
+        final int w = com.nova3.client.movil.Vista.W, h = com.nova3.client.movil.Vista.H,
+                arriba = com.nova3.client.movil.Vista.ARRIBA, abajo = com.nova3.client.movil.Vista.ABAJO;
+
+        // conversaciones preparadas en el servidor: Ana está conectada (jugadora de mentira), los demás se fueron con
+        // el móvil encima, y Eva lo ha perdido
+        sin("chats_preparar", 115, () -> enServidor(sp -> {
+            net.minecraft.server.MinecraftServer s = sp.server;
+            com.nova3.movil.chats.DatosChats d = com.nova3.movil.chats.DatosChats.de(s);
+            java.util.UUID yo = sp.getUUID(), ana = persona("Ana"), beto = persona("Beto"), carla = persona("Carla"),
+                    largo = persona("NombreLarguisimo"), eva = persona("Eva");
+            String miNombre = sp.getGameProfile().getName();
+            ServerPlayer anaConectada = net.fabricmc.fabric.api.entity.FakePlayer.get(sp.serverLevel(), new com.mojang.authlib.GameProfile(ana, "Ana"));
+            anaConectada.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+            com.nova3.movil.chats.Agenda.revisar(anaConectada);
+            com.nova3.movil.chats.Agenda.revisar(sp);
+            for (String n : new String[]{"Beto", "Carla", "NombreLarguisimo", "Eva"}) d.recordar(persona(n), n, true);
+
+            com.nova3.movil.chats.Chat conAna = d.nuevoPrivado(yo, ana);
+            String[] frases = {"¿Has visto la cueva nueva?", "Sí, está llena de hierro", "Yo llevo los picos",
+                    "Vale", "Esta frase es bastante más larga para ver cómo se parte en varias líneas dentro de la burbuja sin salirse",
+                    "jajaja", "Palabralarguisimasinespaciosparaverquepasacuandonocabeenunalinea", "¿A qué hora quedamos?"};
+            for (int i = 1; i <= 60; i++) {
+                boolean mio = i % 3 == 0;
+                com.nova3.movil.chats.Chats.escribir(s, conAna, mio ? yo : ana, mio ? miNombre : "Ana", i + ". " + frases[i % frases.length], null);
+            }
+            com.nova3.movil.chats.Chats.escribir(s, conAna, ana, "Ana", "Te espero en la entrada", null);
+            com.nova3.movil.chats.Chats.escribir(s, conAna, ana, "Ana", "No tardes", null);
+
+            com.nova3.movil.chats.Chat conBeto = d.nuevoPrivado(beto, yo);
+            for (String t : new String[]{"Oye", "¿Me prestas tu pico de diamante?", "Te lo devuelvo mañana, de verdad de la buena, palabra"})
+                com.nova3.movil.chats.Chats.escribir(s, conBeto, beto, "Beto", t, null);
+
+            com.nova3.movil.chats.Chat grupo = d.nuevoGrupo("Los de la mina", yo);
+            for (java.util.UUID quien : new java.util.UUID[]{ana, beto, carla, largo}) d.meter(grupo, quien);
+            com.nova3.movil.chats.Chats.escribir(s, grupo, yo, miNombre, "Mañana bajamos a por diamantes", null);
+            com.nova3.movil.chats.Chats.escribir(s, grupo, ana, "Ana", "¡Me apunto!", null);
+            com.nova3.movil.chats.Chats.escribir(s, grupo, beto, "Beto", "Yo llevo comida y antorchas para todos, que la última vez nos quedamos a oscuras", null);
+            com.nova3.movil.chats.Chats.escribir(s, grupo, largo, "NombreLarguisimo", "Yo no puedo", null);
+            com.nova3.movil.chats.Chats.escribir(s, grupo, carla, "Carla", "¿A qué hora?", null);
+            com.nova3.movil.chats.Chats.escribir(s, grupo, carla, "Carla", "Que yo ceno pronto", null);
+
+            com.nova3.movil.chats.Chat conEva = d.nuevoPrivado(yo, eva);
+            com.nova3.movil.chats.Chats.escribir(s, conEva, eva, "Eva", "Se me ha caído el móvil a la lava", null);
+            com.nova3.movil.chats.Chats.escribir(s, conEva, yo, miNombre, "¿Y cómo me escribes entonces?", null);
+            d.recordar(eva, "Eva", false);
+
+            com.nova3.movil.chats.Chat conLargo = d.nuevoPrivado(largo, yo);
+            com.nova3.movil.chats.Chats.escribir(s, conLargo, yo, miNombre, "Un mensaje larguísimo que en la lista de chats tiene que salir cortado con sus puntos suspensivos", null);
+            // la lista entera otra vez, como al entrar
+            com.nova3.movil.chats.Chats.alEntrar(sp);
+        }));
+
+        paso("30_chats_inicio_avisos", 10, () -> {
+            var c = com.nova3.client.movil.chats.ChatsCliente.CHATS;
+            PruebaCI.comprobar("deberían haber llegado 5 chats y han llegado " + c.size(), c.size() == 5);
+            PruebaCI.comprobar("los mensajes sin leer deberían ser 10 y son " + com.nova3.client.movil.chats.ChatsCliente.sinLeer(),
+                    com.nova3.client.movil.chats.ChatsCliente.sinLeer() == 10);
+            PruebaCI.comprobar("al entrar han llegado mensajes sin pedirlos",
+                    com.nova3.client.movil.chats.ChatsCliente.conversacion(chatLlamado("Ana")).mensajes.isEmpty());
+            MovilCliente.abrir(MovilItem.COLOR_BASE);
+        });
+        paso("31_chats_lista", 10, () -> abrirApp("chats"));
+        paso("32_chats_chat", 25, () -> abrirVista(new com.nova3.client.movil.chats.VistaChat(chatLlamado("Ana"))));
+        paso("33_chats_escribiendo", 8, () -> {
+            var conv = com.nova3.client.movil.chats.ChatsCliente.conversacion(chatLlamado("Ana"));
+            PruebaCI.comprobar("la primera página debería traer " + com.nova3.movil.chats.Chats.POR_PAGINA + " mensajes y trae " + conv.mensajes.size(),
+                    conv.mensajes.size() == com.nova3.movil.chats.Chats.POR_PAGINA && conv.hayMas);
+            teclear("Voy para allá, ¿llevo antorchas o tienes tú? b");
+        });
+        paso("34_chats_enviado", 20, () -> {
+            PruebaCI.comprobar("escribir una «b» ha cerrado el móvil", Minecraft.getInstance().screen instanceof com.nova3.client.movil.MovilScreen);
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_B, 0, 0);
+            PruebaCI.comprobar("la tecla del móvil lo cierra mientras se escribe", Minecraft.getInstance().screen instanceof com.nova3.client.movil.MovilScreen);
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE, 0, 0);
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE, 0, 0);
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0);
+        });
+        paso("35_chats_arriba", 8, () -> {
+            var conv = com.nova3.client.movil.chats.ChatsCliente.conversacion(chatLlamado("Ana"));
+            PruebaCI.comprobar("mi mensaje no ha vuelto del servidor", conv.mensajes.lastEntry().getValue().texto().equals("Voy para allá, ¿llevo antorchas o tienes tú?"));
+            PruebaCI.comprobar("el chat sigue con mensajes sin leer después de abrirlo",
+                    com.nova3.client.movil.chats.ChatsCliente.CHATS.get(chatLlamado("Ana")).sinLeer() == 0);
+            pantallaMovil().vista().rueda(60, 100, 500);
+        });
+        paso("36_chats_anteriores", 25, () -> pantallaMovil().vista().clic(w / 2.0, arriba + 9, 0));
+        paso("37_chats_grupo", 25, () -> {
+            var conv = com.nova3.client.movil.chats.ChatsCliente.conversacion(chatLlamado("Ana"));
+            PruebaCI.comprobar("con la segunda página debería haber 51 mensajes y hay " + conv.mensajes.size(), conv.mensajes.size() == 51 && conv.hayMas);
+            abrirVista(new com.nova3.client.movil.chats.VistaChat(chatLlamado("Los de la mina")));
+        });
+        paso("38_chats_grupo_gente", 20, () -> pantallaMovil().vista().clicCabecera());
+        paso("39_chats_sin_movil", 20, () -> {
+            PruebaCI.comprobar("no ha llegado la gente del grupo", com.nova3.client.movil.chats.ChatsCliente.miembros.size() == 5);
+            abrirVista(new com.nova3.client.movil.chats.VistaChat(chatLlamado("Eva")));
+        });
+        paso("40_agenda", 20, () -> {
+            teclear("hola");
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0);
+            abrirApp("agenda");
+        });
+        paso("41_chats_nuevo_chat", 20, () -> {
+            var agenda = com.nova3.client.movil.chats.ChatsCliente.agenda;
+            PruebaCI.comprobar("en la agenda deberían salir 4 y salen " + agenda.size(), agenda.size() == 4);
+            PruebaCI.comprobar("Ana debería salir la primera y conectada", agenda.get(0).nombre().equals("Ana") && agenda.get(0).conectado());
+            PruebaCI.comprobar("sale alguien sin móvil", agenda.stream().noneMatch(c -> c.nombre().equals("Eva")));
+            abrirApp("chats");
+            pantallaMovil().vista().clicCabecera();
+        });
+        paso("42_chats_nuevo_grupo", 10, () -> {
+            // la primera fila es «Nuevo grupo»
+            pantallaMovil().vista().clic(60, arriba + 10, 0);
+            teclear("Excursión al Nether");
+        });
+        paso("43_chats_grupo_elegidos", 10, () -> {
+            pantallaMovil().vista().clic(60, arriba + 39 + 12, 0);
+            pantallaMovil().vista().clic(60, arriba + 39 + 24 + 12, 0);
+        });
+        paso("44_chats_grupo_creado", 25, () -> pantallaMovil().vista().clic(w / 2.0, h - abajo - 12, 0));
+        paso("45_chats_aviso", 25, () -> {
+            PruebaCI.comprobar("no se ha escrito a quien no lleva móvil... o sí",
+                    com.nova3.client.movil.chats.ChatsCliente.CHATS.get(chatLlamado("Eva")).ultimoTexto().startsWith("¿Y cómo"));
+            PruebaCI.comprobar("al crear el grupo no se abre su chat", pantallaMovil().vista() instanceof com.nova3.client.movil.chats.VistaChat v
+                    && v.chat == chatLlamado("Excursión al Nether"));
+            PruebaCI.comprobar("el grupo nuevo debería tener 3 personas",
+                    com.nova3.client.movil.chats.ChatsCliente.CHATS.get(chatLlamado("Excursión al Nether")).miembros() == 3);
+            Minecraft.getInstance().setScreen(null);
+            enServidor(sp -> {
+                com.nova3.movil.chats.DatosChats d = com.nova3.movil.chats.DatosChats.de(sp.server);
+                com.nova3.movil.chats.Chats.escribir(sp.server, d.privado(sp.getUUID(), persona("Beto")), persona("Beto"), "Beto",
+                        "¿Entonces me lo prestas o no? Que tengo la mina a medias", null);
+            });
+        });
+        paso("46_chats_lista_al_final", 10, () -> {
+            PruebaCI.comprobar("no ha salido el aviso de mensaje nuevo", com.nova3.client.movil.chats.AvisoChat.visible());
+            abrirApp("chats");
+        });
+        sin("cerrar_chats", 5, () -> Minecraft.getInstance().setScreen(null));
     }
 }

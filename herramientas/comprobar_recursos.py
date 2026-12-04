@@ -16,7 +16,7 @@ DATA = RAIZ / "data" / "nova3"
 
 # El mismo orden que com.nova3.peluches.Peluches.NOMBRES
 PELUCHES = ["doug", "nikki", "aaron", "nova", "yayi", "cloud", "kyo"]
-SONIDOS = ["pel_chirrido", "pel_abrazo", "pel_cansado", "pel_pof", "movil_clic", "movil_alarma"]
+SONIDOS = ["pel_chirrido", "pel_abrazo", "pel_cansado", "pel_pof", "movil_clic", "movil_alarma", "movil_mensaje"]
 CLAVES = (
     ["itemGroup.nova3.principal", "entity.nova3.peluche_vuelo"]
     + [f"block.nova3.peluche_{n}" for n in PELUCHES]

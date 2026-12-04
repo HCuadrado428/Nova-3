@@ -18,6 +18,7 @@ public final class Sonidos {
 
     public static final SoundEvent MOVIL_CLIC = registrar("movil_clic");
     public static final SoundEvent MOVIL_ALARMA = registrar("movil_alarma");
+    public static final SoundEvent MOVIL_MENSAJE = registrar("movil_mensaje");
 
     private static SoundEvent registrar(String nombre) {
         ResourceLocation id = Nova3.id(nombre);
