@@ -16,7 +16,7 @@ public abstract class MapaMundoClienteMixin {
 
     @ModifyReturnValue(method = "entitiesForRendering", at = @At("RETURN"))
     private Iterable<Entity> nova3$sinVanishParaElMapa(Iterable<Entity> entidades) {
-        return MapasCliente.sinOcultos(entidades);
+        return MapasCliente.sinOcultosAlRecorrer(entidades);
     }
 
     @ModifyReturnValue(method = "players", at = @At("RETURN"))

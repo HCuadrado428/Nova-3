@@ -125,7 +125,7 @@ public final class MapasCliente {
     }
 
     /** Lo mismo para la lista de todo lo que hay a la vista, que el juego da como algo que se recorre. */
-    public static Iterable<Entity> sinOcultos(Iterable<Entity> entidades) {
+    public static Iterable<Entity> sinOcultosAlRecorrer(Iterable<Entity> entidades) {
         if (!hayOcultos() || !preguntaUnMapa()) return entidades;
         return () -> new Iterator<>() {
             private final Iterator<Entity> dentro = entidades.iterator();

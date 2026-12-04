@@ -53,6 +53,8 @@ public final class PanelCliente {
     public static final List<Conectado> JUGADORES = new ArrayList<>();
     /** Sube cada vez que el servidor manda rangos o jugadores: las vistas lo miran para saber si algo ha cambiado. */
     public static int version;
+    /** Sube cada vez que llega algo que se pidió de un rango en concreto (su creativo, quién lo tiene). */
+    public static int versionDetalle;
 
     /**
      * Lo que se sabe de cada rango sin pedirlo: cuántos lo tienen y un resumen de su límite del creativo. La {@code
@@ -258,7 +260,7 @@ public final class PanelCliente {
                 Set<String> pestanas = new LinkedHashSet<>(b.readList(FriendlyByteBuf::readUtf));
                 creativo = new CreativoDeRango(rango, true, firma, pestanas, Creativo.objetos(b.readLongArray()));
             }
-            version++;
+            versionDetalle++;
         });
         alRecibir(Panel.RANGOS, "miembros", b -> {
             String rango = b.readUtf();
@@ -273,7 +275,7 @@ public final class PanelCliente {
                 String nombre = b.readUtf();
                 MIEMBROS.add(new Miembro(id, nombre, b.readBoolean()));
             }
-            version++;
+            versionDetalle++;
         });
     }
 
