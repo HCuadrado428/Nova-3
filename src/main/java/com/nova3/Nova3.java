@@ -1,10 +1,14 @@
 package com.nova3;
 
+import com.nova3.config.Config;
+import com.nova3.movil.Movil;
 import com.nova3.peluches.PelucheEventos;
 import com.nova3.peluches.Peluches;
 import com.nova3.registro.Pestanas;
 import com.nova3.registro.Sonidos;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.resources.ResourceLocation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,11 +29,15 @@ public class Nova3 implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        // la configuración se lee al arrancar el servidor (también el de un mundo de un jugador)
+        ServerLifecycleEvents.SERVER_STARTING.register(servidor -> Config.SERVIDOR.cargar(
+                FabricLoader.getInstance().getConfigDir().resolve("nova3-servidor.toml")));
         Sonidos.registrar();
+        Pestanas.registrar();
+        // cada sistema mete sus objetos en la pestaña: salen en este orden
+        Movil.registrar();
         Peluches.registrar();
         PelucheEventos.registrar();
-        // las pestañas, siempre después de los objetos que enseñan
-        Pestanas.registrar();
         LOG.info("Nova 3 cargado");
     }
 }

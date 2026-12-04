@@ -1,6 +1,8 @@
 package com.nova3.peluches;
 
 import com.nova3.Nova3;
+import com.nova3.registro.Pestanas;
+import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityType;
@@ -73,6 +75,7 @@ public final class Peluches {
             BLOQUES.put(n, bloque);
             OBJETOS.put(n, objeto);
         }
+        ItemGroupEvents.modifyEntriesEvent(Pestanas.PRINCIPAL).register(pestana -> OBJETOS.values().forEach(pestana::accept));
         VUELO = Registry.register(BuiltInRegistries.ENTITY_TYPE, Nova3.id("peluche_vuelo"),
                 EntityType.Builder.<PelucheVueloEntity>of(PelucheVueloEntity::new, MobCategory.MISC)
                         .sized(0.4F, 0.4F).clientTrackingRange(8).updateInterval(1).noSummon().build("peluche_vuelo"));

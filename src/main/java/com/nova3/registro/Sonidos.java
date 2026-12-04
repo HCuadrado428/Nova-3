@@ -16,6 +16,9 @@ public final class Sonidos {
     public static final SoundEvent PEL_CANSADO = registrar("pel_cansado");
     public static final SoundEvent PEL_POF = registrar("pel_pof");
 
+    public static final SoundEvent MOVIL_CLIC = registrar("movil_clic");
+    public static final SoundEvent MOVIL_ALARMA = registrar("movil_alarma");
+
     private static SoundEvent registrar(String nombre) {
         ResourceLocation id = Nova3.id(nombre);
         return Registry.register(BuiltInRegistries.SOUND_EVENT, id, SoundEvent.createVariableRangeEvent(id));

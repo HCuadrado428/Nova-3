@@ -1,7 +1,8 @@
 # Compila el mod y pasa las pruebas en cada push y en cada pull request.
 # El .jar queda en los artefactos de la ejecución.
 name: build
-on: [pull_request, push]
+# Solo con push: un PR de una rama del propio repo ya enseña el resultado de su último push.
+on: [push]
 
 jobs:
   build:
@@ -16,6 +17,8 @@ jobs:
         with:
           java-version: '25'
           distribution: 'microsoft'
+      - name: Preparar Gradle (con caché de dependencias)
+        uses: gradle/actions/setup-gradle@v6
       - name: Hacer ejecutable el wrapper
         run: chmod +x ./gradlew
       - name: Comprobar los recursos
@@ -38,3 +41,57 @@ jobs:
           name: informe-pruebas
           path: build/junit.xml
           if-no-files-found: ignore
+
+  # Abre el juego de verdad sin monitor (Xvfb + gráficos por software) con MC-Runtime-Test, que crea un mundo; dentro,
+  # PruebaCI recorre el mod sacando capturas. Capturas y registro quedan en la rama prueba-<rama>.
+  cliente:
+    name: Probar en el juego
+    needs: build
+    if: ${{ !startsWith(github.ref_name, 'prueba-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RAMA: prueba-${{ github.ref_name }}
+    steps:
+      - name: Bajar el .jar recién compilado
+        uses: actions/download-artifact@v8
+        with:
+          name: nova3
+          path: run/mods
+      - name: Preparar el juego
+        run: |
+          ls -la run/mods
+          # en castellano, como se juega, y con una ventana algo mayor para que el móvil se vea bien en las capturas
+          printf 'lang:es_es\noverrideWidth:1280\noverrideHeight:720\n' > run/options.txt
+      - name: Abrir el juego y recorrer el mod
+        uses: headlesshq/mc-runtime-test@5.0.0
+        with:
+          mc: 1.20.1
+          modloader: fabric
+          regex: .*fabric.*
+          mc-runtime-test: fabric
+          fabric-api: 0.92.12
+          java: 17
+          dummy-assets: false
+          headlessmc-command: --jvm "-Djava.awt.headless=true -Dnova3.prueba=true -Xmx3G"
+      - name: Guardar capturas y registro en la rama de pruebas
+        if: always()
+        run: |
+          mkdir -p /tmp/sal
+          cp -r run/screenshots /tmp/sal/ 2>/dev/null || true
+          cp run/prueba_nova3.txt /tmp/sal/ 2>/dev/null || true
+          cp run/logs/latest.log /tmp/sal/ 2>/dev/null || true
+          cp -r run/crash-reports /tmp/sal/ 2>/dev/null || true
+          echo "${{ github.sha }}" > /tmp/sal/commit.txt
+          cd /tmp/sal && git init -q && git checkout -q -b "$RAMA"
+          git config user.name "github-actions" && git config user.email "github-actions@users.noreply.github.com"
+          git add -A && git commit -qm "Prueba en el juego de ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" "$RAMA"
+      - name: Resumen
+        if: always()
+        run: |
+          cat run/prueba_nova3.txt 2>/dev/null || echo "No hay resumen (la prueba no llegó al final)"
+          ls run/screenshots 2>/dev/null || true
+          grep -q '^TODO BIEN$' run/prueba_nova3.txt

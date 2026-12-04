@@ -16,12 +16,14 @@ DATA = RAIZ / "data" / "nova3"
 
 # El mismo orden que com.nova3.peluches.Peluches.NOMBRES
 PELUCHES = ["doug", "nikki", "aaron", "nova", "yayi", "cloud", "kyo"]
-SONIDOS = ["pel_chirrido", "pel_abrazo", "pel_cansado", "pel_pof"]
+SONIDOS = ["pel_chirrido", "pel_abrazo", "pel_cansado", "pel_pof", "movil_clic", "movil_alarma"]
 CLAVES = (
     ["itemGroup.nova3.principal", "entity.nova3.peluche_vuelo"]
     + [f"block.nova3.peluche_{n}" for n in PELUCHES]
     + [f"tooltip.nova3.peluche.ayuda{i}" for i in (1, 2, 3)]
     + [f"subtitles.nova3.{s}" for s in SONIDOS]
+    + ["item.nova3.movil", "item.nova3.movil.ayuda1", "item.nova3.movil.ayuda2", "key.nova3.movil", "key.categories.nova3"]
+    + [f"movil.nova3.luna{i}" for i in range(8)]
 )
 
 fallos = []
@@ -100,6 +102,15 @@ def comprobar_peluche(n):
             fallo(f"loot_tables/blocks/{ident}.json: tiene que soltar nova3:{ident}, suelta {nombres}")
 
 
+def comprobar_movil():
+    comprobar_modelo("nova3:item/movil", set())
+    for nombre in ["carcasa", "marco", "iconos"] + [f"fondo_{i}" for i in range(4)]:
+        if not (ASSETS / "textures" / "gui" / "movil" / f"{nombre}.png").is_file():
+            fallo(f"falta textures/gui/movil/{nombre}.png")
+    for receta in ("movil", "movil_tinte"):
+        leer(DATA / "recipes" / f"{receta}.json")
+
+
 def comprobar_sonidos():
     sonidos = leer(ASSETS / "sounds.json")
     if sonidos is None:
@@ -140,6 +151,7 @@ def comprobar_sin_miscelanea():
 def main():
     for n in PELUCHES:
         comprobar_peluche(n)
+    comprobar_movil()
     comprobar_sonidos()
     comprobar_idiomas()
     comprobar_sin_miscelanea()

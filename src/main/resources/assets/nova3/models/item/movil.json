@@ -1,0 +1,377 @@
+{
+  "textures": {
+    "particle": "nova3:item/movil",
+    "t": "nova3:item/movil"
+  },
+  "gui_light": "front",
+  "elements": [
+    {
+      "name": "cuerpo",
+      "from": [
+        4.5,
+        1.5,
+        7.5
+      ],
+      "to": [
+        11.5,
+        14.5,
+        8.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            0,
+            7.5,
+            6.5
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            3.5,
+            6.5
+          ],
+          "texture": "#t"
+        },
+        "east": {
+          "uv": [
+            9,
+            0,
+            9.5,
+            6.5
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "west": {
+          "uv": [
+            8,
+            0,
+            8.5,
+            6.5
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "up": {
+          "uv": [
+            0,
+            7,
+            3.5,
+            7.5
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "down": {
+          "uv": [
+            0,
+            8,
+            3.5,
+            8.5
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        }
+      }
+    },
+    {
+      "name": "camaras",
+      "from": [
+        4.75,
+        10.25,
+        7.25
+      ],
+      "to": [
+        7.75,
+        13.75,
+        7.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            10,
+            0,
+            11.5,
+            1.75
+          ],
+          "texture": "#t"
+        },
+        "east": {
+          "uv": [
+            12,
+            0,
+            12.25,
+            1.75
+          ],
+          "texture": "#t"
+        },
+        "west": {
+          "uv": [
+            12,
+            0,
+            12.25,
+            1.75
+          ],
+          "texture": "#t"
+        },
+        "up": {
+          "uv": [
+            10,
+            2,
+            11.5,
+            2.25
+          ],
+          "texture": "#t"
+        },
+        "down": {
+          "uv": [
+            10,
+            2,
+            11.5,
+            2.25
+          ],
+          "texture": "#t"
+        }
+      }
+    },
+    {
+      "name": "boton_encendido",
+      "from": [
+        11.5,
+        9.5,
+        7.75
+      ],
+      "to": [
+        11.75,
+        11.5,
+        8.25
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            1
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "south": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            1
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "east": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            1
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "up": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            0.25
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "down": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            0.25
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        }
+      }
+    },
+    {
+      "name": "volumen",
+      "from": [
+        4.25,
+        9.5,
+        7.75
+      ],
+      "to": [
+        4.5,
+        12.5,
+        8.25
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            1
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "south": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            1
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "west": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            1
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "up": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            0.25
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        },
+        "down": {
+          "uv": [
+            13,
+            0,
+            13.25,
+            0.25
+          ],
+          "texture": "#t",
+          "tintindex": 0
+        }
+      }
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        -13.9,
+        -26.6,
+        -13
+      ],
+      "translation": [
+        0,
+        3,
+        0.5
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        -8,
+        -14,
+        0
+      ],
+      "translation": [
+        -1.5,
+        3,
+        0
+      ],
+      "scale": [
+        0.62,
+        0.62,
+        0.62
+      ]
+    },
+    "gui": {
+      "rotation": [
+        10,
+        -24,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.9,
+        0.9,
+        0.9
+      ]
+    },
+    "head": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        13,
+        7
+      ],
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ]
+    }
+  }
+}
