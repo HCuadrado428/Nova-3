@@ -268,6 +268,25 @@ public class VistaMinegram extends Vista {
 
     // ---- avisos
 
+    /** Las líneas de cada aviso (los nombres en negrita y lo que ha pasado), ya partidas. */
+    private final java.util.Map<Long, List<net.minecraft.util.FormattedCharSequence>> lineasAviso = new java.util.HashMap<>();
+
+    private List<net.minecraft.util.FormattedCharSequence> lineas(Info.Aviso a) {
+        return lineasAviso.computeIfAbsent(a.n() * 31 + a.total(), k -> {
+            String que = MinegramCliente.que(a.tipo(), a.total());
+            if (a.tipo() == Minegram.AVISO_COMENTARIO && !a.texto().isEmpty()) que = que + ": " + a.texto();
+            int ancho = W - 29 - (a.foto().isEmpty() ? 6 : 31);
+            List<net.minecraft.util.FormattedCharSequence> l = Ui.fuente().split(
+                    Component.literal(MinegramCliente.quienes(a.nombre(), a.otro(), a.total())).withStyle(net.minecraft.network.chat.Style.EMPTY.withBold(true))
+                            .append(Component.literal(" " + que).withStyle(net.minecraft.network.chat.Style.EMPTY.withBold(false))), ancho);
+            return l.size() > 3 ? new ArrayList<>(l.subList(0, 3)) : l;
+        });
+    }
+
+    private int altoAviso(Info.Aviso a) {
+        return Math.max(FILA_AVISO, 6 + lineas(a).size() * 9 + 10);
+    }
+
     private void avisos(GuiGraphics g, int mx, int my, int arriba, int abajo) {
         int y0 = arriba, alto = abajo - y0;
         MinegramCliente.Paginas pag = MinegramCliente.AVISOS_PAGINAS;
@@ -281,40 +300,43 @@ public class VistaMinegram extends Vista {
             }
             return;
         }
-        lista.colocar(0, y0, W, alto, orden.size() * FILA_AVISO + (pag.hayMas ? 12 : 0));
+        int total = 0;
+        for (long n : orden) total += altoAviso(MinegramCliente.AVISOS.get(n));
+        lista.colocar(0, y0, W, alto, total + (pag.hayMas ? 12 : 0));
         boolean dentro = lista.dentro(mx, my);
         lista.dibujar(g, movil, () -> {
-            for (int i = 0; i < orden.size(); i++) {
-                int y = lista.origenY() + i * FILA_AVISO;
-                if (y + FILA_AVISO < y0 || y > y0 + alto) continue;
-                aviso(g, MinegramCliente.AVISOS.get(orden.get(i)), y, dentro && my >= y && my < y + FILA_AVISO);
+            int y = lista.origenY();
+            for (long n : orden) {
+                Info.Aviso a = MinegramCliente.AVISOS.get(n);
+                int h = altoAviso(a);
+                if (y + h >= y0 && y <= y0 + alto) aviso(g, a, y, h, dentro && my >= y && my < y + h);
+                y += h;
             }
         });
     }
 
-    private void aviso(GuiGraphics g, Info.Aviso a, int y, boolean encima) {
-        if (a.nuevo()) Ui.rect(g, 0, y, W, FILA_AVISO, MinegramUi.NUEVO);
-        if (encima) Ui.rect(g, 0, y, W, FILA_AVISO, 0x18FFFFFF);
-        if (a.nuevo()) Ui.circulo(g, 3, y + FILA_AVISO / 2, 1, MinegramUi.ROSA);
-        MinegramUi.avatar(g, a.nombre(), 15, y + FILA_AVISO / 2, 9);
-        // un segundo circulito detrás si es de varios
-        if (a.total() > 1) {
-            Ui.circulo(g, 22, y + FILA_AVISO / 2 + 7, 4, Ui.FONDO);
-            Ui.circulo(g, 22, y + FILA_AVISO / 2 + 7, 3, a.tipo() == Minegram.AVISO_MEGUSTA ? MinegramUi.CORAZON : MinegramUi.AZUL);
+    private void aviso(GuiGraphics g, Info.Aviso a, int y, int h, boolean encima) {
+        if (a.nuevo()) Ui.rect(g, 0, y, W, h, MinegramUi.NUEVO);
+        if (encima) Ui.rect(g, 0, y, W, h, 0x18FFFFFF);
+        if (a.nuevo()) Ui.circulo(g, 3, y + h / 2, 1, MinegramUi.ROSA);
+        MinegramUi.avatar(g, a.nombre(), 15, y + h / 2, 9);
+        // un circulito con lo que ha pasado: corazón (me gusta), azul (seguir) o rosa (comentario)
+        int marca = a.tipo() == Minegram.AVISO_MEGUSTA ? MinegramUi.CORAZON : a.tipo() == Minegram.AVISO_SEGUIR ? MinegramUi.AZUL : MinegramUi.NARANJA;
+        Ui.circulo(g, 22, y + h / 2 + 7, 4, a.nuevo() ? MinegramUi.NUEVO : Ui.FONDO);
+        Ui.circulo(g, 22, y + h / 2 + 7, 3, marca);
+        int ty = y + 5;
+        for (net.minecraft.util.FormattedCharSequence l : lineas(a)) {
+            g.drawString(Ui.fuente(), l, 29, ty, Ui.TEXTO, false);
+            ty += 9;
         }
-        boolean foto = !a.foto().isEmpty();
-        int ancho = W - 29 - (foto ? 30 : 6);
-        Ui.texto(g, Ui.cortar(MinegramCliente.quienes(a.nombre(), a.otro(), a.total()), ancho), 29, y + 4, Ui.TEXTO);
-        String que = MinegramCliente.que(a.tipo(), a.total());
-        if (a.tipo() == Minegram.AVISO_COMENTARIO && !a.texto().isEmpty()) que = que + ": " + a.texto();
-        Ui.texto(g, Ui.cortar(que, ancho), 29, y + 14, Ui.TEXTO2);
-        Ui.mini(g, MinegramUi.hace(a.cuando()), 29, y + 25, 0xFF5E6873);
-        if (foto) {
+        Ui.mini(g, MinegramUi.hace(a.cuando()), 29, ty + 2, 0xFF5E6873);
+        if (!a.foto().isEmpty()) {
             FotosCliente.Imagen im = FotosCliente.imagen(a.foto(), FotosCliente.Forma.CUADRADO);
-            if (im != null) im.llenar(g, W - 28, y + 5, 24, 24);
-            else Ui.rect(g, W - 28, y + 5, 24, 24, Ui.TARJETA);
+            int fy = y + (h - 24) / 2;
+            if (im != null) im.llenar(g, W - 28, fy, 24, 24);
+            else Ui.rect(g, W - 28, fy, 24, 24, Ui.TARJETA);
         }
-        Ui.rect(g, 29, y + FILA_AVISO - 1, W - 29, 1, Ui.LINEA);
+        Ui.rect(g, 29, y + h - 1, W - 29, 1, Ui.LINEA);
     }
 
     // ------------------------------------------------------------------ clics
@@ -422,9 +444,15 @@ public class VistaMinegram extends Vista {
 
     private boolean clicAvisos(double mx, double my) {
         if (!lista.dentro(mx, my)) return false;
-        int i = (int) Math.floor((my - lista.origenY()) / FILA_AVISO);
-        if (i < 0 || i >= orden.size()) return true;
-        Info.Aviso a = MinegramCliente.AVISOS.get(orden.get(i));
+        Info.Aviso a = null;
+        int y = lista.origenY();
+        for (long n : orden) {
+            Info.Aviso x = MinegramCliente.AVISOS.get(n);
+            if (x == null) continue;
+            int h = altoAviso(x);
+            if (my >= y && my < y + h) a = x;
+            y += h;
+        }
         if (a == null) return true;
         Ui.clic();
         if (a.tipo() == Minegram.AVISO_SEGUIR || a.pub() == 0) movil.abrir(new VistaPerfil(a.quien(), a.nombre()));

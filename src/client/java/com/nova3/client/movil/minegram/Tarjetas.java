@@ -41,10 +41,13 @@ public final class Tarjetas {
     private final Map<Long, Long> grandes = new HashMap<>(), saltos = new HashMap<>();
     private long ultimoN = -1, ultimoClic;
 
-    /** Lo que mide la foto de una publicación a todo lo ancho (ni muy alta ni muy baja: se recorta). */
-    public static int altoFoto(Info.Publicacion p) {
+    /**
+     * Lo que mide la foto de una publicación a todo lo ancho (ni muy alta ni muy baja: se recorta). En el inicio, como
+     * mucho lo justo para que debajo se vean el corazón y los me gusta; abierta, algo más.
+     */
+    public static int altoFoto(Info.Publicacion p, boolean entera) {
         int h = p.ancho() <= 0 || p.alto() <= 0 ? W : Math.round(W * p.alto() / (float) p.ancho());
-        return Math.max(88, Math.min(150, h));
+        return Math.max(88, Math.min(entera ? 150 : 106, h));
     }
 
     private static List<FormattedCharSequence> lineas(Info.Publicacion p) {
@@ -64,7 +67,7 @@ public final class Tarjetas {
 
     /** Lo que mide entera la tarjeta de una publicación. */
     public static int alto(Info.Publicacion p, boolean entera) {
-        int h = CABEZA + altoFoto(p) + ACCIONES;
+        int h = CABEZA + altoFoto(p, entera) + ACCIONES;
         if (p.megusta() > 0) h += 11;
         h += lineasVisibles(p, entera) * LINEA + (cortado(p, entera) ? LINEA : 0);
         if (!entera && p.comentarios() > 0) h += 11;
@@ -89,7 +92,7 @@ public final class Tarjetas {
         Ui.texto(g, Ui.cortar(p.nombre(), W - 24 - anchoHace - 10), 23, y + 6, enAutor ? Ui.BLANCO : Ui.TEXTO);
         Ui.mini(g, hace, W - MARGEN - anchoHace, y + 8, Ui.TEXTO2);
         // la foto
-        int fy = y + CABEZA, fh = altoFoto(p);
+        int fy = y + CABEZA, fh = altoFoto(p, entera);
         FotosCliente.Imagen im = FotosCliente.imagen(p.foto(), FotosCliente.Forma.PUBLICACION);
         if (im != null) im.llenar(g, 0, fy, W, fh);
         else {
@@ -129,7 +132,7 @@ public final class Tarjetas {
     /** Qué parte de la tarjeta (dibujada en {@code y}) hay en ese punto. */
     public static Parte parte(Info.Publicacion p, int y, boolean entera, double mx, double my) {
         if (my < y || my >= y + alto(p, entera)) return Parte.NADA;
-        int fy = y + CABEZA, fh = altoFoto(p);
+        int fy = y + CABEZA, fh = altoFoto(p, entera);
         if (my < fy) return Parte.AUTOR;
         if (my < fy + fh) return Parte.FOTO;
         if (my < fy + fh + ACCIONES) {

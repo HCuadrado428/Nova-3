@@ -1307,7 +1307,10 @@ final class Pasos {
         paso("142_minegram_elegir_foto", 40, () -> {
             var yo = com.nova3.client.movil.minegram.MinegramCliente.PERFILES.get(com.nova3.client.movil.minegram.MinegramCliente.yo());
             PruebaCI.comprobar("la presentación no se ha guardado", yo != null && yo.bio().equals("Hago fotos de todo lo que construimos"));
-            abrirVista(new com.nova3.client.movil.minegram.VistaPublicar());
+            // como lo haría alguien: la app y el botón «+» de la barra de abajo
+            abrirApp("minegram");
+            pantallaMovil().vista().clic(com.nova3.client.movil.Vista.W / 2.0, com.nova3.client.movil.Vista.H - com.nova3.client.movil.Vista.ABAJO - 9, 0);
+            PruebaCI.comprobar("el «+» no abre publicar", pantallaMovil().vista() instanceof com.nova3.client.movil.minegram.VistaPublicar);
         });
         paso("143_minegram_pie", 20, () -> {
             var v = (com.nova3.client.movil.minegram.VistaPublicar) pantallaMovil().vista();
