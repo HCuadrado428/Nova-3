@@ -418,10 +418,16 @@ final class Pasos {
             ((com.nova3.client.admin.eventos.VistaAviso) vistaEventos().elegir("aviso")).poner("¡Fiesta en la plaza!");
         });
         paso("95_aviso_en_pantalla", 25, () -> {
-            ((com.nova3.client.admin.eventos.VistaAviso) vistaEventos().elegir("aviso")).enviar();
+            // el mismo panel que está abierto (con el texto ya escrito), no uno nuevo
+            com.nova3.client.admin.eventos.VistaEventos abierta = (com.nova3.client.admin.eventos.VistaEventos) ((com.nova3.client.admin.PanelScreen) mc.screen).vista();
+            ((com.nova3.client.admin.eventos.VistaAviso) abierta.elegir("aviso")).enviar();
             mc.setScreen(null);
         });
-        paso("96_eventos_cuenta", 10, () -> ((com.nova3.client.admin.eventos.VistaCuentaAtras) vistaEventos().elegir("cuenta")).segundos(30));
+        paso("96_eventos_cuenta", 10, () -> {
+            com.nova3.client.admin.eventos.EventosCliente.Resultado r = com.nova3.client.admin.eventos.EventosCliente.resultado("aviso");
+            PruebaCI.comprobar("el servidor no ha mandado el aviso: " + r, r != null && r.bien());
+            ((com.nova3.client.admin.eventos.VistaCuentaAtras) vistaEventos().elegir("cuenta")).segundos(30);
+        });
         sin("admins2_lanzar_cuenta", 12, () -> com.nova3.client.admin.eventos.EventosCliente.lanzar("cuenta", b -> b.writeVarInt(7)));
         paso("97_eventos_cuenta_en_marcha", 5, () -> enServidor(sp -> PruebaCI.comprobar("la cuenta atrás no está en marcha",
                 com.nova3.admin.eventos.CuentaAtras.EVENTO.enMarcha())));

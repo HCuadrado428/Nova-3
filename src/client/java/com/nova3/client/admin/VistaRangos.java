@@ -336,12 +336,14 @@ public class VistaRangos extends VistaPanel {
         return w - IZQ - HUECO;
     }
 
-    private int anchoTira() {
-        return (dw() - 4) / 3;
+    /** El ancho de la pestaña {@code i} de la tira: iguales, y la última se queda con lo que sobre para llegar al borde. */
+    private int anchoTira(int i) {
+        int ancho = (dw() - 4) / 3;
+        return i == NOMBRES.length - 1 ? dw() - 2 * (ancho + 2) : ancho;
     }
 
     private int xTira(int i) {
-        return dx() + i * (anchoTira() + 2);
+        return dx() + i * ((dw() - 4) / 3 + 2);
     }
 
     /** Donde empieza el contenido de la pestaña, bajo la tira. */
@@ -442,7 +444,7 @@ public class VistaRangos extends VistaPanel {
 
         // la tira de pestañas del rango
         for (int i = 0; i < NOMBRES.length; i++) {
-            int tx = xTira(i), tw = anchoTira();
+            int tx = xTira(i), tw = anchoTira(i);
             boolean actual = i == pestana, encimaT = Ui.dentro(mx, my, tx, y, tw, TIRA);
             Ui.redondo(g, tx, y, tw, TIRA, 3, actual ? PanelUi.ELEGIDO : encimaT ? PanelUi.ENCIMA : Ui.TARJETA);
             if (actual) Ui.rect(g, tx + 6, y + TIRA - 2, tw - 12, 1, Ui.ACENTO);
@@ -496,7 +498,9 @@ public class VistaRangos extends VistaPanel {
         if (!creativoListo()) return I18n.get("panel.nova3.creativo.cargando");
         if (!limitado) return I18n.get("panel.nova3.creativo.sin_limite");
         if (objetos.isEmpty()) return I18n.get("panel.nova3.creativo.nada");
-        return I18n.get("panel.nova3.creativo.resumen", objetos.size(), enteras().size());
+        int cuantas = enteras().size();
+        return cuantas == 0 ? I18n.get("panel.nova3.creativo.resumen0", objetos.size())
+                : cuantas == 1 ? I18n.get("panel.nova3.creativo.resumen1", objetos.size()) : I18n.get("panel.nova3.creativo.resumen", objetos.size(), cuantas);
     }
 
     private void dibujarPermisos(GuiGraphics g, int mx, int my) {
@@ -583,7 +587,7 @@ public class VistaRangos extends VistaPanel {
         // abajo: lo que hay bajo el ratón o el resumen, y el botón de terminar
         int bw = 54;
         Item bajoElRaton = dentro == null ? null : objetoEn(mx, my);
-        String pie = bajoElRaton != null ? new ItemStack(bajoElRaton).getHoverName().getString() : resumenCreativo();
+        String pie = bajoElRaton != null ? new ItemStack(bajoElRaton).getHoverName().getString() : I18n.get("panel.nova3.creativo.pie", objetos.size());
         Ui.texto(g, Ui.cortar(pie, dw - bw - 8), dx, yBotones() + 4, bajoElRaton != null ? Ui.TEXTO : Ui.TEXTO2);
         PanelUi.boton(g, dx + dw - bw, yBotones(), bw, BOTON, I18n.get("panel.nova3.creativo.listo"), Ui.ACENTO, 0xFF0F1419,
                 Ui.dentro(mx, my, dx + dw - bw, yBotones(), bw, BOTON));
@@ -672,7 +676,7 @@ public class VistaRangos extends VistaPanel {
 
         int dx = dx(), dw = dw();
         for (int k = 0; k < NOMBRES.length; k++)
-            if (Ui.dentro(mx, my, xTira(k), y, anchoTira(), TIRA)) {
+            if (Ui.dentro(mx, my, xTira(k), y, anchoTira(k), TIRA)) {
                 Ui.clic();
                 pestana(k);
                 return true;

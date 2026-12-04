@@ -51,8 +51,9 @@ public class VistaCuentaAtras extends VistaPanel {
         return (w - 4 * (RAPIDOS.length - 1)) / RAPIDOS.length;
     }
 
+    /** Repartidos de borde a borde: el primero empieza donde la vista y el último acaba donde acaba. */
     private int xRapido(int i) {
-        return x + i * (anchoRapido() + 4);
+        return x + i * (w - anchoRapido()) / (RAPIDOS.length - 1);
     }
 
     private int yCaja() {

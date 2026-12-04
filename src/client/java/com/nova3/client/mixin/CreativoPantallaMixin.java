@@ -1,8 +1,11 @@
 package com.nova3.client.mixin;
 
 import com.nova3.client.admin.CreativoCliente;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.CreativeModeTabs;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -20,6 +23,26 @@ public abstract class CreativoPantallaMixin {
 
     @Shadow
     private float scrollOffs;
+
+    @Shadow
+    private static CreativeModeTab selectedTab;
+
+    @Shadow
+    private void selectTab(CreativeModeTab pestana) {
+        throw new AssertionError();
+    }
+
+    /** Si la pestaña en la que se quedó la última vez ya no se le enseña, la pantalla se abre en la primera que sí. */
+    @Inject(method = "init", at = @At("TAIL"))
+    private void nova3$noAbrirEnUnaEscondida(CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!CreativoCliente.limitado() || mc.screen != (Object) this || selectedTab.getType() != CreativeModeTab.Type.CATEGORY || selectedTab.shouldDisplay()) return;
+        for (CreativeModeTab t : CreativeModeTabs.tabs())
+            if (t.getType() == CreativeModeTab.Type.CATEGORY) {
+                selectTab(t);
+                return;
+            }
+    }
 
     @Inject(method = "selectTab", at = @At("TAIL"))
     private void nova3$alCambiarDePestana(CallbackInfo ci) {
