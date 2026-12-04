@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Lo que los admins guardan en el servidor: los rangos, quién tiene cuál y quién está en vanish. Va en
+ * Lo que los admins guardan en el servidor: los rangos (con su límite del creativo), quién tiene cuál y quién está en vanish. Va en
  * {@code data/nova3_rangos.dat}, dentro del mundo.
  *
  * <p>Aquí están también las reglas de lo que vale en un rango ({@link #crear}, {@link #editar}): por mucho que mande un
@@ -36,6 +36,8 @@ public class DatosAdmin extends SavedData {
 
     public static final int VERSION = 1;
     private static final String ARCHIVO = "nova3_rangos";
+    /** Dónde va, dentro de cada rango guardado, su límite del creativo. */
+    private static final String LIMITE = "limite_creativo";
     /** El servidor cuyo archivo ya se ha comprobado y abierto. */
     private static MinecraftServer abierto;
     private static DatosAdmin datosAbiertos;
@@ -49,6 +51,8 @@ public class DatosAdmin extends SavedData {
     /** Entradas de la lista de rangos que no se han podido leer: vuelven al archivo como estaban. */
     private final List<CompoundTag> rangosIlegibles = new ArrayList<>();
     private final Map<UUID, String> jugadores = new HashMap<>();
+    /** El último nombre conocido de quien tiene rango, para poder enseñarlo (y quitarle el rango) aunque no esté. */
+    private final Map<UUID, String> nombres = new HashMap<>();
     private final Set<UUID> vanish = new HashSet<>();
     private int siguiente = 1;
 
@@ -104,7 +108,27 @@ public class DatosAdmin extends SavedData {
             if (existe == null || existe.soloOp()) return false;
             s.add(seccion);
         }
-        rangos.put(id, new Rango(id, n, e, color, Set.copyOf(s)));
+        rangos.put(id, new Rango(id, n, e, color, Set.copyOf(s), rangos.get(id).creativo()));
+        setDirty();
+        return true;
+    }
+
+    /**
+     * Pone (o quita, con null) el límite del creativo de un rango. Lo que no vale no entra: demasiadas pestañas u
+     * objetos, o ids que no tienen forma de id.
+     *
+     * @return si se ha cambiado
+     */
+    public boolean limitar(String id, LimiteCreativo limite) {
+        Rango r = rangos.get(id);
+        if (r == null) return false;
+        if (limite != null) {
+            if (limite.pestanas().size() > Creativo.MAX_PESTANAS || limite.objetos().size() > Creativo.MAX_OBJETOS) return false;
+            for (String p : limite.pestanas()) if (!Creativo.esId(p)) return false;
+            for (String o : limite.objetos()) if (!Creativo.esId(o)) return false;
+            limite = new LimiteCreativo(Set.copyOf(limite.pestanas()), Set.copyOf(limite.objetos()));
+        }
+        rangos.put(id, new Rango(id, r.nombre(), r.etiqueta(), r.color(), r.secciones(), limite));
         setDirty();
         return true;
     }
@@ -115,6 +139,7 @@ public class DatosAdmin extends SavedData {
         rangoOriginal.remove(id);
         seccionesAjenas.remove(id);
         jugadores.values().removeIf(id::equals);
+        nombres.keySet().retainAll(jugadores.keySet());
         setDirty();
         return true;
     }
@@ -123,11 +148,41 @@ public class DatosAdmin extends SavedData {
 
     /** Da ese rango a ese jugador (o se lo quita, con ""). @return false si el rango no existe */
     public boolean asignar(UUID jugador, String id) {
-        if (id == null || id.isEmpty()) jugadores.remove(jugador);
-        else if (!rangos.containsKey(id)) return false;
+        if (id == null || id.isEmpty()) {
+            jugadores.remove(jugador);
+            nombres.remove(jugador);
+        } else if (!rangos.containsKey(id)) return false;
         else jugadores.put(jugador, id);
         setDirty();
         return true;
+    }
+
+    /** Apunta el nombre de ese jugador si tiene rango (para la lista de quién tiene cada rango cuando no esté). */
+    public void recordar(UUID jugador, String nombre) {
+        if (!jugadores.containsKey(jugador) || nombre == null || nombre.isEmpty() || nombre.length() > 32) return;
+        if (!nombre.equals(nombres.put(jugador, nombre))) setDirty();
+    }
+
+    /** El último nombre que se le conoce a ese jugador con rango, o null. */
+    public String nombreDe(UUID jugador) {
+        return nombres.get(jugador);
+    }
+
+    /** Quiénes tienen ese rango, conectados o no. */
+    public List<UUID> miembros(String id) {
+        List<UUID> l = new ArrayList<>();
+        jugadores.forEach((jugador, rango) -> {
+            if (rango.equals(id)) l.add(jugador);
+        });
+        return l;
+    }
+
+    /** Cuántos tienen ese rango. */
+    public int cuantos(String id) {
+        int n = 0;
+        for (String rango : jugadores.values())
+            if (rango.equals(id)) n++;
+        return n;
     }
 
     /** El rango de ese jugador, o null. */
@@ -181,7 +236,7 @@ public class DatosAdmin extends SavedData {
             String nombre = recortar(r.getString("nombre"), Rangos.MAX_NOMBRE);
             int color = r.getInt("color");
             d.rangos.put(id, new Rango(id, nombre.isEmpty() ? id : nombre, recortar(r.getString("etiqueta"), Rangos.MAX_ETIQUETA),
-                    color < 0 || color >= Rangos.COLORES ? Rangos.COLOR_BASE : color, Set.copyOf(secciones)));
+                    color < 0 || color >= Rangos.COLORES ? Rangos.COLOR_BASE : color, Set.copyOf(secciones), leerLimite(r)));
             d.rangoOriginal.put(id, r.copy());
             d.seccionesAjenas.put(id, ajenas);
             // que un rango nuevo no repita nunca un id que ya está en uso
@@ -192,11 +247,31 @@ public class DatosAdmin extends SavedData {
             UUID id = uuid(clave);
             if (id != null) d.jugadores.put(id, js.getString(clave));
         }
+        CompoundTag ns = tag.getCompound("nombres");
+        for (String clave : ns.getAllKeys()) {
+            UUID id = uuid(clave);
+            String nombre = ns.getString(clave);
+            if (id != null && d.jugadores.containsKey(id) && !nombre.isEmpty() && nombre.length() <= 32) d.nombres.put(id, nombre);
+        }
         for (String clave : tag.getCompound("vanish").getAllKeys()) {
             UUID id = uuid(clave);
             if (id != null) d.vanish.add(id);
         }
         return d;
+    }
+
+    /** El límite del creativo de un rango guardado, o null si no tiene (o no es de los que entiende esta versión). */
+    private static LimiteCreativo leerLimite(CompoundTag rango) {
+        if (!rango.contains(LIMITE, Tag.TAG_COMPOUND)) return null;
+        CompoundTag t = rango.getCompound(LIMITE);
+        Set<String> pestanas = new LinkedHashSet<>(), objetos = new LinkedHashSet<>();
+        ListTag ps = t.getList("pestanas", Tag.TAG_STRING), os = t.getList("objetos", Tag.TAG_STRING);
+        for (int i = 0; i < ps.size() && pestanas.size() < Creativo.MAX_PESTANAS; i++)
+            if (Creativo.esId(ps.getString(i))) pestanas.add(ps.getString(i));
+        // un objeto de un mod que ya no está se conserva: no coincide con nada, y si el mod vuelve, vuelve a valer
+        for (int i = 0; i < os.size() && objetos.size() < Creativo.MAX_OBJETOS; i++)
+            if (Creativo.esId(os.getString(i))) objetos.add(os.getString(i));
+        return new LimiteCreativo(Set.copyOf(pestanas), Set.copyOf(objetos));
     }
 
     private static UUID uuid(String texto) {
@@ -234,6 +309,18 @@ public class DatosAdmin extends SavedData {
             for (String s : r.secciones()) ss.add(StringTag.valueOf(s));
             for (String s : seccionesAjenas.getOrDefault(r.id(), Set.of())) ss.add(StringTag.valueOf(s));
             t.put("secciones", ss);
+            if (r.creativo() == null) {
+                // solo se quita el que entendemos: si viene de otra versión con otra forma, se queda como estaba
+                if (t.contains(LIMITE, Tag.TAG_COMPOUND)) t.remove(LIMITE);
+            } else {
+                CompoundTag limite = new CompoundTag();
+                ListTag ps = new ListTag(), os = new ListTag();
+                for (String p : r.creativo().pestanas()) ps.add(StringTag.valueOf(p));
+                for (String o : r.creativo().objetos()) os.add(StringTag.valueOf(o));
+                limite.put("pestanas", ps);
+                limite.put("objetos", os);
+                t.put(LIMITE, limite);
+            }
             lista.add(t);
         }
         for (CompoundTag ilegible : rangosIlegibles) lista.add(ilegible.copy());
@@ -242,6 +329,10 @@ public class DatosAdmin extends SavedData {
         CompoundTag js = soloLoAjeno("jugadores");
         jugadores.forEach((id, rango) -> js.putString(id.toString(), rango));
         tag.put("jugadores", js);
+
+        CompoundTag ns = soloLoAjeno("nombres");
+        nombres.forEach((id, nombre) -> ns.putString(id.toString(), nombre));
+        tag.put("nombres", ns);
 
         CompoundTag v = soloLoAjeno("vanish");
         for (UUID id : vanish) v.putBoolean(id.toString(), true);

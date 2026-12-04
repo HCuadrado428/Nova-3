@@ -1,5 +1,6 @@
 package com.nova3.admin;
 
+import com.nova3.admin.eventos.Eventos;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -28,7 +29,7 @@ import java.util.function.Predicate;
  * cada vez que llega una acción ({@link PanelRed#despachar}): el cliente solo decide qué enseña.
  *
  * <p><b>Lo que sabe cada cliente</b> ({@link #sincronizar}): sus secciones, las etiquetas de los conectados, quién está
- * en vanish y, si gestiona rangos, los rangos y quién tiene cuál. Se manda al entrar y cada vez que algo cambia: tras
+ * en vanish, su límite del creativo y, si gestiona rangos, los rangos y quién tiene cuál. Se manda al entrar y cada vez que algo cambia: tras
  * cada acción del panel y, por si el cambio viene de fuera ({@code /op}, {@code /deop}, alguien que entra o sale), se
  * repasa una vez por segundo. Solo se envía lo que es distinto de lo último que se le mandó a ese jugador.
  */
@@ -37,7 +38,7 @@ public final class Panel {
     private Panel() {}
 
     /** Los ids de las secciones que trae el panel. */
-    public static final String JUGADORES = "jugadores", RANGOS = "rangos", VANISH = "vanish", MUNDO = "mundo";
+    public static final String JUGADORES = "jugadores", RANGOS = "rangos", VANISH = "vanish", MUNDO = "mundo", EVENTOS = "eventos";
     /** La "sección" de la propia base, para lo que no es de ninguna: qué secciones tiene cada uno, etiquetas... */
     public static final String BASE = "base";
 
@@ -55,6 +56,8 @@ public final class Panel {
         Rangos.registrar();
         Vanish.registrar();
         Mundo.registrar();
+        Creativo.registrar();
+        Eventos.registrar();
 
         ServerLifecycleEvents.SERVER_STARTING.register(s -> servidor = s);
         ServerLifecycleEvents.SERVER_STARTED.register(s -> servidor = s);
@@ -64,6 +67,7 @@ public final class Panel {
             RECIEN_LLEGADOS.clear();
             Vanish.vaciar();
             Etiquetas.vaciar();
+            Creativo.vaciar();
             DatosAdmin.cerrar();
         });
         ServerPlayConnectionEvents.JOIN.register((conexion, envio, s) -> RECIEN_LLEGADOS.add(conexion.player.getUUID()));
@@ -107,12 +111,15 @@ public final class Panel {
         ENVIADO.remove(j.getUUID());
         Etiquetas.olvidar(j.getUUID());
         Vanish.alEntrar(j);
+        // si tiene rango, se apunta cómo se llama ahora (para la lista de quién tiene cada rango)
+        if (j.server != null) DatosAdmin.de(j.server).recordar(j.getUUID(), j.getGameProfile().getName());
     }
 
     public static void alSalir(ServerPlayer j) {
         ENVIADO.remove(j.getUUID());
         RECIEN_LLEGADOS.remove(j.getUUID());
         Etiquetas.olvidar(j.getUUID());
+        Creativo.olvidar(j.getUUID());
         Vanish.alSalir(j);
     }
 
@@ -161,6 +168,13 @@ public final class Panel {
                 b.writeCollection(ocultos, FriendlyByteBuf::writeUUID);
             }));
 
+            // su límite del creativo, para que su pantalla del creativo no le enseñe lo que no puede coger
+            LimiteCreativo limite = Creativo.limiteDe(j);
+            mandar(j, "creativo", bytes(b -> {
+                b.writeBoolean(limite != null);
+                if (limite != null) b.writeLongArray(Creativo.bits(limite));
+            }));
+
             // los rangos y quién tiene cuál: solo a quien los gestiona
             boolean gestiona = puede(j, RANGOS) || puede(j, JUGADORES);
             Collection<Rango> rangos = gestiona ? datos.rangos() : List.of();
@@ -172,6 +186,13 @@ public final class Panel {
                     bb.writeUtf(r.etiqueta());
                     bb.writeByte(r.color());
                     bb.writeCollection(r.secciones(), FriendlyByteBuf::writeUtf);
+                    // del creativo y de quién lo tiene, solo un resumen: las listas se piden al abrir el rango
+                    LimiteCreativo l = r.creativo();
+                    bb.writeVarInt(datos.cuantos(r.id()));
+                    bb.writeBoolean(l != null);
+                    bb.writeVarInt(l == null ? 0 : l.pestanas().size());
+                    bb.writeVarInt(l == null ? 0 : l.objetos().size());
+                    bb.writeInt(l == null ? 0 : l.firma());
                 });
                 b.writeCollection(jugadores, (bb, p) -> {
                     Rango r = datos.rangoDe(p.getUUID());

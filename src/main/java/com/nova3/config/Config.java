@@ -16,8 +16,8 @@ import java.util.Map;
  * La configuración del servidor: {@code config/nova3-servidor.toml}.
  *
  * <p>Es un archivo de líneas {@code clave = valor}, con un comentario en español encima de cada una. Cada sistema
- * define sus opciones al registrarse ({@link #definirBool}, {@link #definirEntero}) y las lee con {@link #bool} y
- * {@link #entero}. Reglas:
+ * define sus opciones al registrarse ({@link #definirBool}, {@link #definirEntero}, {@link #definirTexto}) y las lee con
+ * {@link #bool}, {@link #entero} y {@link #texto}. Reglas:
  * <ul>
  *   <li>si falta una opción, se añade con su valor por defecto y lo demás no se toca;</li>
  *   <li>un valor ilegible o fuera de rango vuelve al valor por defecto (y se avisa en el registro);</li>
@@ -30,7 +30,14 @@ public final class Config {
     /** La del servidor. Se carga al arrancar el servidor (también el de un mundo de un jugador). */
     public static final Config SERVIDOR = new Config();
 
-    private record Opcion(String clave, boolean esBool, Object porDefecto, int min, int max, String comentario) {}
+    /** Lo máximo que mide una opción de texto. */
+    public static final int MAX_TEXTO = 1024;
+
+    private record Opcion(String clave, boolean esBool, Object porDefecto, int min, int max, String comentario) {
+        boolean esTexto() {
+            return porDefecto instanceof String;
+        }
+    }
 
     private final Map<String, Opcion> opciones = new LinkedHashMap<>();
     private final Map<String, Object> valores = new HashMap<>();
@@ -43,6 +50,16 @@ public final class Config {
     public void definirEntero(String clave, int porDefecto, int min, int max, String comentario) {
         opciones.put(clave, new Opcion(clave, false, porDefecto, min, max, comentario + " (de " + min + " a " + max + ")"));
         valores.putIfAbsent(clave, porDefecto);
+    }
+
+    /** Una opción de texto en una sola línea (una lista separada por comas, por ejemplo). Quien la lee decide qué vale. */
+    public void definirTexto(String clave, String porDefecto, String comentario) {
+        opciones.put(clave, new Opcion(clave, false, porDefecto, 0, 0, comentario));
+        valores.putIfAbsent(clave, porDefecto);
+    }
+
+    public String texto(String clave) {
+        return valores.get(clave) instanceof String t ? t : "";
     }
 
     public boolean bool(String clave) {
@@ -71,6 +88,7 @@ public final class Config {
     private static Object leer(Opcion o, String texto) {
         String t = texto.trim();
         if (o.esBool()) return t.equals("true") ? Boolean.TRUE : t.equals("false") ? Boolean.FALSE : null;
+        if (o.esTexto()) return t.length() <= MAX_TEXTO && t.indexOf('\n') < 0 && t.indexOf('\r') < 0 ? t : null;
         try {
             int n = Integer.parseInt(t);
             return n >= o.min() && n <= o.max() ? n : null;

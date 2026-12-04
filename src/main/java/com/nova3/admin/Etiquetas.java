@@ -92,12 +92,23 @@ public final class Etiquetas {
 
     /**
      * El nombre de ese jugador en el tabulador, o null si no tiene etiqueta ni está en vanish (entonces lo pone el
-     * juego, como siempre). Quien está en vanish sale marcado: solo lo tienen en su lista los que pueden verlo.
+     * juego, como siempre). Quien está en vanish sale marcado; a quien no puede verle, el nombre le llega sin la marca
+     * ({@link Vanish#paraQuien}).
      */
     public static Component nombreTab(ServerPlayer j) {
+        return nombreTab(j, true);
+    }
+
+    /**
+     * El nombre de ese jugador en el tabulador.
+     *
+     * @param conMarca si lleva la marca «(vanish)» cuando está en vanish. A quien no puede verle se le manda sin ella
+     *                 (aunque no lo tenga en la lista, su cliente guarda el nombre: que no lo delate)
+     */
+    public static Component nombreTab(ServerPlayer j, boolean conMarca) {
         if (j.server == null) return null;
         Rango r = Rangos.de(j);
-        boolean etiqueta = r != null && !r.etiqueta().isEmpty(), vanish = Vanish.esta(j);
+        boolean etiqueta = r != null && !r.etiqueta().isEmpty(), vanish = conMarca && Vanish.esta(j);
         if (!etiqueta && !vanish) return null;
         MutableComponent c = Component.empty();
         if (etiqueta) c.append(componente(r.etiqueta(), r.color())).append(" ");
