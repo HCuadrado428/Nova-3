@@ -71,6 +71,12 @@ public final class PanelCliente {
     /** El último que ha llegado, o null. */
     public static CreativoDeRango creativo;
 
+    /** Lo que contestó el servidor al guardar el creativo de un rango: el motivo por el que no ("" si se guardó). */
+    public record CreativoGuardado(String rango, String motivo) {}
+
+    /** Lo último que contestó el servidor al guardar un límite del creativo, o null si no ha contestado desde que se pidió. */
+    public static CreativoGuardado creativoGuardado;
+
     /** Alguien que tiene un rango, esté conectado o no. */
     public record Miembro(UUID id, String nombre, boolean conectado) {}
 
@@ -260,6 +266,10 @@ public final class PanelCliente {
                 Set<String> pestanas = new LinkedHashSet<>(b.readList(FriendlyByteBuf::readUtf));
                 creativo = new CreativoDeRango(rango, true, firma, pestanas, Creativo.objetos(b.readLongArray()));
             }
+            versionDetalle++;
+        });
+        alRecibir(Panel.RANGOS, "creativo_guardado", b -> {
+            creativoGuardado = new CreativoGuardado(b.readUtf(), b.readUtf());
             versionDetalle++;
         });
         alRecibir(Panel.RANGOS, "miembros", b -> {

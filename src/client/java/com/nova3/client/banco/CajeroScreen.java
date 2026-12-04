@@ -75,6 +75,12 @@ public class CajeroScreen extends Screen {
         return minecraft == null || minecraft.player == null ? 0 : Dinero.enInventario(minecraft.player);
     }
 
+    /** El cajero se abre avisando de por qué no va a dejar mover nada (en creativo, o con el banco cerrado). */
+    public void aviso(Resultado r) {
+        mensaje = I18n.get("banco.nova3.resultado." + r.name().toLowerCase(Locale.ROOT));
+        colorMensaje = Ui.ROJO;
+    }
+
     /** El servidor dice cómo ha acabado lo último que se pidió. */
     public void resultado(Resultado r, long pedido, long hecho, long nuevoSaldo) {
         saldo = nuevoSaldo;

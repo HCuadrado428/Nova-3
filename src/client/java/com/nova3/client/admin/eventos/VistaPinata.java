@@ -25,6 +25,8 @@ public class VistaPinata extends VistaPanel {
     // lo último que ha contado el servidor
     private static boolean activa;
     private static int segundos = 60, tope = 80, quedan, soltadas, recibido;
+    /** Los tics que faltaban para poder lanzar otra piñata cuando el servidor lo dijo, y cuándo lo dijo. */
+    private static int espera, esperaRecibida;
     private static UUID objetivo;
     private static String nombre = "";
 
@@ -35,6 +37,8 @@ public class VistaPinata extends VistaPanel {
         activa = b.readBoolean();
         segundos = b.readVarInt();
         tope = b.readVarInt();
+        espera = b.readVarInt();
+        esperaRecibida = EventosCliente.tics;
         if (!activa) return;
         objetivo = b.readUUID();
         nombre = b.readUtf();
@@ -50,6 +54,11 @@ public class VistaPinata extends VistaPanel {
     /** Los tics que le quedan a la piñata, descontando lo que ha pasado desde que el servidor lo dijo. */
     private static int quedanAhora() {
         return Math.max(0, quedan - (EventosCliente.tics - recibido));
+    }
+
+    /** Los tics que faltan para poder lanzar otra piñata (0: ya se puede). */
+    private static int esperaAhora() {
+        return Math.max(0, espera - (EventosCliente.tics - esperaRecibida));
     }
 
     /** Elige a ese jugador (como si se hiciera clic en su fila). */
@@ -95,12 +104,15 @@ public class VistaPinata extends VistaPanel {
                 Ui.texto(g, Ui.cortar(p.getProfile().getName(), w - 30), x + 20, fy + 4, Ui.TEXTO);
             }
         });
-        // debajo de la lista: por qué no se ha podido, o cuánto dura
+        // debajo de la lista: cuánto hay que esperar para la siguiente, por qué no se ha podido, o cuánto dura
         EventosCliente.Resultado r = EventosCliente.resultado(Pinata.ID);
-        boolean mal = r != null && !r.bien();
-        Ui.texto(g, Ui.cortar(mal ? I18n.get(r.motivo()) : I18n.get("evento.nova3.pinata.dura", segundos, tope), w), x, yBoton() - 13, mal ? Ui.ROJO : PanelUi.APAGADO);
-        PanelUi.boton(g, x, yBoton(), w, BOTON, I18n.get("evento.nova3.pinata.lanzar"), hayElegido ? Ui.ACENTO : Ui.TARJETA,
-                hayElegido ? 0xFF0F1419 : PanelUi.APAGADO, hayElegido && Ui.dentro(mx, my, x, yBoton(), w, BOTON));
+        int faltan = esperaAhora();
+        boolean mal = faltan == 0 && r != null && !r.bien(), puede = hayElegido && faltan == 0;
+        String debajo = faltan > 0 ? I18n.get("evento.nova3.pinata.espera_quedan", (faltan + 19) / 20) : mal ? I18n.get(r.motivo())
+                : I18n.get("evento.nova3.pinata.dura", segundos, tope);
+        Ui.texto(g, Ui.cortar(debajo, w), x, yBoton() - 13, faltan > 0 ? Ui.AMARILLO : mal ? Ui.ROJO : PanelUi.APAGADO);
+        PanelUi.boton(g, x, yBoton(), w, BOTON, I18n.get("evento.nova3.pinata.lanzar"), puede ? Ui.ACENTO : Ui.TARJETA,
+                puede ? 0xFF0F1419 : PanelUi.APAGADO, puede && Ui.dentro(mx, my, x, yBoton(), w, BOTON));
     }
 
     private void dibujarEnMarcha(GuiGraphics g, int mx, int my) {
@@ -142,6 +154,8 @@ public class VistaPinata extends VistaPanel {
             return true;
         }
         if (Ui.dentro(mx, my, x, yBoton(), w, BOTON)) {
+            // mientras dura la espera el botón está apagado (el servidor tampoco la lanzaría)
+            if (esperaAhora() > 0) return true;
             UUID aQuien = elegido;
             for (PlayerInfo p : js)
                 if (p.getProfile().getId().equals(aQuien)) {

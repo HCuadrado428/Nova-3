@@ -53,10 +53,19 @@ public final class PanelRed {
     private static final Set<UUID> AVISADOS = new HashSet<>();
 
     private static final Map<String, BiConsumer<ServerPlayer, FriendlyByteBuf>> MANEJADORES = new HashMap<>();
+    private static final Map<String, Consumer<ServerPlayer>> DEMASIADO_GRANDES = new HashMap<>();
 
     /** Lo que hace el servidor cuando un jugador pide esa acción de esa sección. Se ejecuta en el hilo del servidor. */
     public static void alRecibir(String seccion, String accion, BiConsumer<ServerPlayer, FriendlyByteBuf> manejador) {
         MANEJADORES.put(seccion + "/" + accion, manejador);
+    }
+
+    /**
+     * Lo que hace el servidor cuando esa acción llega tan grande que ni se mira: avisar a quien la mandó (si puede usar
+     * la sección), para que su panel no se quede esperando. Sin esto, se tira sin más.
+     */
+    public static void alNoCaber(String seccion, String accion, Consumer<ServerPlayer> aviso) {
+        DEMASIADO_GRANDES.put(seccion + "/" + accion, aviso);
     }
 
     public static void registrar() {
@@ -66,14 +75,15 @@ public final class PanelRed {
         ServerPlayNetworking.registerGlobalReceiver(ACCION, (servidor, jugador, conexion, buf, respuesta) -> {
             // esto corre en el hilo de red: se copia lo que llega y se atiende en el hilo del servidor
             if (!dentroDelTope(jugador.getUUID())) return;
-            if (buf.readableBytes() > MAX_BYTES + 2 * (MAX_NOMBRE * 4 + 5)) return;
+            boolean enorme = buf.readableBytes() > MAX_BYTES + 2 * (MAX_NOMBRE * 4 + 5);
             String seccion, accion;
             byte[] datos;
             try {
                 seccion = buf.readUtf(MAX_NOMBRE);
                 accion = buf.readUtf(MAX_NOMBRE);
-                datos = new byte[buf.readableBytes()];
-                buf.readBytes(datos);
+                // lo enorme no se copia: se entrega solo su tamaño, para que despachar lo rechace (y avise, si toca)
+                datos = new byte[enorme ? MAX_BYTES + 1 : buf.readableBytes()];
+                if (!enorme) buf.readBytes(datos);
             } catch (RuntimeException e) {
                 return;
             }
@@ -98,7 +108,12 @@ public final class PanelRed {
      * @return si se ha entregado y la sección la ha atendido sin fallar
      */
     public static boolean despachar(ServerPlayer jugador, String seccion, String accion, FriendlyByteBuf datos) {
-        if (datos.readableBytes() > MAX_BYTES || jugador.hasDisconnected()) return false;
+        if (jugador.hasDisconnected()) return false;
+        if (datos.readableBytes() > MAX_BYTES) {
+            Consumer<ServerPlayer> aviso = DEMASIADO_GRANDES.get(seccion + "/" + accion);
+            if (aviso != null && Panel.puede(jugador, seccion)) aviso.accept(jugador);
+            return false;
+        }
         BiConsumer<ServerPlayer, FriendlyByteBuf> manejador = MANEJADORES.get(seccion + "/" + accion);
         if (manejador == null) return false;
         // aquí está el permiso: op, o un rango que dé esta sección (y la sección activa en la configuración)

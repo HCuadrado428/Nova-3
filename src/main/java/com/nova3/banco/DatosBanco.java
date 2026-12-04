@@ -4,11 +4,15 @@ import com.nova3.Nova3;
 import com.nova3.movil.datos.ArchivoSeguro;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -27,7 +31,15 @@ import java.util.UUID;
  *
  * <p>Lleva número de versión. Lo que venga de una versión más nueva, o que esta no entienda, se conserva tal cual al
  * volver a guardar (en el archivo, en cada cuenta y en cada movimiento). Antes de abrirlo se comprueba que se puede
- * leer ({@link ArchivoSeguro}): si está dañado, queda una copia al lado.
+ * leer ({@link ArchivoSeguro}): si se lee bien, queda al lado una copia buena de ese arranque ({@code .bien}); si está
+ * dañado, queda una copia de cómo estaba y el banco se da por {@link #roto roto} hasta que se reinicie: {@link Banco} y
+ * {@link Cajero} no mueven nada mientras tanto, en vez de seguir con todos los saldos a cero.
+ *
+ * <p><b>Al disco en cuanto cambia.</b> El juego guarda el inventario de un jugador cuando sale, pero estos archivos
+ * solo en el autoguardado o al parar: si el servidor se cae entre medias, quien retiró esmeraldas y salió tendría las
+ * esmeraldas y el saldo. Por eso el archivo se escribe al acabar cada tic en que haya cambiado ({@link #volcar}), a un
+ * temporal que luego ocupa su sitio de una vez. El guardado normal del mundo sigue igual: solo que casi nunca le
+ * queda nada por escribir.
  *
  * <p>Esta clase solo guarda: las reglas (quién puede mover qué) están en {@link Banco} y {@link Cajero}.
  */
@@ -40,6 +52,10 @@ public class DatosBanco extends SavedData {
     private static MinecraftServer revisado;
     /** Si el archivo de ese servidor estaba ilegible al arrancar. */
     private static boolean roto;
+    /** Los datos de ese servidor, una vez abiertos (para no abrirlos solo por mirar si hay algo que escribir). */
+    private static DatosBanco abiertos;
+    /** Cuándo se avisó por última vez de que no se puede escribir el archivo (para no llenar el registro). */
+    private static long ultimoFallo;
 
     /** La cuenta de un jugador. */
     public static final class Cuenta {
@@ -69,9 +85,17 @@ public class DatosBanco extends SavedData {
     public static DatosBanco de(MinecraftServer servidor) {
         if (revisado != servidor) {
             revisado = servidor;
-            ArchivoSeguro.respaldarSiEstaRoto(archivo(servidor));
+            abiertos = null;
+            roto = ArchivoSeguro.comprobar(archivo(servidor)) == ArchivoSeguro.Estado.ROTO;
+            if (roto)
+                Nova3.LOG.error("[Banco] El archivo del banco ({}) no se puede leer. LOS CAJEROS Y EL BIZUM QUEDAN CERRADOS hasta que se reinicie el"
+                        + " servidor: no se empieza con los saldos a cero. Para recuperarlo, para el servidor, copia nova3_banco.dat.bien (la copia"
+                        + " del último arranque bueno) encima de nova3_banco.dat y arranca. Si prefieres empezar de cero, borra nova3_banco.dat.",
+                        archivo(servidor));
         }
-        return servidor.overworld().getDataStorage().computeIfAbsent(DatosBanco::cargar, DatosBanco::new, ARCHIVO);
+        DatosBanco d = servidor.overworld().getDataStorage().computeIfAbsent(DatosBanco::cargar, DatosBanco::new, ARCHIVO);
+        abiertos = d;
+        return d;
     }
 
     /** Si el archivo del banco de ese servidor no se pudo leer al arrancar. */
@@ -88,7 +112,36 @@ public class DatosBanco extends SavedData {
 
     /** Escribe el archivo en disco ahora mismo, si ha cambiado algo desde la última vez. @return si se ha escrito */
     public static boolean volcar(MinecraftServer servidor) {
-        return false;
+        DatosBanco d = revisado == servidor ? abiertos : null;
+        if (d == null || !d.isDirty()) return false;
+        Path destino = archivo(servidor), temporal = destino.resolveSibling(destino.getFileName() + ".tmp");
+        try {
+            // lo mismo que escribe el juego para un archivo de datos guardados: lo nuestro dentro de «data», y la versión
+            CompoundTag raiz = new CompoundTag();
+            raiz.put("data", d.save(new CompoundTag()));
+            NbtUtils.addCurrentDataVersion(raiz);
+            Files.createDirectories(destino.getParent());
+            NbtIo.writeCompressed(raiz, temporal.toFile());
+            ArchivoSeguro.mover(temporal, destino);
+            // ya está en el disco: al guardado normal del mundo no le queda nada que hacer hasta el próximo cambio
+            d.setDirty(false);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            // se queda marcado como cambiado: lo intentará el guardado normal del mundo, y el tic siguiente
+            long ahora = System.currentTimeMillis();
+            if (ahora - ultimoFallo > 60_000L) {
+                ultimoFallo = ahora;
+                Nova3.LOG.error("[Banco] No se ha podido escribir el archivo del banco {} (se sigue intentando)", destino, e);
+            }
+            return false;
+        }
+    }
+
+    /** Al parar el servidor: el siguiente (otro mundo de un jugador) comprueba y abre su propio archivo. */
+    static void cerrar() {
+        revisado = null;
+        abiertos = null;
+        roto = false;
     }
 
     /** Hay que llamarlo después de cambiar cualquier cosa, para que se guarde con el mundo. */

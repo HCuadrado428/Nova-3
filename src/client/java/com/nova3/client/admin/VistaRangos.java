@@ -95,6 +95,8 @@ public class VistaRangos extends VistaPanel {
         dentro = null;
         creativoCargado = null;
         creativoPedido = "";
+        // lo que el servidor contestó al guardar otro rango (o este, otra vez) ya no viene a cuento
+        PanelCliente.creativoGuardado = null;
         miembrosPedidos = "";
         cargar();
     }
@@ -239,6 +241,14 @@ public class VistaRangos extends VistaPanel {
         enteras = null;
     }
 
+    /** Por qué el servidor no ha guardado el creativo de este rango la última vez que se le pidió (la clave del texto), o null. */
+    private String motivoCreativo() {
+        PanelCliente.CreativoGuardado c = PanelCliente.creativoGuardado;
+        if (c == null || c.motivo().isEmpty() || elegido == null) return null;
+        // si el paquete no cabía, el servidor no llega a saber de qué rango era
+        return c.rango().isEmpty() || c.rango().equals(elegido) ? c.motivo() : null;
+    }
+
     private boolean creativoCambiado() {
         PanelCliente.CreativoDeRango c = creativoCargado;
         if (c == null) return false;
@@ -280,6 +290,8 @@ public class VistaRangos extends VistaPanel {
             });
         }
         if (creativoCambiado()) {
+            // lo que conteste el servidor a este guardado es lo que cuenta
+            PanelCliente.creativoGuardado = null;
             boolean limite = limitado;
             List<String> pestanas = new ArrayList<>(limite ? enteras() : Set.of());
             long[] bits = Creativo.bits(objetos);
@@ -522,9 +534,11 @@ public class VistaRangos extends VistaPanel {
         Ui.redondo(g, dx, ty, dw, 30, 4, listo && Ui.dentro(mx, my, dx, ty, dw, 30) ? PanelUi.ENCIMA : Ui.TARJETA);
         Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.creativo.limitar"), dw - 44), dx + 7, ty + 5, listo ? Ui.TEXTO : PanelUi.APAGADO);
         boolean aviso = limitado && (objetos.size() > Creativo.MAX_OBJETOS || nuevosEnPestanas && creativoCambiado());
-        String resumen = objetos.size() > Creativo.MAX_OBJETOS ? I18n.get("panel.nova3.creativo.demasiados", Creativo.MAX_OBJETOS)
+        // si el servidor no ha querido guardarlo, se dice por qué (hasta que se vuelva a guardar)
+        String motivo = motivoCreativo();
+        String resumen = motivo != null ? I18n.get(motivo) : objetos.size() > Creativo.MAX_OBJETOS ? I18n.get("panel.nova3.creativo.demasiados", Creativo.MAX_OBJETOS)
                 : aviso ? I18n.get("panel.nova3.creativo.nuevos") : resumenCreativo();
-        Ui.texto(g, Ui.cortar(resumen, dw - 14), dx + 7, ty + 17, aviso ? Ui.AMARILLO : limitado ? Ui.ACENTO : Ui.TEXTO2);
+        Ui.texto(g, Ui.cortar(resumen, dw - 14), dx + 7, ty + 17, motivo != null ? Ui.ROJO : aviso ? Ui.AMARILLO : limitado ? Ui.ACENTO : Ui.TEXTO2);
         Ui.interruptor(g, dx + dw - 29, ty + 5, limitado);
         boolean puede = listo && limitado;
         PanelUi.boton(g, dx, yElegir(), dw, BOTON, I18n.get("panel.nova3.creativo.elegir"), Ui.TARJETA, puede ? Ui.ACENTO : PanelUi.APAGADO,

@@ -1,9 +1,9 @@
 package com.nova3.admin.eventos;
 
 import com.nova3.Nova3;
+import com.nova3.admin.Panel;
 import com.nova3.admin.Vanish;
 import com.nova3.config.Config;
-import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -40,15 +40,24 @@ import java.util.UUID;
 /**
  * La piñata: un jugador conectado se convierte en piñata durante un rato. Mientras lo es:
  * <ul>
- *   <li>cada golpe de <b>otro</b> jugador le hace soltar una chuche (de la lista de la configuración), hacia quien le pega;</li>
- *   <li><b>no recibe daño de nada ni le empujan los golpes</b> (solo el vacío y {@code /kill} pueden con él): la piñata no
- *       sirve para matar a nadie;</li>
+ *   <li>cada golpe de <b>otro</b> jugador (directo o con un proyectil suyo) le hace soltar una chuche (de la lista de la
+ *       configuración), hacia quien le pega, y <b>ese golpe no le hace daño ni le empuja</b>: la piñata no sirve para
+ *       matar a nadie. Vale aunque el servidor tenga el PvP apagado;</li>
+ *   <li><b>todo lo demás le hace daño como siempre</b> (una caída, la lava, los monstruos, ahogarse, lo que se haga a sí
+ *       mismo): ser piñata no es ser invencible;</li>
+ *   <li><b>no puede hacer daño a otros jugadores</b>: a él no pueden devolvérselo;</li>
+ *   <li>los golpes de alguien en vanish no sueltan nada (delatarían dónde está);</li>
  *   <li>se nota: brilla, suelta confeti y arriba hay una barra con su nombre y la cuenta atrás.</li>
  * </ul>
+ * Entre una piñata y la siguiente hay una espera para todos (configurable, y el panel la enseña): cuenta desde que
+ * acaba una, la pare quien la pare. Quien no es op no puede elegirse a sí mismo.
+ *
+ * <p>El enganche está al principio de {@code ServerPlayer.hurt} (un mixin): antes de que el juego mire el PvP, los
+ * equipos o la invulnerabilidad del creativo, que cortarían el golpe sin dejar caer la chuche.
  * Las chuches salen de la nada, así que tienen tope: tantas por segundo y tantas en total (configurable). Al llegar
  * al total, la piñata «se vacía» y se acaba. También se acaba sola al pasar el tiempo, si el jugador sale, muere, cambia
  * de dimensión o entra en vanish, y se puede parar desde el panel. Solo hay una piñata a la vez. Quien está en vanish
- * no puede serlo.
+ * no puede serlo. Al acabar se le quita el brillo solo si se lo puso la piñata.
  */
 public final class Pinata implements Evento {
 
@@ -56,7 +65,7 @@ public final class Pinata implements Evento {
     public static final Pinata EVENTO = new Pinata();
 
     private static final String SEGUNDOS = "eventos.pinata.segundos", POR_SEGUNDO = "eventos.pinata.chuches_por_segundo",
-            TOTAL = "eventos.pinata.chuches_total", CHUCHES = "eventos.pinata.chuches";
+            TOTAL = "eventos.pinata.chuches_total", CHUCHES = "eventos.pinata.chuches", ESPERA = "eventos.pinata.espera";
     /** Las chuches si no se dice otra cosa: comida dulce del juego, y una manzana dorada muy de vez en cuando. */
     public static final String CHUCHES_BASE = "minecraft:cookie*10, minecraft:sweet_berries*6, minecraft:pumpkin_pie*4, "
             + "minecraft:glow_berries*4, minecraft:honey_bottle*2, minecraft:cake*1, minecraft:golden_apple*1";
@@ -72,6 +81,10 @@ public final class Pinata implements Evento {
     private String nombre = "", lanzador = "";
     private ResourceKey<Level> dimension;
     private int quedan, total, soltadas, esteSegundo, tics;
+    /** Los tics que faltan para poder lanzar otra. */
+    private int espera;
+    /** Si el brillo que lleva se lo ha puesto la piñata (y no lo tenía ya por otra cosa). */
+    private boolean brilloNuestro;
     private List<Chuche> chuches = List.of();
     private ServerBossEvent barra;
 
@@ -93,7 +106,8 @@ public final class Pinata implements Evento {
         Config.SERVIDOR.definirEntero(TOTAL, 80, 1, 2000, "Piñata: cuántas chuches suelta como mucho en total; al llegar, se acaba");
         Config.SERVIDOR.definirTexto(CHUCHES, CHUCHES_BASE, "Piñata: las chuches que suelta, separadas por comas. Cada una es el id del objeto y,"
                 + " si se quiere, *cuánto pesa en el sorteo (minecraft:cookie*10 sale diez veces más que minecraft:cake*1)");
-        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entidad, fuente, cantidad) -> permitirDano(entidad, fuente));
+        Config.SERVIDOR.definirEntero(ESPERA, 120, 0, 3600, "Piñata: cuántos segundos hay que esperar, desde que acaba una, para lanzar otra (0: sin espera)");
+        // el daño se mira en JugadorServidorMixin, al principio de ServerPlayer.hurt
     }
 
     // ------------------------------------------------------------------ lo que se puede preguntar
@@ -114,7 +128,7 @@ public final class Pinata implements Evento {
 
     /** Los tics que faltan para poder lanzar otra piñata (0: ya se puede). */
     public int espera() {
-        return 0;
+        return espera;
     }
 
     /** Los tics que le quedan. */
@@ -167,6 +181,9 @@ public final class Pinata implements Evento {
     public String lanzar(ServerPlayer quien, UUID aQuien) {
         MinecraftServer s = quien.server;
         if (objetivo != null) return "evento.nova3.pinata.ya_hay";
+        if (espera > 0) return "evento.nova3.pinata.espera";
+        // elegirse a uno mismo es regalarse chuches: solo un op
+        if (quien.getUUID().equals(aQuien) && !Panel.esOp.test(quien)) return "evento.nova3.pinata.tu_no";
         ServerPlayer p = Eventos.buscar.apply(s, aQuien);
         // de quien está en vanish no se dice nada distinto: para quien pregunta, es como si no estuviera
         if (p == null || p.hasDisconnected() || Vanish.esta(p)) return "evento.nova3.pinata.no_esta";
@@ -181,6 +198,7 @@ public final class Pinata implements Evento {
         chuches = leerChuches(Config.SERVIDOR.texto(CHUCHES));
         barra = new ServerBossEvent(textoBarra(), BossEvent.BossBarColor.PINK, BossEvent.BossBarOverlay.PROGRESS);
         for (ServerPlayer j : Eventos.conectados.apply(s)) barra.addPlayer(j);
+        brilloNuestro = false;
         brillar(p);
         Nova3.LOG.info("Evento: {} ha convertido en piñata a {} durante {} s", lanzador, nombre, total / 20);
         s.getPlayerList().broadcastSystemMessage(Component.translatable("evento.nova3.pinata.empieza", p.getDisplayName(), total / 20)
@@ -198,6 +216,7 @@ public final class Pinata implements Evento {
     @Override
     public void alCerrar(MinecraftServer s) {
         if (objetivo != null) terminar(s, "cierre");
+        espera = 0;
     }
 
     private Component textoBarra() {
@@ -205,15 +224,25 @@ public final class Pinata implements Evento {
     }
 
     private void brillar(ServerPlayer p) {
-        // un efecto y no la marca de «brilla»: si el servidor se cae a medias, se le pasa solo
-        if (!p.hasEffect(MobEffects.GLOWING))
-            p.addEffect(new MobEffectInstance(MobEffects.GLOWING, quedan + 20, 0, true, false, false));
+        // un efecto y no la marca de «brilla»: si el servidor se cae a medias, se le pasa solo.
+        // Si ya brilla por otra cosa (una flecha espectral, un comando), no se toca: ni ahora ni al acabar
+        if (p.hasEffect(MobEffects.GLOWING)) return;
+        p.addEffect(new MobEffectInstance(MobEffects.GLOWING, quedan + 20, 0, true, false, false));
+        brilloNuestro = true;
+    }
+
+    /** Le quita el brillo si es el de la piñata: ambiental y sin partículas, como se lo puso {@link #brillar}. */
+    private void apagar(ServerPlayer p) {
+        MobEffectInstance e = brilloNuestro ? p.getEffect(MobEffects.GLOWING) : null;
+        if (e != null && e.isAmbient() && !e.isVisible()) p.removeEffect(MobEffects.GLOWING);
+        brilloNuestro = false;
     }
 
     /** Se acaba la piñata. El motivo es para el registro y para el mensaje a los jugadores. */
     private void terminar(MinecraftServer s, String motivo) {
         ServerPlayer p = Eventos.buscar.apply(s, objetivo);
-        if (p != null) p.removeEffect(MobEffects.GLOWING);
+        if (p != null) apagar(p);
+        brilloNuestro = false;
         if (barra != null) barra.removeAllPlayers();
         barra = null;
         Nova3.LOG.info("Evento: la piñata de {} (lanzada por {}) se acaba ({}); ha soltado {} chuches", nombre, lanzador, motivo, soltadas);
@@ -225,13 +254,18 @@ public final class Pinata implements Evento {
         objetivo = null;
         dimension = null;
         quedan = 0;
+        // desde que acaba una hay que esperar para la siguiente (al apagar el servidor, no)
+        espera = motivo.equals("cierre") ? 0 : Config.SERVIDOR.entero(ESPERA) * 20;
     }
 
     // ------------------------------------------------------------------ mientras dura
 
     @Override
     public void tic(MinecraftServer s) {
-        if (objetivo == null) return;
+        if (objetivo == null) {
+            if (espera > 0) espera--;
+            return;
+        }
         ServerPlayer p = Eventos.buscar.apply(s, objetivo);
         String fin = p == null || p.hasDisconnected() ? "se_fue" : !p.isAlive() ? "murio" : p.level().dimension() != dimension ? "dimension"
                 : Vanish.esta(p) ? "vanish" : p.isSpectator() ? "espectador" : --quedan <= 0 ? "tiempo" : null;
@@ -261,16 +295,28 @@ public final class Pinata implements Evento {
     }
 
     /**
-     * Algo va a hacerle daño a alguien. Si es la piñata, no se lo hace (solo el vacío y {@code /kill}); y si quien
-     * pega es otro jugador, cae una chuche.
+     * Algo va a hacerle daño a un jugador. Con una piñata en marcha:
+     * <ul>
+     *   <li>si es la piñata y el daño viene de <b>otro jugador</b> (su golpe, su flecha, lo que haya tirado o encendido),
+     *       no se lo hace, y cae una chuche (si quien pega no está en vanish);</li>
+     *   <li>si quien haría el daño es la piñata y el otro es un jugador, tampoco;</li>
+     *   <li>todo lo demás sigue adelante como siempre.</li>
+     * </ul>
      *
      * @return si el daño sigue adelante
      */
     public boolean permitirDano(LivingEntity entidad, DamageSource fuente) {
-        if (objetivo == null || !(entidad instanceof ServerPlayer p) || !p.getUUID().equals(objetivo)) return true;
+        if (objetivo == null || !(entidad instanceof ServerPlayer p)) return true;
         if (fuente.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return true;
-        if (fuente.getEntity() instanceof ServerPlayer atacante && !atacante.getUUID().equals(objetivo)) golpe(p, atacante);
-        return false;
+        if (!(fuente.getEntity() instanceof ServerPlayer atacante)) return true;
+        boolean aLaPinata = p.getUUID().equals(objetivo), deLaPinata = atacante.getUUID().equals(objetivo);
+        // lo que la piñata se hace a sí misma es cosa suya
+        if (aLaPinata && deLaPinata) return true;
+        if (aLaPinata) {
+            if (!Vanish.esta(atacante)) golpe(p, atacante);
+            return false;
+        }
+        return !deLaPinata;
     }
 
     private void golpe(ServerPlayer p, ServerPlayer atacante) {
@@ -311,6 +357,8 @@ public final class Pinata implements Evento {
         b.writeBoolean(objetivo != null);
         b.writeVarInt(Config.SERVIDOR.entero(SEGUNDOS));
         b.writeVarInt(Config.SERVIDOR.entero(TOTAL));
+        // los tics que faltan para poder lanzar otra
+        b.writeVarInt(espera);
         if (objetivo == null) return;
         b.writeUUID(objetivo);
         b.writeUtf(nombre);
@@ -320,6 +368,6 @@ public final class Pinata implements Evento {
 
     @Override
     public int firma() {
-        return objetivo == null ? 0 : Objects.hash(objetivo, (quedan + 19) / 20, soltadas);
+        return objetivo == null ? -((espera + 19) / 20) : Objects.hash(objetivo, (quedan + 19) / 20, soltadas);
     }
 }

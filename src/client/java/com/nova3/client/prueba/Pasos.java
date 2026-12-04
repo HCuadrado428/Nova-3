@@ -320,6 +320,25 @@ final class Pasos {
                         && l.objetos().contains("minecraft:oak_planks") && l.objetos().contains("minecraft:dirt") && !l.objetos().contains("minecraft:diamond_block"));
             });
         });
+        // un guardado que el servidor no acepta (una pestaña con un nombre imposible): contesta, y el panel dice por qué
+        sin("admins2_guardar_mal", 12, () -> {
+            String constructor = rangoLlamado("Constructor");
+            com.nova3.client.admin.PanelCliente.accion("rangos", "creativo", b -> {
+                b.writeUtf(constructor);
+                b.writeBoolean(true);
+                b.writeCollection(java.util.List.of("esto no es una pestaña"), (bb, p) -> bb.writeUtf(p));
+                b.writeLongArray(new long[0]);
+            });
+        });
+        paso("88b_creativo_no_guardado", 8, () -> {
+            com.nova3.client.admin.PanelCliente.CreativoGuardado g = com.nova3.client.admin.PanelCliente.creativoGuardado;
+            PruebaCI.comprobar("el servidor no dice por qué no guarda el creativo: " + g, g != null && g.motivo().equals("panel.nova3.creativo.error.pestanas"));
+            String constructor = rangoLlamado("Constructor");
+            enServidor(sp -> {
+                com.nova3.admin.LimiteCreativo l = com.nova3.admin.DatosAdmin.de(sp.server).rango(constructor).creativo();
+                PruebaCI.comprobar("un guardado que no vale cambia el límite: " + l, l != null && l.objetos().contains("minecraft:oak_planks"));
+            });
+        });
         paso("89_rangos_miembros", 15, () -> vistaRangos().pestana(com.nova3.client.admin.VistaRangos.MIEMBROS));
         sin("admins2_quitar_a_quien_no_esta", 15, () -> {
             PruebaCI.comprobar("no llegan los dos que tienen el rango: " + com.nova3.client.admin.PanelCliente.MIEMBROS,
@@ -400,7 +419,7 @@ final class Pasos {
                 pegon.setPos(sp.getX(), sp.getY(), sp.getZ() - 2.0D);
                 float vida = sp.getHealth();
                 for (int i = 0; i < 3; i++)
-                    PruebaCI.comprobar("el golpe le hace daño a la piñata", !com.nova3.admin.eventos.Pinata.EVENTO.permitirDano(sp, sp.damageSources().playerAttack(pegon)));
+                    PruebaCI.comprobar("el golpe le hace daño a la piñata", !sp.hurt(sp.damageSources().playerAttack(pegon), 4.0F));
                 PruebaCI.comprobar("tres golpes no sueltan tres chuches: " + com.nova3.admin.eventos.Pinata.EVENTO.soltadas(),
                         com.nova3.admin.eventos.Pinata.EVENTO.soltadas() == 3 && sp.getHealth() == vida);
             });
@@ -408,6 +427,12 @@ final class Pasos {
         sin("admins2_parar_pinata", 10, () -> {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             com.nova3.client.admin.eventos.EventosCliente.parar("pinata");
+        });
+        // parada la piñata, hay que esperar para la siguiente, y el panel dice cuánto
+        paso("93b_pinata_espera", 12, () -> {
+            enServidor(sp -> PruebaCI.comprobar("al parar la piñata no empieza la espera: " + com.nova3.admin.eventos.Pinata.EVENTO.espera(),
+                    !com.nova3.admin.eventos.Pinata.EVENTO.enMarcha() && com.nova3.admin.eventos.Pinata.EVENTO.espera() > 100 * 20));
+            ((com.nova3.client.admin.eventos.VistaPinata) vistaEventos().elegir("pinata")).elegir(mc.player.getUUID());
         });
         paso("94_eventos_aviso", 10, () -> {
             enServidor(sp -> {
@@ -796,6 +821,24 @@ final class Pasos {
         });
 
         paso("70_cajero_bloque", 20, () -> PruebaCI.comprobar("los datos del banco no se han preparado", saldoInicial > 10000));
+        // en creativo (como está la prueba hasta aquí) el cajero se abre avisando, y no mueve nada
+        paso("70b_cajero_en_creativo", 15, () -> enServidor(sp -> {
+            BlockPos pos = origen(sp).offset(0, 0, -2);
+            sp.serverLevel().getBlockState(pos).use(sp.serverLevel(), sp, net.minecraft.world.InteractionHand.MAIN_HAND,
+                    new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.SOUTH, pos, false));
+        }));
+        sin("cajero_creativo_intento", 12, () -> {
+            teclearCajero("5");
+            tocarCajero(170, 150);
+        });
+        sin("cajero_a_supervivencia", 12, () -> {
+            saldoEnServidor(0);
+            enServidor(sp -> {
+                PruebaCI.comprobar("en creativo el cajero se ha llevado esmeraldas", sp.getInventory().getItem(1).getCount() == 40);
+                sp.setGameMode(GameType.SURVIVAL);
+            });
+            Minecraft.getInstance().setScreen(null);
+        });
         // clic derecho en el cajero de en medio: la pantalla la abre el servidor
         paso("71_cajero_pantalla", 15, () -> enServidor(sp -> {
             BlockPos pos = origen(sp).offset(0, 0, -2);

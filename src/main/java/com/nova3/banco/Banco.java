@@ -9,6 +9,11 @@ import com.nova3.movil.chats.Agenda;
 import com.nova3.movil.chats.Chats;
 import com.nova3.movil.chats.DatosChats;
 import com.nova3.movil.red.MovilRed;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -87,10 +92,45 @@ public final class Banco {
         // la agenda, para elegir a quién: así el Bizum funciona aunque las apps Agenda y Chats estén apagadas
         MovilRed.alRecibir(APP.id(), "agenda", (j, b) -> Agenda.enviarLista(j));
         Cajero.registrar();
+
+        // el archivo se comprueba al arrancar (y si está roto, se dice ya), y lo que cambia va al disco en el mismo tic
+        ServerLifecycleEvents.SERVER_STARTED.register(DatosBanco::de);
+        ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
+            ENVIADOS.clear();
+            Cajero.vaciar();
+            DatosBanco.cerrar();
+        });
+        ServerTickEvents.END_SERVER_TICK.register(Banco::alFinalDelTic);
+        ServerPlayConnectionEvents.DISCONNECT.register((conexion, s) -> {
+            UUID quien = conexion.player.getUUID();
+            Runnable alSalir = () -> {
+                ENVIADOS.remove(quien);
+                Cajero.olvidar(quien);
+                DatosBanco.volcar(s);
+            };
+            if (s.isSameThread()) alSalir.run();
+            else s.execute(alSalir);
+        });
+        // a los op, al entrar, que el banco está cerrado y por qué
+        ServerPlayConnectionEvents.JOIN.register((conexion, envio, s) -> {
+            if (cerrado(s) && conexion.player.hasPermissions(2))
+                conexion.player.sendSystemMessage(Component.translatable("banco.nova3.cerrado.aviso_op").withStyle(ChatFormatting.RED));
+        });
     }
 
-    /** Al final de cada tic del servidor: lo que haya cambiado en el banco queda en el disco. */
+    /**
+     * Al final de cada tic del servidor: si el banco ha cambiado, su archivo queda escrito en el disco (una vez por
+     * tic como mucho), y en ese mismo momento se guarda a quien haya movido efectivo en el cajero. Así un cierre
+     * brusco no deja las esmeraldas en un sitio y el saldo en otro.
+     */
     public static void alFinalDelTic(MinecraftServer servidor) {
+        DatosBanco.volcar(servidor);
+        Cajero.guardarPendientes();
+    }
+
+    /** Si el banco está cerrado porque su archivo no se pudo leer al arrancar. */
+    public static boolean cerrado(MinecraftServer servidor) {
+        return DatosBanco.roto(servidor);
     }
 
     // ------------------------------------------------------------------ para otros sistemas
@@ -124,7 +164,7 @@ public final class Banco {
      * @return si se ha hecho: no, si el cambio es cero, si dejaría el saldo en negativo o si pasaría del máximo
      */
     public static boolean mover(MinecraftServer servidor, UUID cuenta, long cambio, String motivo) {
-        if (cuenta == null || cambio == 0) return false;
+        if (cuenta == null || cambio == 0 || cerrado(servidor)) return false;
         DatosBanco d = DatosBanco.de(servidor);
         DatosBanco.Cuenta c = d.cuenta(cuenta);
         if (cambio > 0 ? cambio > SALDO_MAXIMO - c.saldo : cambio < -c.saldo) return false;
@@ -146,6 +186,7 @@ public final class Banco {
      * nada que venga de un cliente sin mirarlo antes.
      */
     public static Resultado transferir(MinecraftServer servidor, UUID de, UUID a, long n, String concepto) {
+        if (cerrado(servidor)) return Resultado.CERRADO;
         if (de == null || a == null || de.equals(a)) return Resultado.DESTINATARIO;
         if (n <= 0) return Resultado.IMPORTE;
         DatosBanco d = DatosBanco.de(servidor);
@@ -188,6 +229,7 @@ public final class Banco {
      */
     public static Resultado bizum(ServerPlayer de, UUID a, long n, String concepto) {
         MinecraftServer s = de.server;
+        if (cerrado(s)) return Resultado.CERRADO;
         if (!Movil.tieneMovil(de)) return Resultado.SIN_MOVIL;
         if (a == null || de.getUUID().equals(a) || !enAgenda(s, a)) return Resultado.DESTINATARIO;
         if (n <= 0) return Resultado.IMPORTE;

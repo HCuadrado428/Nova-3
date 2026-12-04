@@ -14,7 +14,8 @@ import net.minecraft.world.BossEvent;
 
 /**
  * «Cuenta atrás»: tantos segundos a la vista de todos. Arriba sale una barra con lo que queda; los últimos segundos
- * salen además en grande, uno a uno, y al llegar a cero, «¡Ya!». Lanzar otra sustituye a la que hubiera.
+ * salen además en grande, uno a uno, y al llegar a cero, «¡Ya!». Lanzar otra sustituye a la que hubiera, pero no en
+ * ráfaga: como con el aviso, entre un lanzamiento y el siguiente hay que esperar un momento ({@link #ESPERA}).
  */
 public final class CuentaAtras implements Evento {
 
@@ -29,6 +30,8 @@ public final class CuentaAtras implements Evento {
     private static final String MAXIMO = "eventos.cuenta.maximo";
 
     private int quedan, total;
+    /** Los tics que faltan para poder lanzar otra. */
+    private int espera;
     private ServerBossEvent barra;
 
     private CuentaAtras() {}
@@ -65,6 +68,8 @@ public final class CuentaAtras implements Evento {
     public String lanzar(ServerPlayer quien, FriendlyByteBuf datos) {
         int segundos = datos.readVarInt();
         if (segundos < MINIMO || segundos > maximo()) return "evento.nova3.cuenta.no_vale";
+        if (espera > 0) return "evento.nova3.cuenta.espera";
+        espera = ESPERA;
         MinecraftServer s = quien.server;
         quitarBarra();
         total = quedan = segundos * 20;
@@ -85,6 +90,7 @@ public final class CuentaAtras implements Evento {
     @Override
     public void alCerrar(MinecraftServer s) {
         quedan = 0;
+        espera = 0;
         quitarBarra();
     }
 
@@ -99,6 +105,7 @@ public final class CuentaAtras implements Evento {
 
     @Override
     public void tic(MinecraftServer s) {
+        if (espera > 0) espera--;
         if (quedan <= 0) return;
         quedan--;
         if (quedan % 20 != 0) return;

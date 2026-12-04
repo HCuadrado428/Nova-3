@@ -161,7 +161,13 @@ public final class BancoCliente {
                 if (tipo.equals("abrir")) {
                     BlockPos pos = b.readBlockPos();
                     long suSaldo = b.readVarLong();
-                    if (mc.screen == null || mc.screen instanceof CajeroScreen) mc.setScreen(new CajeroScreen(pos, suSaldo));
+                    // si el cajero no le va a dejar mover nada (está en creativo, el banco está cerrado), la pantalla lo dice al abrirse
+                    int aviso = b.isReadable() ? b.readVarInt() : 0;
+                    if (mc.screen == null || mc.screen instanceof CajeroScreen) {
+                        CajeroScreen pantalla = new CajeroScreen(pos, suSaldo);
+                        if (aviso > 0) pantalla.aviso(Resultado.deNumero(aviso - 1));
+                        mc.setScreen(pantalla);
+                    }
                 } else if (tipo.equals("resultado") && mc.screen instanceof CajeroScreen c) {
                     c.resultado(Resultado.deNumero(b.readVarInt()), b.readVarLong(), b.readVarLong(), b.readVarLong());
                 }
