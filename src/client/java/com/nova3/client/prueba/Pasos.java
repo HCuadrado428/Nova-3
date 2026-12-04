@@ -126,6 +126,8 @@ final class Pasos {
         Minecraft mc = Minecraft.getInstance();
         net.minecraft.client.player.RemotePlayer otro = new net.minecraft.client.player.RemotePlayer(mc.level,
                 new com.mojang.authlib.GameProfile(uuid, nombre));
+        // el número de entidad no lo pone addPlayer: hay que dárselo antes (con él se retira después)
+        otro.setId(id);
         otro.absMoveTo(mc.player.getX() + dx, mc.player.getY(), mc.player.getZ() - 3.5D, 0.0F, 0.0F);
         otro.setYHeadRot(0.0F);
         otro.setYBodyRot(0.0F);
@@ -238,9 +240,12 @@ final class Pasos {
             mc.level.removeEntity(900001, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
             mc.level.removeEntity(900002, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
             com.nova3.client.admin.PanelCliente.accion("vanish", "poner", b -> b.writeBoolean(false));
+            // el mundo, como estaba para los pasos que vienen después
+            enServidor(sp -> sp.serverLevel().setDayTime(6000L));
         });
         sin("admin_fin", 5, () -> {
             PruebaCI.comprobar("no sale del vanish", !com.nova3.client.admin.PanelCliente.yoEnVanish());
+            PruebaCI.comprobar("los jugadores de mentira siguen en el mundo", mc.level.getEntity(900001) == null && mc.level.getEntity(900002) == null);
             enServidor(sp -> PruebaCI.comprobar("el servidor lo sigue teniendo en vanish", !com.nova3.admin.Vanish.esta(sp)));
         });
     }
