@@ -41,9 +41,10 @@ public class VistaMundo extends VistaPanel {
     private void boton(GuiGraphics g, int bx, int by, int bw, String titulo, String debajo, int punto, boolean actual, boolean encima) {
         Ui.redondo(g, bx, by, bw, BOTON, 4, actual ? PanelUi.ELEGIDO : encima ? PanelUi.ENCIMA : Ui.TARJETA);
         if (actual) Ui.rect(g, bx + 6, by + BOTON - 2, bw - 12, 1, Ui.ACENTO);
-        Ui.circulo(g, bx + 10, by + 11, 3, punto);
-        Ui.texto(g, Ui.cortar(titulo, bw - 22), bx + 18, by + 7, Ui.TEXTO);
-        Ui.texto(g, Ui.cortar(debajo, bw - 12), bx + 7, by + 20, Ui.TEXTO2);
+        // el nombre arriba, a todo lo ancho; debajo, el puntito de color y la explicación
+        Ui.texto(g, Ui.cortar(titulo, bw - 12), bx + 7, by + 7, Ui.TEXTO);
+        Ui.circulo(g, bx + 10, by + 24, 3, punto);
+        Ui.texto(g, Ui.cortar(debajo, bw - 24), bx + 18, by + 20, Ui.TEXTO2);
     }
 
     @Override

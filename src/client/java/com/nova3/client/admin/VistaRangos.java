@@ -127,7 +127,7 @@ public class VistaRangos extends VistaPanel {
     }
 
     private int anchoNombre() {
-        return (dw() - 6) * 3 / 5;
+        return (dw() - 6) / 2;
     }
 
     private int yColores() {

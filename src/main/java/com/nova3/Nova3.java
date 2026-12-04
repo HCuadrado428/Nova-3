@@ -38,8 +38,8 @@ public class Nova3 implements ModInitializer {
         // cada sistema mete sus objetos en la pestaña: salen en este orden
         Movil.registrar();
         Peluches.registrar();
-        PelucheEventos.registrar();
         Panel.registrar();
+        PelucheEventos.registrar();
         LOG.info("Nova 3 cargado");
     }
 }

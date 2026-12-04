@@ -52,3 +52,15 @@ No es un diseño: es la lista de la que se partirá.
 - Los datos del móvil están en el servidor, por jugador y por app (`DatosMovil`): un admin podrá verlos y cambiarlos.
 - Los chats (fase 3) se guardan en el servidor con quién y cuándo: un admin podrá leerlos.
 - Interruptor por app en `config/nova3-servidor.toml`.
+- **Admins 1 (hecho):** el panel (`com.nova3.admin` y `com.nova3.client.admin`, tecla N) con secciones enchufables
+  (`Secciones.registrar` + `PanelRed.alRecibir` + `SeccionesCliente.registrar`; cada una con su interruptor
+  `panel.<id>.activa`). El permiso se pregunta en un solo sitio: `Panel.puede(jugador, seccion)`.
+- Rangos (`DatosAdmin`, `data/nova3_rangos.dat`): un rango guarda sus secciones y conserva lo que no entiende, así que
+  la restricción del creativo por rango puede añadirle datos sin migrar nada. `Rangos.de(jugador)` da el rango.
+- `Vanish.esta(uuid)` / `Vanish.esta(jugador)` y `Vanish.ve(quien, aQuien)`: para los chats del móvil («nadie abre un
+  chat nuevo con un admin en vanish») y para tapar los minimapas (el cliente ya recibe quién está en vanish:
+  `Etiquetas.CLIENTE_VANISH` y `Etiquetas.clienteVeVanish`).
+- Decisiones de admins 1 que se pueden cambiar: solo los op gestionan rangos (las secciones Jugadores y Rangos son
+  `soloOp`); la etiqueta va con el nombre para mostrar y el nombre del tabulador, no con equipos; el vanish quita del
+  tabulador con el aviso «listado: no» (la entrada se mantiene para que se vea la piel).
+

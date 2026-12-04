@@ -13,11 +13,11 @@ public class Nova3Cliente implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        PanelCliente.registrar();
+        SeccionesBase.registrar();
         MovilCliente.registrar();
         AppsBase.registrar();
         PeluchesCliente.registrar();
-        PanelCliente.registrar();
-        SeccionesBase.registrar();
         // la prueba automática de la CI: solo con -Dnova3.prueba=true
         PruebaCI.registrar();
     }
