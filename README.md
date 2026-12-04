@@ -48,9 +48,11 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Banco** | Tu saldo, tus movimientos y Bizum a cualquiera de tu agenda (mira «Banco, Bizum y cajero») |
 | **Cámara** | Fotos del mundo con filtros, zoom y selfie (mira «Cámara y galería») |
 | **Fotos** | Tus fotos: verlas, borrarlas y mandarlas a un chat |
+| **Minegram** | La red social del servidor: publicar fotos con pie, me gusta, comentarios, perfiles, seguir, buscar y avisos (mira «Minegram») |
+| **Mapa** | Lo que has explorado, tus puntos guardados, compartir tu ubicación y un GPS (mira «Mapa y GPS») |
 
-La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (Minegram,
-mapa y llamadas) irán llegando.
+La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). Las llamadas y videollamadas
+irán llegando.
 
 Los chats y la agenda se guardan también en el servidor, en su propio archivo (`data/nova3_chats.dat`). Quien no lleva
 móvil no sale en la agenda; quien sale del servidor con el móvil encima sigue saliendo como «desconectado» y se le
@@ -83,7 +85,42 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   abandonadas). En el registro sale `[Fotos]` con cada foto guardada. El código deja la puerta para que el panel
   pueda verlas más adelante (`Fotos.verTambien`).
 - **Para programadores**: lo grande viaja por trozos con `Subidas` / `SubidasCliente` (del cliente al servidor) y
-  `Bajadas` / `BajadasCliente` (al revés), en `movil/red`. Cualquier app puede usarlo igual (Minegram lo hará).
+  `Bajadas` / `BajadasCliente` (al revés), en `movil/red`. Cualquier app puede usarlo igual (Minegram lo usa para sus fotos).
+
+## Minegram
+
+- **Publicar**: botón **+** de la barra de abajo, eliges una de tus fotos (de la galería) y escribes el pie. Solo
+  fotos tuyas, cada una una vez.
+- **Inicio**: «Siguiendo» (lo tuyo y de quien sigues) y «Todo» (todo el servidor), por páginas al bajar. **Doble clic
+  en la foto** = me gusta; el corazón de debajo lo da o lo quita; el bocadillo o el pie abren los comentarios.
+- **Perfiles, seguir, buscar y avisos** (agrupados, como mucho 30, y un cartel cada 8 segundos como mucho).
+- **Quién ve qué**: una foto publicada la puede bajar cualquiera con móvil mientras siga publicada; al borrar la
+  publicación vuelve a ser privada. Borrar la foto de la galería borra su publicación.
+- **Vanish**: como en la agenda, quien está en vanish es, para quien no puede verle, uno más que no está conectado: sale
+  al buscar y se le puede seguir. Los avisos que provoca se apuntan sin cartel ni sonido para quien no puede verle.
+- **Topes**: además de los de por segundo, 20 comentarios por persona en una misma publicación y 200 al día.
+- **Para admins**: `data/nova3_minegram.dat` (con versión, conserva lo desconocido, escrito por tandas fuera del hilo
+  del servidor; en cada tanda solo se rehace el NBT de lo que ha cambiado). Moderación desde el servidor, sin pantalla
+  todavía: `Minegram.borrarPublicacion`, `Minegram.moderarComentario` (las dos dejan línea en el registro) y
+  `Minegram.quienDaMeGusta`. Opciones: `movil.minegram.activa`, `movil.minegram.comentarios_por_publicacion`,
+  `movil.minegram.comentarios_por_persona` y `movil.minegram.comentarios_al_dia`.
+
+## Mapa y GPS
+
+- **Lo explorado** lo pinta y lo guarda cada cliente: mira los chunks que tu juego tiene cargados (unas cuantas columnas
+  por tic, primero lo nuevo y lo cercano), con los colores del mapa del juego y relieve. Va en la carpeta del juego,
+  `nova3/mapa/<servidor o mundo>_<hash>/<dimensión>/`, en regiones de 512×512 bloques (un byte por columna). En memoria
+  solo hay unas pocas regiones y solo tienen textura las que se están viendo (con tope por encima de lo que cabe con el
+  zoom más lejano). En el Nether no se mira por encima del techo ni se baja a través de la roca: solo por aire.
+- **Puntos guardados** (nombre y color) y **ubicaciones compartidas**: en el servidor, `data/nova3_mapa.dat`, escrito
+  por tandas y fuera del hilo del servidor, con su copia `.bien` como los demás.
+- **Compartir la ubicación** (15, 30 o 60 minutos) solo con quien sale en tu agenda. El servidor manda la posición que
+  tiene de verdad, cada pocos segundos, solo a quien la ha recibido y solo mientras dure; se puede parar y caduca sola.
+  Quien está en vanish es, para quien no puede verle, igual que un desconectado: su última posición de antes, y nada más.
+  El aviso sale solo al empezar (no al alargar) y como mucho uno por pareja cada 10 minutos. Con la app o el compartir
+  apagados se termina todo lo compartido y se olvidan las últimas posiciones.
+- **GPS**: una flecha arriba en el HUD (debajo de las barras de jefe) hacia el punto, el sitio o la persona elegida, con
+  la distancia; se quita sola al llegar. No sale sin móvil ni con la app Mapa apagada.
 
 ## Banco, Bizum y cajero
 
@@ -180,6 +217,8 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - Las fotos: cuántas puede tener cada jugador (`movil.fotos.por_jugador`, 200), lo que puede ocupar cada una
   (`movil.fotos.max_kb`, 600) y entre todas (`movil.fotos.max_total_mb`, 2048), y a los cuántos días sin entrar se
   borran las de un jugador al arrancar (`movil.fotos.dias_sin_entrar`, 0 = nunca).
+- El mapa: puntos por jugador (`movil.mapa.puntos_por_jugador`, 50), cada cuántos segundos se manda la ubicación
+  compartida (`movil.mapa.segundos_ubicacion`, 3) y si se puede compartir (`movil.mapa.compartir_ubicacion`, true).
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).

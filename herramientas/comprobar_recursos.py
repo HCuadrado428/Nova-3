@@ -35,12 +35,22 @@ def fallo(texto):
 
 
 def leer(ruta):
-    """El JSON de un archivo, o None (y un fallo apuntado) si falta o está mal."""
+    """El JSON de un archivo, o None (y un fallo apuntado) si falta o está mal. Una clave repetida también es un fallo:
+    el juego se queda con la última sin avisar."""
     if not ruta.is_file():
         fallo(f"falta {ruta.relative_to(RAIZ)}")
         return None
+
+    def sin_repetidas(pares):
+        visto = {}
+        for clave, valor in pares:
+            if clave in visto:
+                fallo(f"{ruta.relative_to(RAIZ)}: la clave {clave} está repetida")
+            visto[clave] = valor
+        return visto
+
     try:
-        return json.loads(ruta.read_text(encoding="utf-8"))
+        return json.loads(ruta.read_text(encoding="utf-8"), object_pairs_hook=sin_repetidas)
     except ValueError as e:
         fallo(f"JSON mal formado en {ruta.relative_to(RAIZ)}: {e}")
         return None

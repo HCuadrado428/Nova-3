@@ -61,7 +61,7 @@ import java.util.function.LongSupplier;
  * índice se ha leído bien) y, si se configura, las fotos de quien lleva muchos días sin entrar.
  *
  * <p><b>Quién ve qué.</b> {@link #puedeVer}: su dueño y la gente que está AHORA en algún chat donde se mandó (y lo que
- * añada {@link #verTambien}). A quien no puede se le contesta lo mismo que si la foto no existiera.
+ * añada {@link #verTambien}: Minegram deja ver a cualquiera con móvil las fotos publicadas, mientras lo estén). A quien no puede se le contesta lo mismo que si la foto no existiera.
  */
 public final class Fotos {
 
@@ -104,6 +104,18 @@ public final class Fotos {
      * {@code Fotos.verTambien = Fotos.verTambien.or(...)}.
      */
     public static BiPredicate<ServerPlayer, DatosFotos.Foto> verTambien = (j, f) -> false;
+
+    /** Lo que hay que hacer cuando se borra una foto (Minegram quita sus publicaciones): servidor e id de la foto. */
+    private static final List<java.util.function.BiConsumer<MinecraftServer, String>> AL_BORRAR = new java.util.ArrayList<>();
+
+    /** Otro sistema quiere enterarse de cada foto que se borra (por su dueño, por un admin o por la limpieza). */
+    public static void alBorrar(java.util.function.BiConsumer<MinecraftServer, String> que) {
+        AL_BORRAR.add(que);
+    }
+
+    private static void avisarBorrada(MinecraftServer s, String id) {
+        for (java.util.function.BiConsumer<MinecraftServer, String> que : AL_BORRAR) que.accept(s, id);
+    }
 
     private static final SecureRandom AZAR = new SecureRandom();
     /** Fotos que se están validando ahora entre todos, y cuántas puede haber a la vez. */
@@ -345,6 +357,7 @@ public final class Fotos {
         for (DatosFotos.Foto f : suyas) {
             d.quitar(f);
             borrarArchivos(s, f.id);
+            avisarBorrada(s, f.id);
         }
         if (!suyas.isEmpty()) Nova3.LOG.info("[Fotos] Borradas las {} fotos de {}", suyas.size(), dueno);
         return suyas.size();
@@ -481,6 +494,7 @@ public final class Fotos {
         }
         d.quitar(f);
         borrarArchivos(j.server, f.id);
+        avisarBorrada(j.server, f.id);
         MovilRed.enviar(j, APP.id(), "borrada", b -> b.writeUtf(f.id, LARGO_ID));
         enviarEstado(j, APP.id());
         enviarEstado(j, CAMARA.id());

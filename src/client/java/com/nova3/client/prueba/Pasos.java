@@ -41,6 +41,9 @@ final class Pasos {
         chats();
         banco();
         camara();
+        minegram();
+        mapa();
+        mapaRevision();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -1157,6 +1160,438 @@ final class Pasos {
             PruebaCI.comprobar("no ha llegado la foto entera de Ana", com.nova3.client.movil.fotos.FotosCliente.imagen(fotoDeAna,
                     com.nova3.client.movil.fotos.FotosCliente.Forma.GRANDE) != null);
             Minecraft.getInstance().setScreen(null);
+        });
+    }
+
+    // ------------------------------------------------------------------ Minegram (capturas 130 a 159)
+
+    /** Lo que deja preparado el paso del servidor: la publicación de Ana, la mía y su foto. */
+    private static volatile long pubDeAna = -1, miPub = -1;
+    private static volatile String miFoto = "";
+
+    private static com.nova3.client.movil.minegram.VistaMinegram vistaMinegram() {
+        if (!(pantallaMovil().vista() instanceof com.nova3.client.movil.minegram.VistaMinegram v))
+            throw new IllegalStateException("no está abierta la app Minegram sino " + pantallaMovil().vista());
+        return v;
+    }
+
+    /** Un jugador de mentira con móvil (en la agenda, como si estuviera conectado). */
+    private static ServerPlayer deMentira(ServerPlayer sp, String nombre) {
+        ServerPlayer j = net.fabricmc.fabric.api.entity.FakePlayer.get(sp.serverLevel(), new com.mojang.authlib.GameProfile(persona(nombre), nombre));
+        j.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+        com.nova3.movil.chats.Agenda.revisar(j);
+        return j;
+    }
+
+    private static long publicarDe(ServerPlayer j, byte[] jpeg, String pie) throws Exception {
+        com.nova3.movil.fotos.DatosFotos.Foto f = com.nova3.movil.fotos.Fotos.guardarYa(j.server, j.getUUID(), jpeg);
+        com.nova3.movil.minegram.Minegram.reiniciarTopes();
+        String motivo = com.nova3.movil.minegram.Minegram.publicar(j, f.id, pie);
+        if (motivo != null) throw new IllegalStateException("no se publica: " + motivo);
+        return com.nova3.movil.minegram.DatosMinegram.de(j.server).deFoto(f.id).n;
+    }
+
+    private static void minegram() {
+        final int w = com.nova3.client.movil.Vista.W;
+        // en el servidor: Ana, Beto y Carla publican, se comentan y se dan me gusta; yo publico una de mis fotos y me
+        // llegan me gusta, un comentario y seguidores (los avisos)
+        sin("minegram_preparar", 130, () -> {
+            Minecraft.getInstance().setScreen(null);
+            enServidor(sp -> {
+                net.minecraft.server.MinecraftServer s = sp.server;
+                try {
+                    ServerPlayer ana = deMentira(sp, "Ana"), beto = deMentira(sp, "Beto"), carla = deMentira(sp, "Carla");
+                    com.nova3.movil.minegram.Minegram.hola(sp);
+                    com.nova3.movil.fotos.DatosFotos.Foto mia = com.nova3.movil.fotos.DatosFotos.de(s).pagina(sp.getUUID(), Long.MAX_VALUE, 3).get(2);
+                    com.nova3.movil.minegram.Minegram.reiniciarTopes();
+                    PruebaCI.comprobar("no puedo publicar mi foto", com.nova3.movil.minegram.Minegram.publicar(sp, mia.id, "Mi primera foto en Minegram") == null);
+                    miFoto = mia.id;
+                    miPub = com.nova3.movil.minegram.DatosMinegram.de(s).deFoto(mia.id).n;
+                    publicarDe(carla, paisaje(4, 400, 300), "Bosque");
+                    publicarDe(beto, paisaje(2, 300, 400), "Noche en la base. Mañana seguimos con la muralla");
+                    publicarDe(ana, paisaje(5, 300, 300), "");
+                    long n = publicarDe(ana, paisaje(0, 300, 400),
+                            "Atardecer desde lo alto de la montaña de la base. Tardé tres días en subir, pero mereció la pena por estas vistas");
+                    pubDeAna = n;
+                    com.nova3.movil.minegram.Minegram.ponerBio(ana, "Exploradora. Atardeceres, montañas y alguna cueva");
+                    com.nova3.movil.minegram.DatosMinegram.Publicacion p = com.nova3.movil.minegram.DatosMinegram.de(s).publicacion(n);
+                    for (int i = 0; i < 120; i++) p.megusta.add(persona("fan" + i));
+                    for (ServerPlayer j : new ServerPlayer[]{beto, carla}) {
+                        com.nova3.movil.minegram.Minegram.reiniciarTopes();
+                        com.nova3.movil.minegram.Minegram.meGusta(j, n, true);
+                    }
+                    String[][] comentarios = {{"Beto", "¡Qué colores!"}, {"Carla", "¿Dónde es esto? Quiero ir mañana mismo"}, {"Beto", "Mañana subimos todos"}};
+                    for (String[] c : comentarios) {
+                        com.nova3.movil.minegram.Minegram.reiniciarTopes();
+                        com.nova3.movil.minegram.Minegram.comentar(c[0].equals("Beto") ? beto : carla, n, c[1]);
+                    }
+                    // a mí: seis me gusta, un comentario y dos que me siguen
+                    for (String fan : new String[]{"Dani", "Eva", "Carla", "Beto", "Fran", "Ana"}) {
+                        com.nova3.movil.minegram.Minegram.reiniciarTopes();
+                        com.nova3.movil.minegram.Minegram.meGusta(deMentira(sp, fan), miPub, true);
+                    }
+                    com.nova3.movil.minegram.Minegram.reiniciarTopes();
+                    com.nova3.movil.minegram.Minegram.comentar(ana, miPub, "¡Preciosa! ¿Con qué filtro?");
+                    for (ServerPlayer j : new ServerPlayer[]{beto, ana}) {
+                        com.nova3.movil.minegram.Minegram.reiniciarTopes();
+                        com.nova3.movil.minegram.Minegram.seguir(j, sp.getUUID(), true);
+                    }
+                } catch (Exception e) {
+                    throw new IllegalStateException("no se ha podido preparar Minegram: " + e);
+                }
+            });
+        });
+
+        paso("130_minegram_todo", 45, () -> {
+            PruebaCI.comprobar("no se ha preparado Minegram", pubDeAna > 0 && miPub > 0);
+            abrirApp("minegram");
+            vistaMinegram().pestana(com.nova3.movil.minegram.Minegram.TODO);
+        });
+        // doble clic en la foto de Ana: me gusta con el corazón grande (la captura, a media animación)
+        paso("131_minegram_doble_clic", 4, () -> {
+            var todo = com.nova3.client.movil.minegram.MinegramCliente.INICIO[com.nova3.movil.minegram.Minegram.TODO];
+            PruebaCI.comprobar("en «Todo» deberían salir al menos 5 y salen " + todo.numeros.size(), todo.numeros.size() >= 5);
+            PruebaCI.comprobar("la primera de «Todo» no es la última de Ana", todo.numeros.firstKey() == pubDeAna);
+            PruebaCI.comprobar("no ha llegado la foto de la publicación de Ana", com.nova3.client.movil.fotos.FotosCliente.imagen(
+                    com.nova3.client.movil.minegram.MinegramCliente.pub(pubDeAna).foto(), com.nova3.client.movil.fotos.FotosCliente.Forma.PUBLICACION) != null);
+            pantallaMovil().vista().clic(w / 2.0, 110, 0);
+            pantallaMovil().vista().clic(w / 2.0, 110, 0);
+        });
+        paso("132_minegram_publicacion", 30, () -> {
+            var p = com.nova3.client.movil.minegram.MinegramCliente.pub(pubDeAna);
+            PruebaCI.comprobar("el doble clic no da me gusta", p.meGusta() && p.megusta() == 123);
+            abrirVista(new com.nova3.client.movil.minegram.VistaPublicacion(pubDeAna));
+        });
+        paso("133_minegram_comentado", 25, () -> {
+            PruebaCI.comprobar("no han llegado los comentarios", com.nova3.client.movil.minegram.MinegramCliente.comentarios(pubDeAna).lista.size() == 3);
+            pantallaMovil().vista().clic(30, com.nova3.client.movil.Vista.H - com.nova3.client.movil.Vista.ABAJO - 10, 0);
+            teclear("¡Qué pasada! Yo también subo");
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0);
+        });
+        paso("134_minegram_perfil_ana", 30, () -> {
+            PruebaCI.comprobar("mi comentario no ha vuelto", com.nova3.client.movil.minegram.MinegramCliente.comentarios(pubDeAna).lista.size() == 4);
+            abrirVista(new com.nova3.client.movil.minegram.VistaPerfil(persona("Ana"), "Ana"));
+        });
+        paso("135_minegram_siguiendo_a_ana", 15, () -> pantallaMovil().vista().clic(84, 59, 0));
+        paso("136_minegram_inicio_siguiendo", 40, () -> {
+            var perfil = com.nova3.client.movil.minegram.MinegramCliente.PERFILES.get(persona("Ana"));
+            PruebaCI.comprobar("no sigo a Ana", perfil != null && perfil.loSigo() && perfil.seguidores() == 1);
+            abrirApp("minegram");
+        });
+        paso("137_minegram_buscar", 25, () -> {
+            var todo = com.nova3.client.movil.minegram.MinegramCliente.INICIO[com.nova3.movil.minegram.Minegram.SIGUIENDO];
+            PruebaCI.comprobar("en «Siguiendo» deberían salir 3 (2 de Ana y la mía) y salen " + todo.numeros.size(), todo.numeros.size() == 3);
+            vistaMinegram().ir(com.nova3.client.movil.minegram.VistaMinegram.Seccion.BUSCAR);
+            teclear("a");
+        });
+        paso("138_minegram_avisos", 25, () -> {
+            PruebaCI.comprobar("la búsqueda de «a» no encuentra a Ana y a Carla", com.nova3.client.movil.minegram.MinegramCliente.ENCONTRADOS.stream()
+                    .filter(x -> x.nombre().equals("Ana") || x.nombre().equals("Carla")).count() == 2);
+            PruebaCI.comprobar("no tengo avisos sin ver", com.nova3.client.movil.minegram.MinegramCliente.sinVer == 3);
+            vistaMinegram().ir(com.nova3.client.movil.minegram.VistaMinegram.Seccion.AVISOS);
+        });
+        paso("139_minegram_mi_perfil", 30, () -> {
+            PruebaCI.comprobar("los avisos deberían ser 3 (me gusta, comentario y seguir) y son "
+                    + com.nova3.client.movil.minegram.MinegramCliente.AVISOS.size(), com.nova3.client.movil.minegram.MinegramCliente.AVISOS.size() == 3);
+            PruebaCI.comprobar("los me gusta no van juntos", com.nova3.client.movil.minegram.MinegramCliente.AVISOS.values().stream()
+                    .anyMatch(a -> a.tipo() == com.nova3.movil.minegram.Minegram.AVISO_MEGUSTA && a.total() == 6));
+            vistaMinegram().ir(com.nova3.client.movil.minegram.VistaMinegram.Seccion.PERFIL);
+        });
+        paso("140_minegram_bio", 10, () -> {
+            PruebaCI.comprobar("al ver los avisos siguen sin ver", com.nova3.client.movil.minegram.MinegramCliente.sinVer == 0);
+            pantallaMovil().vista().clic(84, 59, 0);
+            teclear("Hago fotos de todo lo que construimos");
+        });
+        paso("141_minegram_perfil_con_bio", 20, () -> {
+            PruebaCI.comprobar("el botón de editar no abre la presentación", pantallaMovil().vista() instanceof com.nova3.client.movil.minegram.VistaBio);
+            pantallaMovil().vista().clic(66, 126, 0);
+        });
+        paso("142_minegram_elegir_foto", 40, () -> {
+            var yo = com.nova3.client.movil.minegram.MinegramCliente.PERFILES.get(com.nova3.client.movil.minegram.MinegramCliente.yo());
+            PruebaCI.comprobar("la presentación no se ha guardado", yo != null && yo.bio().equals("Hago fotos de todo lo que construimos"));
+            // como lo haría alguien: la app y el botón «+» de la barra de abajo
+            abrirApp("minegram");
+            pantallaMovil().vista().clic(com.nova3.client.movil.Vista.W / 2.0, com.nova3.client.movil.Vista.H - com.nova3.client.movil.Vista.ABAJO - 9, 0);
+            PruebaCI.comprobar("el «+» no abre publicar", pantallaMovil().vista() instanceof com.nova3.client.movil.minegram.VistaPublicar);
+        });
+        paso("143_minegram_pie", 20, () -> {
+            var v = (com.nova3.client.movil.minegram.VistaPublicar) pantallaMovil().vista();
+            var foto = com.nova3.client.movil.fotos.FotosCliente.GALERIA.values().stream().filter(f -> !f.id().equals(miFoto)).skip(1).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("no tengo fotos para publicar"));
+            v.elegir(foto);
+            teclear("Las columnas de colores de la plaza, recién terminadas. ¿Qué os parecen?");
+        });
+        paso("144_minegram_publicado", 40, () -> ((com.nova3.client.movil.minegram.VistaPublicar) pantallaMovil().vista()).publicar());
+        paso("145_minegram_cartel", 12, () -> {
+            PruebaCI.comprobar("no se ha publicado: " + com.nova3.client.movil.minegram.MinegramCliente.publicadaMotivo,
+                    com.nova3.client.movil.minegram.MinegramCliente.publicadaMotivo.isEmpty() && com.nova3.client.movil.minegram.MinegramCliente.publicadas > 0);
+            PruebaCI.comprobar("al publicar no se vuelve al inicio", pantallaMovil().vista() instanceof com.nova3.client.movil.minegram.VistaMinegram);
+            long nueva = com.nova3.client.movil.minegram.MinegramCliente.publicadaN;
+            Minecraft.getInstance().setScreen(null);
+            enServidor(sp -> {
+                com.nova3.movil.minegram.Minegram.reiniciarTopes();
+                com.nova3.movil.minegram.Minegram.meGusta(deMentira(sp, "Carla"), nueva, true);
+            });
+        });
+        paso("146_minegram_icono", 10, () -> {
+            PruebaCI.comprobar("no ha salido el cartel del me gusta", com.nova3.client.movil.chats.AvisoChat.visible());
+            PruebaCI.comprobar("el icono no tiene avisos", com.nova3.client.movil.minegram.MinegramCliente.sinVer == 1);
+            MovilCliente.abrir(MovilItem.COLOR_BASE);
+        });
+        paso("147_minegram_borrar", 25, () -> {
+            abrirVista(new com.nova3.client.movil.minegram.VistaPublicacion(miPub));
+        });
+        paso("148_minegram_borrar_pregunta", 10, () -> pantallaMovil().vista().clicCabecera());
+        paso("149_galeria_borrar_aviso", 15, () -> {
+            var v = (com.nova3.client.movil.minegram.VistaPublicacion) pantallaMovil().vista();
+            PruebaCI.comprobar("no pregunta antes de borrar la publicación", v.confirmando());
+            // «Borrar»
+            v.clic(w - 11 - 26, 70 + 76 - 22 + 8, 0);
+            abrirVista(new com.nova3.client.movil.fotos.VistaFoto(miFoto, 300, 400, System.currentTimeMillis(), true, ""));
+            pantallaMovil().vista().clicCabecera();
+        });
+        sin("minegram_fin", 5, () -> {
+            enServidor(sp -> PruebaCI.comprobar("la publicación sigue tras borrarla",
+                    com.nova3.movil.minegram.DatosMinegram.de(sp.server).publicacion(miPub) == null
+                            && com.nova3.movil.fotos.DatosFotos.de(sp.server).foto(miFoto) != null));
+            Minecraft.getInstance().setScreen(null);
+        });
+    }
+
+    // ------------------------------------------------------------------ mapa, ubicación y GPS (capturas 160 a 189)
+
+    /** El sitio (relativo al origen) del punto «Base»: en el aire, a la altura del escenario, al noreste. */
+    private static final int BASE_X = 30, BASE_Z = -25;
+
+    private static com.nova3.client.movil.mapa.VistaMapa vistaMapa() {
+        if (!(pantallaMovil().vista() instanceof com.nova3.client.movil.mapa.VistaMapa v))
+            throw new IllegalStateException("no se está viendo el mapa: " + pantallaMovil().vista());
+        return v;
+    }
+
+    private static com.nova3.movil.mapa.Punto puntoLlamado(String nombre) {
+        return com.nova3.client.movil.mapa.MapaCliente.PUNTOS.values().stream().filter(p -> p.nombre().equals(nombre)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("no tengo ningún punto llamado " + nombre + ": " + com.nova3.client.movil.mapa.MapaCliente.PUNTOS.values()));
+    }
+
+    private static void mapa() {
+        final int w = com.nova3.client.movil.Vista.W, h = com.nova3.client.movil.Vista.H, abajo = com.nova3.client.movil.Vista.ABAJO;
+        Minecraft mc = Minecraft.getInstance();
+
+        // tres puntos guardados (uno en el Nether) y Ana, que me comparte su ubicación desde un poco más allá
+        sin("mapa_preparar", 40, () -> {
+            mc.setScreen(null);
+            enServidor(sp -> {
+                net.minecraft.server.MinecraftServer s = sp.server;
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                com.nova3.movil.chats.Agenda.revisar(sp);
+                mirar(sp, 20.0F);
+                com.nova3.movil.mapa.Ubicacion.parar(sp, com.nova3.movil.mapa.Ubicacion.TODOS);
+                BlockPos o = origen(sp);
+                String mundo = "minecraft:overworld";
+                com.nova3.movil.mapa.Mapa.reiniciarTopes();
+                PruebaCI.comprobar("no se guarda el punto Base", com.nova3.movil.mapa.Mapa.guardar(sp, "Base", 3, o.getX() + BASE_X, ALTURA, o.getZ() + BASE_Z, mundo) != null);
+                PruebaCI.comprobar("no se guarda el punto Mina", com.nova3.movil.mapa.Mapa.guardar(sp, "Mina", 0, o.getX() - 45, 60, o.getZ() + 40, mundo) != null);
+                PruebaCI.comprobar("no se guarda el punto del Nether", com.nova3.movil.mapa.Mapa.guardar(sp, "Portal", 6, o.getX() / 8, 70, o.getZ() / 8, "minecraft:the_nether") != null);
+                ServerPlayer ana = net.fabricmc.fabric.api.entity.FakePlayer.get(sp.serverLevel(), new com.mojang.authlib.GameProfile(persona("Ana"), "Ana"));
+                ana.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                com.nova3.movil.chats.Agenda.revisar(ana);
+                ana.setPos(o.getX() - 30.5, 70, o.getZ() - 35.5);
+                com.nova3.movil.mapa.Ubicacion.parar(ana, com.nova3.movil.mapa.Ubicacion.TODOS);
+                PruebaCI.comprobar("Ana no puede compartirme su ubicación", com.nova3.movil.mapa.Ubicacion.compartir(ana, sp.getUUID(), 30));
+                com.nova3.movil.mapa.Ubicacion.actualizar(s);
+            });
+        });
+
+        // lo explorado: tiene que verse el terreno de alrededor, no un cuadrado vacío
+        paso("160_mapa", 40, () -> {
+            int explorados = com.nova3.client.movil.mapa.Explorado.explorados(mc.player.getBlockX(), mc.player.getBlockZ(), 48);
+            com.nova3.Nova3.LOG.info("[PruebaCI] mapa: {} columnas exploradas alrededor; {}", explorados, com.nova3.client.movil.mapa.Explorado.resumen());
+            PruebaCI.comprobar("alrededor del jugador casi no hay nada explorado: " + explorados, explorados > 97 * 97 / 2);
+            var amiga = com.nova3.client.movil.mapa.MapaCliente.RECIBIDAS.get(persona("Ana"));
+            PruebaCI.comprobar("no ha llegado la ubicación de Ana: " + amiga, amiga != null && amiga.hay() && amiga.directo());
+            PruebaCI.comprobar("no han llegado mis puntos", com.nova3.client.movil.mapa.MapaCliente.PUNTOS.size() == 3);
+            abrirApp("mapa");
+        });
+        paso("161_mapa_lejos", 30, () -> {
+            PruebaCI.comprobar("el mapa no ha creado ninguna textura", com.nova3.client.movil.mapa.Explorado.enMemoria()[1] > 0);
+            vistaMapa().rueda(w / 2.0, 100, -1);
+            vistaMapa().rueda(w / 2.0, 100, -1);
+        });
+        // de vuelta a cerca y se toca un sitio del mapa: su tarjeta
+        paso("162_mapa_sitio", 15, () -> {
+            vistaMapa().rueda(w / 2.0, 100, 1);
+            vistaMapa().rueda(w / 2.0, 100, 1);
+            vistaMapa().rueda(w / 2.0, 100, 1);
+            pantallaMovil().vista().clic(40, 70, 0);
+            pantallaMovil().vista().soltar(40, 70, 0);
+            PruebaCI.comprobar("tocar el mapa no marca el sitio: " + vistaMapa().elegido(), vistaMapa().elegido().equals("SITIO"));
+        });
+        // «Guardar» en la tarjeta: la pantalla del punto nuevo
+        paso("163_mapa_nuevo_punto", 10, () -> {
+            pantallaMovil().vista().clic(96, h - abajo - 44 - 4 + 26 + 6, 0);
+            PruebaCI.comprobar("«Guardar» no abre el punto nuevo", pantallaMovil().vista() instanceof com.nova3.client.movil.mapa.VistaPunto);
+            teclear("Cueva de hierro");
+            ((com.nova3.client.movil.mapa.VistaPunto) pantallaMovil().vista()).color(5);
+        });
+        paso("164_mapa_punto_guardado", 20, () -> ((com.nova3.client.movil.mapa.VistaPunto) pantallaMovil().vista()).guardar());
+        paso("165_mapa_amiga", 15, () -> {
+            PruebaCI.comprobar("el punto nuevo no ha vuelto del servidor", com.nova3.client.movil.mapa.MapaCliente.PUNTOS.size() == 4
+                    && puntoLlamado("Cueva de hierro").color() == 5);
+            vistaMapa().enfocar(com.nova3.client.movil.mapa.MapaCliente.RECIBIDAS.get(persona("Ana")));
+        });
+        paso("166_mapa_mis_puntos", 10, () -> pantallaMovil().abrir(new com.nova3.client.movil.mapa.VistaPuntos(vistaMapa())));
+        paso("167_mapa_ubicacion", 10, () -> {
+            pantallaMovil().atras();
+            vistaMapa().clicCabecera();
+            PruebaCI.comprobar("la cabecera del mapa no abre la ubicación", pantallaMovil().vista() instanceof com.nova3.client.movil.mapa.VistaUbicacion);
+        });
+        // desde el chat con Ana: el botón de la cabecera
+        paso("168_compartir_desde_chat", 20, () -> {
+            abrirVista(new com.nova3.client.movil.chats.VistaChat(chatLlamado("Ana")));
+            PruebaCI.comprobar("el chat con Ana no tiene el botón de compartir", pantallaMovil().vista().glifoCabecera() == com.nova3.client.movil.mapa.MapaCliente.G_PIN);
+            pantallaMovil().vista().clicCabecera();
+            PruebaCI.comprobar("el botón del chat no abre el compartir", pantallaMovil().vista() instanceof com.nova3.client.movil.mapa.VistaCompartir);
+        });
+        paso("169_compartiendo", 20, () -> {
+            ((com.nova3.client.movil.mapa.VistaCompartir) pantallaMovil().vista()).compartir(30);
+            pantallaMovil().abrir(new com.nova3.client.movil.mapa.VistaUbicacion(new com.nova3.client.movil.mapa.VistaMapa()));
+        });
+        // el GPS hacia la Base, con el móvil guardado
+        paso("170_gps_hud", 20, () -> {
+            PruebaCI.comprobar("no se comparte con Ana", com.nova3.client.movil.mapa.MapaCliente.mia(persona("Ana")) != null);
+            enServidor(sp -> PruebaCI.comprobar("el servidor no tiene la ubicación compartida con Ana",
+                    com.nova3.movil.mapa.DatosMapa.de(sp.server).compartida(sp.getUUID(), persona("Ana")) != null));
+            com.nova3.client.movil.mapa.MapaCliente.irA(puntoLlamado("Base"));
+            mc.setScreen(null);
+        });
+        paso("171_gps_otra_dimension", 15, () -> com.nova3.client.movil.mapa.MapaCliente.irA(puntoLlamado("Portal")));
+        sin("gps_llegar", 25, () -> {
+            com.nova3.client.movil.mapa.MapaCliente.irA(puntoLlamado("Base"));
+            enServidor(sp -> {
+                BlockPos o = origen(sp);
+                sp.teleportTo(sp.serverLevel(), o.getX() + BASE_X + 0.5D, ALTURA, o.getZ() + BASE_Z + 0.5D, 180.0F, 20.0F);
+            });
+        });
+        paso("172_gps_llegado", 5, () -> PruebaCI.comprobar("al llegar no se quita el GPS", com.nova3.client.movil.mapa.MapaCliente.destino == null));
+        sin("mapa_fin", 10, () -> enServidor(sp -> {
+            com.nova3.movil.mapa.Ubicacion.parar(sp, com.nova3.movil.mapa.Ubicacion.TODOS);
+            ServerPlayer ana = net.fabricmc.fabric.api.entity.FakePlayer.get(sp.serverLevel(), new com.mojang.authlib.GameProfile(persona("Ana"), "Ana"));
+            com.nova3.movil.mapa.Ubicacion.parar(ana, com.nova3.movil.mapa.Ubicacion.TODOS);
+            BlockPos o = new BlockPos(sp.getBlockX() - BASE_X, ALTURA, sp.getBlockZ() - BASE_Z);
+            sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 180.0F, 20.0F);
+        }));
+    }
+
+    /** Lo que se le pide al mapa tras la revisión: texturas estables muy lejos, el Nether sin rayos X y el GPS con jefes. */
+    private static final long[] texturasAntes = {0};
+    /** Dónde se monta la prueba del Nether, y dónde estaba el jugador antes (para volver). */
+    private static final int NETHER_X = 40, NETHER_Z = -40;
+    private static final int[] antesDelNether = new int[2];
+
+    private static void mapaRevision() {
+        Minecraft mc = Minecraft.getInstance();
+
+        // muy lejos y con muchas regiones a la vista: las texturas no se sueltan y rehacen sin parar
+        sin("mapa_lejos_abrir", 20, () -> {
+            // de pie en el escenario, en creativo y con el móvil (el paso del GPS de antes puede dejarle cayendo)
+            enServidor(sp -> {
+                sp.setGameMode(GameType.CREATIVE);
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+            });
+            PruebaCI.comprobar("dos mundos que solo cambian en mayúsculas y acentos van a la misma carpeta",
+                    !com.nova3.client.movil.mapa.Explorado.nombreCarpeta("mundo_Árbol").equals(com.nova3.client.movil.mapa.Explorado.nombreCarpeta("mundo_arbol")));
+            abrirApp("mapa");
+        });
+        sin("mapa_lejos_regiones", 100, () -> {
+            int puestas = com.nova3.client.movil.mapa.Explorado.regionesDePrueba(2, 2);
+            com.nova3.Nova3.LOG.info("[PruebaCI] mapa: {} regiones de prueba; {}", puestas, com.nova3.client.movil.mapa.Explorado.resumen());
+            for (int i = 0; i < 3; i++) vistaMapa().rueda(com.nova3.client.movil.Vista.W / 2.0, 100, -1);
+            PruebaCI.comprobar("el mapa no llega al zoom más lejano: " + vistaMapa().escalaActual(), vistaMapa().escalaActual() == 0.125F);
+        });
+        sin("mapa_lejos_contar", 100, () -> {
+            texturasAntes[0] = com.nova3.client.movil.mapa.Explorado.texturasHechas();
+            com.nova3.Nova3.LOG.info("[PruebaCI] mapa lejos (antes): {} visibles={}", com.nova3.client.movil.mapa.Explorado.resumen(),
+                    com.nova3.client.movil.mapa.Explorado.visibles());
+        });
+        paso("175_mapa_muy_lejos", 20, () -> {
+            long hechas = com.nova3.client.movil.mapa.Explorado.texturasHechas();
+            int vivas = com.nova3.client.movil.mapa.Explorado.enMemoria()[1], visibles = com.nova3.client.movil.mapa.Explorado.visibles();
+            com.nova3.Nova3.LOG.info("[PruebaCI] mapa lejos (después): {} visibles={}", com.nova3.client.movil.mapa.Explorado.resumen(), visibles);
+            PruebaCI.comprobar("con el mapa quieto se siguen haciendo texturas: " + texturasAntes[0] + " -> " + hechas, hechas == texturasAntes[0]);
+            PruebaCI.comprobar("hay más texturas vivas que el tope: " + vivas, vivas <= com.nova3.client.movil.mapa.Explorado.MAX_TEXTURAS);
+            PruebaCI.comprobar("se ven pocas regiones (" + visibles + ") o alguna sin textura (" + vivas + ")", visibles >= 9 && vivas >= visibles);
+        });
+
+        // el Nether: una sala escondida bajo la roca no sale en el mapa; la cueva en la que se está, sí
+        sin("nether_preparar", 200, () -> {
+            mc.setScreen(null);
+            enServidor(sp -> {
+                antesDelNether[0] = sp.getBlockX();
+                antesDelNether[1] = sp.getBlockZ();
+                ServerLevel nether = sp.server.getLevel(net.minecraft.world.level.Level.NETHER);
+                BlockPos o = new BlockPos(NETHER_X, 80, NETHER_Z);
+                for (int x = -20; x <= 20; x++)
+                    for (int z = -20; z <= 20; z++)
+                        for (int y = -20; y <= 20; y++)
+                            nether.setBlock(o.offset(x, y, z), Blocks.NETHERRACK.defaultBlockState(), 2);
+                // la cueva del jugador
+                for (int x = -1; x <= 1; x++)
+                    for (int z = -1; z <= 1; z++)
+                        for (int y = 0; y <= 2; y++) nether.setBlock(o.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                // la sala escondida, más abajo y separada por roca, con suelo de oro
+                for (int x = 8; x <= 14; x++)
+                    for (int z = -3; z <= 3; z++) {
+                        nether.setBlock(o.offset(x, -11, z), Blocks.GOLD_BLOCK.defaultBlockState(), 2);
+                        for (int y = -10; y <= -6; y++) nether.setBlock(o.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                    }
+                sp.teleportTo(nether, o.getX() + 0.5D, o.getY(), o.getZ() + 0.5D, 180.0F, 20.0F);
+            });
+        });
+        paso("176_mapa_nether", 30, () -> {
+            int sala = com.nova3.client.movil.mapa.Explorado.color(NETHER_X + 11, NETHER_Z), cueva = com.nova3.client.movil.mapa.Explorado.color(NETHER_X, NETHER_Z);
+            com.nova3.Nova3.LOG.info("[PruebaCI] nether: dim={} sala={} cueva={} {}", com.nova3.client.movil.mapa.Explorado.dimension(), sala, cueva,
+                    com.nova3.client.movil.mapa.Explorado.resumen());
+            PruebaCI.comprobar("el mapa no está en el Nether: " + com.nova3.client.movil.mapa.Explorado.dimension(),
+                    "minecraft:the_nether".equals(com.nova3.client.movil.mapa.Explorado.dimension()));
+            PruebaCI.comprobar("no se ha pintado la cueva en la que estoy", cueva != 0);
+            PruebaCI.comprobar("encima de la sala escondida no se ha pintado nada", sala != 0);
+            PruebaCI.comprobar("el mapa enseña la sala escondida bajo la roca (oro)", (sala >> 2) != net.minecraft.world.level.material.MapColor.GOLD.id);
+            PruebaCI.comprobar("encima de la sala escondida no sale la roca: " + (sala >> 2), (sala >> 2) == net.minecraft.world.level.material.MapColor.NETHER.id);
+            abrirApp("mapa");
+        });
+        sin("nether_volver", 40, () -> {
+            mc.setScreen(null);
+            enServidor(sp -> sp.teleportTo(sp.server.overworld(), antesDelNether[0] + 0.5D, ALTURA, antesDelNether[1] + 0.5D, 180.0F, 20.0F));
+        });
+
+        // el GPS con una barra de jefe: va debajo; sin móvil no sale
+        paso("177_gps_jefe", 20, () -> {
+            enServidor(sp -> {
+                net.minecraft.server.bossevents.CustomBossEvent jefe = sp.server.getCustomBossEvents()
+                        .create(com.nova3.Nova3.id("prueba_gps"), net.minecraft.network.chat.Component.literal("Jefe de prueba"));
+                jefe.addPlayer(sp);
+            });
+            com.nova3.client.movil.mapa.MapaCliente.irA(puntoLlamado("Portal"));
+        });
+        sin("gps_sin_movil", 20, () -> {
+            int y = com.nova3.client.movil.mapa.Gps.ultimaY;
+            PruebaCI.comprobar("el GPS tapa la barra de jefe (y = " + y + ")", y >= 12 + 5);
+            enServidor(sp -> {
+                var jefe = sp.server.getCustomBossEvents().get(com.nova3.Nova3.id("prueba_gps"));
+                if (jefe != null) {
+                    jefe.removeAllPlayers();
+                    sp.server.getCustomBossEvents().remove(jefe);
+                }
+                sp.getInventory().clearContent();
+            });
+        });
+        sin("gps_fin", 10, () -> {
+            PruebaCI.comprobar("el GPS sale sin llevar el móvil", com.nova3.client.movil.mapa.Gps.ultimaY == -1);
+            com.nova3.client.movil.mapa.MapaCliente.destino = null;
+            enServidor(sp -> sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL)));
         });
     }
 }
