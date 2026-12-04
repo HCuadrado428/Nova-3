@@ -1,0 +1,21 @@
+Prueba en el juego (Nova 3)
+OK    escenario
+OK    01_peluches
+OK    02_peluche_gorro
+OK    03_peluche_lanzado
+OK    04_peluches_inventario
+OK    cerrar_inventario
+OK    10_movil_en_la_mano
+OK    11_movil_inicio
+OK    12_movil_reloj
+OK    13_movil_reloj_alarma
+OK    14_movil_ajustes
+OK    15_movil_ajustes_fondo
+OK    16_movil_inicio_otro_fondo
+OK    17_linterna_apagada
+OK    18_linterna_encendida
+OK    19_movil_linterna
+OK    apagar_linterna
+OK    linterna_apagada
+OK    cerrar_movil
+TODO BIEN
