@@ -57,6 +57,12 @@ public class MovilScreen extends Screen {
         poner(v);
     }
 
+    /** Cambia la vista que se ve por otra: al volver atrás desde la nueva se llega a la de antes de esta. */
+    public void reemplazar(Vista v) {
+        if (pila.size() > 1) pila.pop().alCerrar();
+        poner(v);
+    }
+
     /** Vuelve a la vista anterior. En el inicio no hace nada. */
     public void atras() {
         if (pila.size() > 1) pila.pop().alCerrar();
@@ -137,7 +143,9 @@ public class MovilScreen extends Screen {
             Ui.rect(g, 0, 0, SW, Vista.ARRIBA, Ui.CABECERA);
             Ui.rect(g, 0, Vista.ARRIBA - 1, SW, 1, Ui.LINEA);
             Ui.glifo(g, Ui.G_ATRAS, 5, Vista.ESTADO + 4, Ui.TEXTO);
-            Ui.texto(g, Ui.cortar(titulo.getString(), SW - 26), 19, Vista.ESTADO + 5, Ui.TEXTO);
+            int boton = v.glifoCabecera();
+            Ui.texto(g, Ui.cortar(titulo.getString(), SW - (boton >= 0 ? 42 : 26)), 19, Vista.ESTADO + 5, Ui.TEXTO);
+            if (boton >= 0) Ui.glifo(g, boton, SW - 16, Vista.ESTADO + 5, Ui.TEXTO);
         }
         barraDeEstado(g);
         // la barra para volver al inicio
@@ -182,6 +190,9 @@ public class MovilScreen extends Screen {
             if (mx < 20 && my >= Vista.ESTADO) {
                 Ui.clic();
                 atras();
+            } else if (mx >= SW - 22 && my >= Vista.ESTADO && v.glifoCabecera() >= 0) {
+                Ui.clic();
+                v.clicCabecera();
             }
             return true;
         }
@@ -202,11 +213,45 @@ public class MovilScreen extends Screen {
             atras();
             return true;
         }
-        // la tecla del móvil también lo guarda
-        if (MovilCliente.TECLA != null && MovilCliente.TECLA.matches(codigo, escaneo)) {
+        // la tecla del móvil también lo guarda (salvo que se esté escribiendo)
+        if ((v == null || !v.escribiendo()) && MovilCliente.TECLA != null && MovilCliente.TECLA.matches(codigo, escaneo)) {
             onClose();
             return true;
         }
         return super.keyPressed(codigo, escaneo, modificadores);
+    }
+
+    @Override
+    public boolean charTyped(char letra, int modificadores) {
+        Vista v = pila.peek();
+        return v != null && v.letra(letra, modificadores);
+    }
+
+    @Override
+    public boolean mouseDragged(double ratonX, double ratonY, int boton, double dx, double dy) {
+        Vista v = pila.peek();
+        return v != null && v.arrastre(mx(ratonX), my(ratonY), boton, dx / esc, dy / esc);
+    }
+
+    @Override
+    public boolean mouseReleased(double ratonX, double ratonY, int boton) {
+        Vista v = pila.peek();
+        return v != null && v.soltar(mx(ratonX), my(ratonY), boton);
+    }
+
+    /**
+     * Dibuja algo recortado a una zona de la pantalla del móvil (para listas que se desplazan): lo que se salga de
+     * ese rectángulo no se ve. Las coordenadas son las de la vista.
+     */
+    public void recortar(GuiGraphics g, int x, int y, int w, int h, Runnable dibujo) {
+        int x1 = Math.max(0, x), y1 = Math.max(0, y), x2 = Math.min(SW, x + w), y2 = Math.min(SH, y + h);
+        if (x2 <= x1 || y2 <= y1) return;
+        int alto = minecraft.getWindow().getHeight();
+        g.flush();
+        RenderSystem.enableScissor(xPix + (SX + x1) * pix, alto - (yPix + (SY + y2) * pix), (x2 - x1) * pix, (y2 - y1) * pix);
+        dibujo.run();
+        g.flush();
+        // de vuelta al recorte de la pantalla entera
+        RenderSystem.enableScissor(xPix + SX * pix, alto - (yPix + (SY + SH) * pix), SW * pix, SH * pix);
     }
 }

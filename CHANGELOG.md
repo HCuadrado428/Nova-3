@@ -19,4 +19,24 @@
   - **Linterna**: alumbra el mundo de verdad allá donde miras, y lo ve todo el mundo. Se apaga sola si te quedas sin móvil, mueres o sales.
   - **Ajustes**: cuatro fondos de pantalla.
   - La alarma y el fondo se guardan **en el servidor**: te siguen de un ordenador a otro.
+- **Panel de admins** (tecla **N**, se cambia en Controles → Nova 3). Una pantalla para no escribir comandos. Solo se abre si eres op o tienes un rango que te dé alguna sección; a los demás la tecla no les hace nada. Todo lo que se pide desde el panel lo comprueba el servidor: mandando paquetes a mano nadie puede darse un rango, entrar en vanish ni cambiar la hora.
+  - **Jugadores**: los conectados con su rango; eliges uno y le das o le quitas el rango. Un jugador tiene como mucho un rango.
+  - **Rangos**: crear, renombrar y borrar rangos (hasta 32). Cada rango tiene nombre, **etiqueta**, color (los 16 del chat) y las secciones del panel que puede usar quien lo tenga. Al borrar un rango, quienes lo tenían se quedan sin rango. Solo los op gestionan rangos: un rango no puede dar las secciones Jugadores ni Rangos.
+  - **La etiqueta** sale delante del nombre en el chat, en el tabulador y encima de la cabeza. No usa los equipos del marcador: si el servidor tiene equipos, siguen funcionando igual.
+  - **Vanish**: un interruptor para ti. No sales en el tabulador, no se ve tu nombre encima, no se anuncia cuando entras ni cuando sales, no cuentas en la lista de servidores ni en `/list`, tu nombre no se propone al completar con el tabulador y tus muertes y logros no salen en el chat. **Se te sigue viendo en el mundo.** Los op y quien tenga un rango con la sección Vanish sí te ven, marcado con «(vanish)», y reciben en gris tu entrada y tu salida. Se guarda: si sales en vanish, vuelves en vanish. Quien pierde el permiso deja de estar en vanish.
+  - **Mundo**: botones de hora (amanecer, mediodía, atardecer, medianoche) y de clima (despejado, lluvia, tormenta). La hora salta a la próxima vez que toque, sin reiniciar la cuenta de días.
+  - Rangos y vanish se guardan en el servidor (`data/nova3_rangos.dat`, dentro del mundo). En `config/nova3-servidor.toml` hay un interruptor por sección (`panel.<sección>.activa`).
 - **Configuración del servidor** en `config/nova3-servidor.toml`: un interruptor por cada app del móvil y el alcance de la linterna, cada opción con su explicación en español. Se aplica al reiniciar.
+- **Agenda del móvil**: sale sola. Aparece todo el que lleva un móvil en el inventario, sin números ni agregarse. Quien sale del servidor con el móvil encima sigue en la agenda como «desconectado»; quien lo suelta o lo pierde, desaparece. Tocar a alguien abre su chat.
+- **Chats del móvil**: mensajes entre dos y **grupos**.
+  - Escribes, Intro y enviado. Los mensajes salen en burbujas con su hora; en los grupos, con el nombre de quien escribe. Los mensajes antiguos se cargan tocando «Mensajes anteriores».
+  - A quien está desconectado (y llevaba móvil) se le pueden dejar mensajes: los ve al volver.
+  - Si la otra persona se queda sin móvil, el chat no se borra: se pone **en gris** y no se le puede escribir hasta que tenga uno otra vez.
+  - **Grupos**: con el **+** de la lista de chats → «Nuevo grupo», le pones nombre y eliges gente de la agenda. Cualquiera puede salirse; quien lo creó puede añadir y quitar gente (si se sale, el grupo pasa a quien más tiempo lleve).
+  - **Avisos**: el icono de Chats enseña cuántos mensajes tienes sin leer, y al llegar uno suena y sale un cartel arriba en la pantalla. Solo si llevas el móvil encima.
+  - Todo se guarda **en el servidor**, en un archivo aparte (`data/nova3_chats.dat`). Solo texto por ahora: las fotos llegarán con la cámara.
+  - En la configuración del servidor: largo de un mensaje (256), mensajes guardados por chat (500, se borran los más viejos), gente por grupo (16) y grupos por jugador (20).
+- **Vanish y el móvil.** Quien está en vanish sigue en la agenda, pero sale como «desconectado» y nadie le puede abrir un chat nuevo ni meterle en un grupo (otro admin sí). Él sí puede abrir chats, y los que ya tenía siguen funcionando. Tampoco sale en la pantalla de interacciones sociales (tecla P).
+- **Lo que el vanish no tapa todavía:** lo que escribas en el chat, los comandos que apuntan a jugadores (`@a`, `/msg` con tu nombre) y los minimapas. Además, el nombre sobre la cabeza lo esconde el mod en el juego de cada jugador: alguien con un cliente trucado, o con mods que enseñan el nombre de lo que miras, puede verlo. El vanish tapa, no es un secreto total.
+- **El panel deja constancia en el registro del servidor** de quién usa cada cosa (dar un rango, cambiar la hora, entrar en vanish).
+- Los chats aceptan como mucho 5 mensajes por segundo de cada jugador.

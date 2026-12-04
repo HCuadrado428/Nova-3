@@ -3,6 +3,7 @@ package com.nova3.client.movil.apps;
 import com.nova3.client.movil.AppCliente;
 import com.nova3.client.movil.AppsCliente;
 import com.nova3.client.movil.MovilCliente;
+import com.nova3.client.movil.chats.ChatsCliente;
 import com.nova3.client.movil.ui.Ui;
 import com.nova3.movil.apps.Ajustes;
 import com.nova3.movil.apps.Reloj;
@@ -18,6 +19,8 @@ public final class AppsBase {
         AppsCliente.registrar(new AppCliente(Reloj.APP, Ui.APP_RELOJ, VistaReloj::new));
         AppsCliente.registrar(new AppCliente(Linterna.APP, Ui.APP_LINTERNA, VistaLinterna::new));
         AppsCliente.registrar(new AppCliente(Ajustes.APP, Ui.APP_AJUSTES, VistaAjustes::new));
+
+        ChatsCliente.registrar();
 
         MovilCliente.alRecibir(Linterna.APP.id(), "estado", b -> VistaLinterna.encendida = b.readBoolean());
         ClientPlayConnectionEvents.DISCONNECT.register((conexion, mc) -> mc.execute(() -> VistaLinterna.encendida = false));

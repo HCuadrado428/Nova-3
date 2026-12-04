@@ -5,6 +5,7 @@ import com.nova3.movil.AppMovil;
 import com.nova3.movil.Apps;
 import com.nova3.movil.Movil;
 import com.nova3.movil.MovilItem;
+import com.nova3.movil.datos.ArchivoSeguro;
 import com.nova3.movil.datos.DatosMovil;
 import com.nova3.movil.red.MovilRed;
 import io.netty.buffer.Unpooled;
@@ -14,6 +15,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -279,6 +281,45 @@ public class MovilPruebas implements FabricGameTest {
         Player enOtraMano = h.makeMockPlayer();
         enOtraMano.setItemInHand(InteractionHand.OFF_HAND, movil.copy());
         comprobar(Movil.tieneMovil(enOtraMano), "no lo ve en la mano secundaria");
+        h.succeed();
+    }
+
+    // ---- archivos de datos ----
+
+    /** Un archivo de datos que no se puede leer no se pierde: se guarda una copia antes de que el juego lo pise. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void archivoRotoSeGuardaAparte(GameTestHelper h) throws IOException {
+        Path carpeta = Files.createTempDirectory("nova3-datos");
+        Path bueno = carpeta.resolve("bueno.dat"), roto = carpeta.resolve("roto.dat"), falta = carpeta.resolve("no_esta.dat");
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("x", 1);
+        NbtIo.writeCompressed(tag, bueno.toFile());
+        Files.write(roto, new byte[]{1, 2, 3, 4, 5});
+
+        comprobar(ArchivoSeguro.respaldarSiEstaRoto(bueno) == null, "hace copia de un archivo que está bien");
+        comprobar(ArchivoSeguro.respaldarSiEstaRoto(falta) == null, "hace copia de un archivo que no existe");
+        Path copia = ArchivoSeguro.respaldarSiEstaRoto(roto);
+        comprobar(copia != null && Files.exists(copia), "no hace copia del archivo roto");
+        comprobar(Files.size(copia) == 5 && copia.getFileName().toString().startsWith("roto.dat.roto-"), "la copia no es la que toca: " + copia);
+        h.succeed();
+    }
+
+    /** Una app puede decidir qué manda a un jugador al entrar, en vez de todos sus datos guardados. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void alEntrarCadaAppMandaLoSuyo(GameTestHelper h) {
+        ServerPlayer j = FakePlayer.get(h.getLevel());
+        List<String> enviado = new java.util.ArrayList<>();
+        java.util.function.BiConsumer<ServerPlayer, FriendlyByteBuf> antes = MovilRed.salida;
+        MovilRed.salida = (quien, b) -> enviado.add(b.readUtf() + "/" + b.readUtf());
+        Movil.alEntrar("prueba", quien -> MovilRed.enviar(quien, "prueba", "resumen", b -> b.writeVarInt(7)));
+        try {
+            Movil.sincronizar(j);
+        } finally {
+            MovilRed.salida = antes;
+            Movil.alEntrar("prueba", null);
+        }
+        comprobar(enviado.contains("prueba/resumen"), "no usa lo que la app dice que hay que mandar: " + enviado);
+        comprobar(enviado.contains("base/datos"), "las apps sin nada especial ya no mandan sus datos: " + enviado);
         h.succeed();
     }
 }

@@ -4,6 +4,7 @@ import com.nova3.Nova3;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.LevelResource;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -21,12 +22,18 @@ public class DatosMovil extends SavedData {
 
     public static final int VERSION = 1;
     private static final String ARCHIVO = "nova3_movil";
+    /** El servidor cuyo archivo ya se ha comprobado (se mira una vez por arranque, antes de abrirlo). */
+    private static MinecraftServer revisado;
 
     /** Lo que venía en el archivo, para devolver al guardar lo que no entendemos. */
     private CompoundTag original = new CompoundTag();
     private final Map<UUID, CompoundTag> jugadores = new HashMap<>();
 
     public static DatosMovil de(MinecraftServer servidor) {
+        if (revisado != servidor) {
+            revisado = servidor;
+            ArchivoSeguro.respaldarSiEstaRoto(servidor.getWorldPath(LevelResource.ROOT).resolve("data").resolve(ARCHIVO + ".dat"));
+        }
         return servidor.overworld().getDataStorage().computeIfAbsent(DatosMovil::cargar, DatosMovil::new, ARCHIVO);
     }
 

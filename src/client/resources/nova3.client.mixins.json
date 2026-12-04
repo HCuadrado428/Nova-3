@@ -1,0 +1,16 @@
+{
+	"required": true,
+	"package": "com.nova3.client.mixin",
+	"compatibilityLevel": "JAVA_17",
+	"client": [
+		"InteraccionesSocialesMixin",
+		"NombreSobreCabezaMixin",
+		"SugerenciasMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

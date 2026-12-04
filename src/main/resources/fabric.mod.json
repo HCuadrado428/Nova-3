@@ -20,6 +20,13 @@
 			"com.nova3.client.Nova3Cliente"
 		]
 	},
+	"mixins": [
+		"nova3.mixins.json",
+		{
+			"config": "nova3.client.mixins.json",
+			"environment": "client"
+		}
+	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
 		"minecraft": "~1.20.1",

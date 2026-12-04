@@ -36,5 +36,11 @@
       "nova3:movil_alarma"
     ],
     "subtitle": "subtitles.nova3.movil_alarma"
+  },
+  "movil_mensaje": {
+    "sounds": [
+      "nova3:movil_mensaje"
+    ],
+    "subtitle": "subtitles.nova3.movil_mensaje"
   }
 }

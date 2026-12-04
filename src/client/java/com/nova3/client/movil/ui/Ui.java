@@ -32,7 +32,7 @@ public final class Ui {
 
     // glifos blancos de 9×9 (fila y=32 de la hoja, uno cada 10 px, 25 por fila)
     public static final int G_ATRAS = 0, G_MAS = 2, G_OK = 9, G_ALARMA = 18, G_DERECHA = 19, G_MENOS = 20, G_LINTERNA = 22,
-            G_CAMPANA = 39, G_FLASH = 45;
+            G_CAMPANA = 39, G_FLASH = 45, G_ENVIAR = 31, G_PAPELERA = 7, G_SALIR = 11, G_CHAT = 15, G_GRUPO = 16, G_PERSONA = 36;
 
     public static Font fuente() {
         return Minecraft.getInstance().font;
@@ -124,6 +124,14 @@ public final class Ui {
     public static void interruptor(GuiGraphics g, int x, int y, boolean encendido) {
         redondo(g, x, y, 22, 12, 6, encendido ? ACENTO : 0xFF3A444F);
         circulo(g, encendido ? x + 16 : x + 6, y + 6, 4, BLANCO);
+    }
+
+    /** El circulito rojo con un número (avisos sin ver). De 100 en adelante pone "99+". */
+    public static void insignia(GuiGraphics g, int n, int cx, int cy) {
+        String s = n > 99 ? "99+" : String.valueOf(n);
+        int w = Math.max(9, anchoMini(s) + 6);
+        redondo(g, cx - w / 2, cy - 4, w, 9, 4, ROJO);
+        mini(g, s, cx - anchoMini(s) / 2, cy - 2, BLANCO);
     }
 
     public static boolean dentro(double mx, double my, int x, int y, int w, int h) {
