@@ -3,6 +3,8 @@ package com.nova3.movil;
 import com.nova3.Nova3;
 import com.nova3.movil.apps.Ajustes;
 import com.nova3.movil.apps.Reloj;
+import com.nova3.movil.chats.Agenda;
+import com.nova3.movil.chats.Chats;
 import com.nova3.movil.datos.DatosMovil;
 import com.nova3.movil.linterna.Linterna;
 import com.nova3.movil.red.MovilRed;
@@ -64,6 +66,8 @@ public final class Movil {
         Reloj.registrar();
         Linterna.registrar();
         Ajustes.registrar();
+        Agenda.registrar();
+        Chats.registrar();
     }
 
     /** Si el jugador lleva un móvil encima: en el inventario o en la mano secundaria. */
