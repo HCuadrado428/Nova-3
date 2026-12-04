@@ -83,6 +83,8 @@ jobs:
           cp -r run/screenshots /tmp/sal/ 2>/dev/null || true
           cp run/prueba_nova3.txt /tmp/sal/ 2>/dev/null || true
           cp run/logs/latest.log /tmp/sal/ 2>/dev/null || true
+          # el .jar del mod, para poder bajarlo con git (los artefactos no siempre se pueden descargar)
+          cp run/mods/nova3-*.jar /tmp/sal/ 2>/dev/null || true
           cp -r run/crash-reports /tmp/sal/ 2>/dev/null || true
           echo "${{ github.sha }}" > /tmp/sal/commit.txt
           cd /tmp/sal && git init -q && git checkout -q -b "$RAMA"
