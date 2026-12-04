@@ -1495,6 +1495,12 @@ final class Pasos {
 
         // muy lejos y con muchas regiones a la vista: las texturas no se sueltan y rehacen sin parar
         sin("mapa_lejos_abrir", 20, () -> {
+            // de pie en el escenario, en creativo y con el móvil (el paso del GPS de antes puede dejarle cayendo)
+            enServidor(sp -> {
+                sp.setGameMode(GameType.CREATIVE);
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+            });
             PruebaCI.comprobar("dos mundos que solo cambian en mayúsculas y acentos van a la misma carpeta",
                     !com.nova3.client.movil.mapa.Explorado.nombreCarpeta("mundo_Árbol").equals(com.nova3.client.movil.mapa.Explorado.nombreCarpeta("mundo_arbol")));
             abrirApp("mapa");
