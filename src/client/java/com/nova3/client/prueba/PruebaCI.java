@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -86,6 +87,9 @@ public final class PruebaCI {
 
     private static void tic(Minecraft mc) {
         if (terminada || mc.player == null || mc.level == null) return;
+        // sin avisos del tutorial ni de recetas tapando las capturas
+        mc.getToasts().clear();
+        mc.getTutorial().setStep(TutorialSteps.NONE);
         // que MC-Runtime-Test no dé la prueba por acabada mientras sigue esto
         if (mc.player.tickCount > 60) mc.player.tickCount = 60;
         if (++ticsEnMundo < 40) return;
