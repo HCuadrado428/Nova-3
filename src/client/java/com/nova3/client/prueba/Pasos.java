@@ -1355,6 +1355,7 @@ final class Pasos {
                             && com.nova3.movil.fotos.DatosFotos.de(sp.server).foto(miFoto) != null));
             Minecraft.getInstance().setScreen(null);
         });
+    }
 
     // ------------------------------------------------------------------ mapa, ubicación y GPS (capturas 160 a 189)
 
