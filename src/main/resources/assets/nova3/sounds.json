@@ -24,5 +24,17 @@
       "nova3:pel_pof"
     ],
     "subtitle": "subtitles.nova3.pel_pof"
+  },
+  "movil_clic": {
+    "sounds": [
+      "nova3:movil_clic"
+    ],
+    "subtitle": "subtitles.nova3.movil_clic"
+  },
+  "movil_alarma": {
+    "sounds": [
+      "nova3:movil_alarma"
+    ],
+    "subtitle": "subtitles.nova3.movil_alarma"
   }
 }

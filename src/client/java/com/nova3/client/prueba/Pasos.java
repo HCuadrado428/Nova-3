@@ -1,5 +1,8 @@
 package com.nova3.client.prueba;
 
+import com.nova3.client.movil.MovilCliente;
+import com.nova3.movil.Movil;
+import com.nova3.movil.MovilItem;
 import com.nova3.peluches.PeluchePersonaBlock;
 import com.nova3.peluches.PelucheVueloEntity;
 import com.nova3.peluches.Peluches;
@@ -32,6 +35,7 @@ final class Pasos {
     static void definir() {
         escenario();
         peluches();
+        movil();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -108,5 +112,35 @@ final class Pasos {
         });
 
         sin("cerrar_inventario", 5, () -> Minecraft.getInstance().setScreen(null));
+    }
+
+    // ------------------------------------------------------------------ el móvil
+
+    private static ItemStack movilDeColor(net.minecraft.world.item.DyeColor tinte) {
+        ItemStack m = new ItemStack(Movil.MOVIL);
+        if (tinte != null) m.getOrCreateTag().putInt(MovilItem.COLOR, MovilItem.colorDeTinte(tinte));
+        return m;
+    }
+
+    private static void movil() {
+        // en la mano y en la barra: el modelo y los colores de la carcasa
+        paso("10_movil_en_la_mano", 20, () -> enServidor(sp -> {
+            sp.getInventory().clearContent();
+            sp.getInventory().setItem(0, movilDeColor(null));
+            sp.getInventory().setItem(1, movilDeColor(net.minecraft.world.item.DyeColor.RED));
+            sp.getInventory().setItem(2, movilDeColor(net.minecraft.world.item.DyeColor.LIGHT_BLUE));
+            sp.getInventory().setItem(3, movilDeColor(net.minecraft.world.item.DyeColor.WHITE));
+            sp.getInventory().selected = 0;
+            mirar(sp, 0.0F);
+        }));
+
+        paso("11_movil_inicio", 10, () -> {
+            PruebaCI.comprobar("el servidor no ha mandado las apps activas", !MovilCliente.APPS_ACTIVAS.isEmpty());
+            MovilCliente.abrir(MovilItem.COLOR_BASE);
+        });
+
+        paso("12_movil_rojo", 10, () -> MovilCliente.abrir(MovilItem.colorDeTinte(net.minecraft.world.item.DyeColor.RED)));
+
+        sin("cerrar_movil", 5, () -> Minecraft.getInstance().setScreen(null));
     }
 }

@@ -1,5 +1,6 @@
 package com.nova3.client;
 
+import com.nova3.client.movil.MovilCliente;
 import com.nova3.client.peluches.PeluchesCliente;
 import com.nova3.client.prueba.PruebaCI;
 import net.fabricmc.api.ClientModInitializer;
@@ -9,6 +10,7 @@ public class Nova3Cliente implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        MovilCliente.registrar();
         PeluchesCliente.registrar();
         // la prueba automática de la CI: solo con -Dnova3.prueba=true
         PruebaCI.registrar();
