@@ -148,6 +148,7 @@ public class ChatsPruebas implements FabricGameTest {
     }
 
     private static void decir(ServerPlayer j, Chat c, String texto) {
+        Chats.reiniciarTopes();
         pedir(j, "enviar", x -> {
             x.writeVarInt(c.id);
             x.writeUtf(texto);
@@ -155,6 +156,7 @@ public class ChatsPruebas implements FabricGameTest {
     }
 
     private static void decir(ServerPlayer j, int chat, String texto) {
+        Chats.reiniciarTopes();
         pedir(j, "enviar", x -> {
             x.writeVarInt(chat);
             x.writeUtf(texto);

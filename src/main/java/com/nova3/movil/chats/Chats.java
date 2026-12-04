@@ -244,6 +244,11 @@ public final class Chats {
     /** Por jugador: en qué segundo del servidor escribió por última vez y cuántos mensajes lleva en él. */
     private static final Map<UUID, long[]> ESCRITOS = new HashMap<>();
 
+    /** Pone a cero los topes de mensajes por segundo (para las pruebas, que escriben muchos seguidos). */
+    public static void reiniciarTopes() {
+        ESCRITOS.clear();
+    }
+
     private static boolean dentroDelTope(ServerPlayer a) {
         long segundo = a.server.getTickCount() / 20;
         long[] suyo = ESCRITOS.computeIfAbsent(a.getUUID(), u -> new long[2]);
