@@ -96,25 +96,25 @@ public class VistaFoto extends Vista {
         if (confirmando) confirmacion(g, mx, my);
     }
 
-    private static final int CARTA_Y = 70, CARTA_H = 66, B_Y = CARTA_Y + CARTA_H - 22, B_W = 52;
+    private static final int CARTA_Y = 70, CARTA_H = 66, B_Y = CARTA_Y + CARTA_H - 22, B_W = 52, B_NO = 11, B_SI = W - 11 - B_W;
 
     private void confirmacion(GuiGraphics g, int mx, int my) {
         Ui.rect(g, 0, 0, W, H, 0xB0000000);
-        Ui.redondo(g, 8, CARTA_Y, W - 16, CARTA_H, 7, Ui.TARJETA);
+        Ui.redondo(g, 5, CARTA_Y, W - 10, CARTA_H, 7, Ui.TARJETA);
         Ui.centrado(g, I18n.get("movil.nova3.fotos.borrar_pregunta"), W / 2, CARTA_Y + 9, Ui.TEXTO);
         Ui.miniCentrado(g, Ui.cortarMini(I18n.get("movil.nova3.fotos.borrar_aviso"), W - 26), W / 2, CARTA_Y + 24, Ui.TEXTO2);
-        boolean enNo = Ui.dentro(mx, my, 14, B_Y, B_W, 16), enSi = Ui.dentro(mx, my, W - 14 - B_W, B_Y, B_W, 16);
-        BancoUi.boton(g, 14, B_Y, B_W, 16, I18n.get("movil.nova3.fotos.cancelar"), enNo ? 0xFF34404C : Ui.LINEA, Ui.TEXTO);
-        BancoUi.boton(g, W - 14 - B_W, B_Y, B_W, 16, I18n.get("movil.nova3.fotos.borrar"), enSi ? BancoUi.aclarar(Ui.ROJO) : Ui.ROJO, Ui.BLANCO);
+        boolean enNo = Ui.dentro(mx, my, B_NO, B_Y, B_W, 16), enSi = Ui.dentro(mx, my, B_SI, B_Y, B_W, 16);
+        BancoUi.boton(g, B_NO, B_Y, B_W, 16, I18n.get("movil.nova3.fotos.cancelar"), enNo ? 0xFF34404C : Ui.LINEA, Ui.TEXTO);
+        BancoUi.boton(g, B_SI, B_Y, B_W, 16, I18n.get("movil.nova3.fotos.borrar"), enSi ? BancoUi.aclarar(Ui.ROJO) : Ui.ROJO, Ui.BLANCO);
     }
 
     @Override
     public boolean clic(double mx, double my, int boton) {
         if (confirmando) {
-            if (Ui.dentro(mx, my, 14, B_Y, B_W, 16)) {
+            if (Ui.dentro(mx, my, B_NO, B_Y, B_W, 16)) {
                 Ui.clic();
                 confirmando = false;
-            } else if (Ui.dentro(mx, my, W - 14 - B_W, B_Y, B_W, 16)) {
+            } else if (Ui.dentro(mx, my, B_SI, B_Y, B_W, 16)) {
                 Ui.clic();
                 confirmando = false;
                 FotosCliente.borrar(id);

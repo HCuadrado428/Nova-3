@@ -85,6 +85,9 @@ public final class Fotos {
     public static BiPredicate<ServerPlayer, DatosFotos.Foto> verTambien = (j, f) -> false;
 
     private static final SecureRandom AZAR = new SecureRandom();
+    /** Cuántas fotos se están leyendo del disco para cada jugador, y cuántas puede tener a la vez. */
+    private static final java.util.Map<UUID, Integer> LEYENDO = new java.util.HashMap<>();
+    private static final int LECTURAS_A_LA_VEZ = 4;
 
     public static void registrar() {
         Config.SERVIDOR.definirEntero(POR_JUGADOR, 200, 1, 2000, "Fotos: cuántas fotos puede tener guardadas cada jugador. Al llegar, tiene que borrar alguna para hacer más.");
@@ -102,7 +105,10 @@ public final class Fotos {
         MovilRed.alRecibir(APP.id(), "mandar", (j, b) -> mandar(j, b.readUtf(LARGO_ID), b.readVarInt()));
 
         ServerLifecycleEvents.SERVER_STARTED.register(DatosFotos::de);
-        ServerLifecycleEvents.SERVER_STOPPED.register(s -> DatosFotos.cerrar());
+        ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
+            DatosFotos.cerrar();
+            LEYENDO.clear();
+        });
         ServerTickEvents.END_SERVER_TICK.register(DatosFotos::volcar);
     }
 
@@ -285,7 +291,12 @@ public final class Fotos {
             return;
         }
         String clave = (entera ? "f:" : "m:") + id;
-        if (Bajadas.pendiente(j.getUUID(), APP.id(), clave)) return;
+        UUID quien = j.getUUID();
+        if (Bajadas.pendiente(quien, APP.id(), clave)) return;
+        // ni se lee del disco lo que no va a caber en su cola, ni más de unas pocas lecturas a la vez por jugador
+        int tamano = entera ? DatosFotos.de(j.server).foto(id).bytes : MINI_BYTES;
+        if (Bajadas.enCola(quien) + tamano > Bajadas.MAX_EN_COLA || LEYENDO.getOrDefault(quien, 0) >= LECTURAS_A_LA_VEZ) return;
+        LEYENDO.merge(quien, 1, Integer::sum);
         MinecraftServer s = j.server;
         Path ruta = archivo(s, id, !entera);
         fondo.execute(() -> {
@@ -297,6 +308,7 @@ public final class Fotos {
             }
             byte[] leidos = datos;
             alHilo(s, () -> {
+                LEYENDO.computeIfPresent(quien, (u, n) -> n <= 1 ? null : n - 1);
                 if (leidos == null || leidos.length == 0) noHay(j, id);
                 else Bajadas.mandar(j, APP.id(), clave, leidos);
             });
