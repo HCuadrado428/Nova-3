@@ -1,5 +1,8 @@
 package com.nova3;
 
+import com.nova3.peluches.Peluches;
+import com.nova3.registro.Pestanas;
+import com.nova3.registro.Sonidos;
 import net.fabricmc.api.ModInitializer;
 import net.minecraft.resources.ResourceLocation;
 import org.slf4j.Logger;
@@ -21,6 +24,10 @@ public class Nova3 implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        Sonidos.registrar();
+        Peluches.registrar();
+        // las pestañas, siempre después de los objetos que enseñan
+        Pestanas.registrar();
         LOG.info("Nova 3 cargado");
     }
 }
