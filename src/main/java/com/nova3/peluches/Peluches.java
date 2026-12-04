@@ -4,8 +4,11 @@ import com.nova3.Nova3;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -45,6 +48,18 @@ public final class Peluches {
     /** El id de registro de un peluche. */
     public static String id(String nombre) {
         return "peluche_" + nombre;
+    }
+
+    /** Si eso es un peluche del staff. */
+    public static boolean esPeluche(ItemStack st) {
+        return !st.isEmpty() && st.getItem() instanceof PeluchePersonaItem;
+    }
+
+    /** Si el jugador lleva algún peluche encima: en el inventario, en la cabeza o en la mano secundaria. */
+    public static boolean llevaPeluche(Player j) {
+        for (ItemStack st : j.getInventory().items)
+            if (esPeluche(st)) return true;
+        return esPeluche(j.getItemBySlot(EquipmentSlot.HEAD)) || esPeluche(j.getOffhandItem());
     }
 
     public static void registrar() {
