@@ -286,8 +286,11 @@ public class MapaPruebas implements FabricGameTest {
             comprobar(r.hasta() == ahora[0] + 15 * 60_000L, "no dura 15 minutos");
             comprobar(de(enviado, a, "mias").size() == 1, "a quien comparte no le llega su lista");
             comprobar(cuantos(enviado, otro) == 0 && cuantos(enviado, sin) == 0, "a otros les llega mi ubicación");
-            for (int m : Ubicacion.DURACIONES) comprobar(compartir(a, b.getUUID(), m), "no se puede alargar a " + m + " minutos");
-            comprobar(DatosMapa.de(a.server).compartida(a.getUUID(), b.getUUID()).hasta == ahora[0] + 60 * 60_000L, "no se alarga");
+            // cambiar la duración (las tres de la lista valen): cuenta desde ahora
+            for (int m : new int[]{30, 60, 15}) {
+                comprobar(compartir(a, b.getUUID(), m), "no se puede cambiar a " + m + " minutos");
+                comprobar(DatosMapa.de(a.server).compartida(a.getUUID(), b.getUUID()).hasta == ahora[0] + m * 60_000L, "no se cambia a " + m);
+            }
 
             // quien está desconectado pero llevaba móvil también está en la agenda
             UUID fuera = id("co_fuera");

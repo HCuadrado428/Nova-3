@@ -102,7 +102,7 @@ public class VistaUbicacion extends Vista {
         }
         int j = (int) Math.floor((y - ySegunda - TITULO) / FILA);
         if (y >= ySegunda + TITULO && j >= 0 && j < mias.size()) {
-            double fy = lista.origenY() + ySegunda + TITULO + j * FILA;
+            int fy = lista.origenY() + ySegunda + TITULO + j * FILA;
             if (Ui.dentro(mx, my, W - 40, fy + 5, 34, 14)) {
                 Ui.clic();
                 MapaCliente.parar(mias.get(j).a());
