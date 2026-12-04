@@ -136,8 +136,8 @@ bloque, su objeto, su modelo y su textura, traídos de Miscelánea. Comportamien
 - El modid (llamada mía: `nova3`).
 - Cómo se pasan los eventos de Forge que usan los peluches a sus equivalentes de Fabric.
 
-## Preguntas abiertas para fases posteriores
+## Decidido para fases posteriores
 
-- **Datos de Miscelánea**: ¿el servidor sigue con el mismo mundo y hay que conservar saldos del banco, chats o
-  fotos, o Nova 3 empieza de cero? (Afecta a las fases 3 a 6.)
+- **Nova 3 empieza de cero** (dueño, 2026-12-04): no se traen saldos, chats, fotos ni ningún otro dato de Miscelánea.
+  No hace falta ningún conversor ni compatibilidad con sus archivos.
 - Herramientas de admin: ronda propia.
