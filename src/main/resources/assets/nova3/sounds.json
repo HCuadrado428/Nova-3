@@ -42,5 +42,11 @@
       "nova3:movil_mensaje"
     ],
     "subtitle": "subtitles.nova3.movil_mensaje"
+  },
+  "movil_foto": {
+    "sounds": [
+      "nova3:movil_foto"
+    ],
+    "subtitle": "subtitles.nova3.movil_foto"
   }
 }

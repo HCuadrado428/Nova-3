@@ -1,6 +1,8 @@
 package com.nova3.client.movil.chats;
 
 import com.nova3.client.movil.MovilCliente;
+import com.nova3.client.movil.fotos.FotosCliente;
+import com.nova3.client.movil.fotos.VistaFoto;
 import com.nova3.client.movil.Vista;
 import com.nova3.client.movil.ui.CampoTexto;
 import com.nova3.client.movil.ui.Lista;
@@ -8,6 +10,7 @@ import com.nova3.client.movil.ui.Ui;
 import com.nova3.movil.chats.Chats;
 import com.nova3.movil.chats.Mensaje;
 import com.nova3.movil.chats.Resumen;
+import com.nova3.movil.fotos.Fotos;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
@@ -27,6 +30,8 @@ public class VistaChat extends Vista {
 
     private static final int ANCHO_TEXTO = 92, HUECO = 4, ALTO_ANTERIORES = 16, CAJA = 16;
     private static final int MIA = 0xFF1F5E43, AJENA = 0xFF222C36, HORA_MIA = 0xFF9AD9BC;
+    /** Lo que mide una foto dentro de su burbuja (de ancho, y de alto como mucho), y el glifo de foto. */
+    private static final int FOTO_ANCHO = 90, FOTO_ALTO = 112, G_FOTO = 17;
 
     /** Un mensaje ya partido en líneas y medido, para no rehacerlo en cada fotograma. */
     private static final class Burbuja {
@@ -34,28 +39,66 @@ public class VistaChat extends Vista {
         final boolean mia, conNombre;
         final List<FormattedCharSequence> lineas;
         final String hora;
+        /** La foto que lleva (su id), o null; y lo que mide dentro de la burbuja. */
+        final String foto;
+        final int fotoW, fotoH;
         final int ancho, alto;
+        /** Dónde se dibujó por última vez (para saber qué se toca). */
+        int x, y = -10000;
 
         Burbuja(Mensaje m, boolean grupo) {
             this.m = m;
             mia = m.autor().equals(ChatsCliente.yo());
             conNombre = grupo && !mia;
-            lineas = Ui.fuente().split(Component.literal(m.texto()), ANCHO_TEXTO);
+            foto = m.tipoAdjunto().equals(Fotos.TIPO) ? m.adjunto().getString("id") : null;
+            if (foto != null) {
+                // la foto ocupa lo ancho de la burbuja; de alto, lo que le toque, sin pasarse
+                int fw = m.adjunto().getInt("ancho"), fh = m.adjunto().getInt("alto");
+                fotoW = FOTO_ANCHO;
+                fotoH = fw <= 0 || fh <= 0 ? FOTO_ANCHO : Math.max(44, Math.min(FOTO_ALTO, Math.round(FOTO_ANCHO * fh / (float) fw)));
+            } else {
+                fotoW = 0;
+                fotoH = 0;
+            }
+            lineas = foto != null && m.texto().isEmpty() ? List.of() : Ui.fuente().split(Component.literal(m.texto()), ANCHO_TEXTO);
             hora = Gente.hora(m.cuando());
             int w = Ui.anchoMini(hora);
             for (FormattedCharSequence l : lineas) w = Math.max(w, Ui.fuente().width(l));
             if (conNombre) w = Math.max(w, Math.min(ANCHO_TEXTO, Ui.ancho(m.nombre())));
-            ancho = w + 10;
-            alto = 4 + (conNombre ? 10 : 0) + lineas.size() * 9 + 9;
+            if (foto != null) {
+                ancho = fotoW + 6;
+                alto = 3 + (conNombre ? 11 : 0) + fotoH + 2 + lineas.size() * 9 + 9;
+            } else {
+                ancho = w + 10;
+                alto = 4 + (conNombre ? 10 : 0) + lineas.size() * 9 + 9;
+            }
+        }
+
+        boolean tocaFoto(double mx, double my) {
+            if (foto == null) return false;
+            int fy = y + 3 + (conNombre ? 11 : 0);
+            return Ui.dentro(mx, my, x + 3, fy, fotoW, fotoH);
         }
 
         void dibujar(GuiGraphics g, int y) {
             int x = mia ? W - 5 - ancho : 5;
+            this.x = x;
+            this.y = y;
             Ui.redondo(g, x, y, ancho, alto, 5, mia ? MIA : AJENA);
-            int ty = y + 4;
+            int ty = y + (foto != null ? 3 : 4);
             if (conNombre) {
-                Ui.texto(g, Ui.cortar(m.nombre(), ANCHO_TEXTO), x + 5, ty, Gente.color(m.nombre()));
-                ty += 10;
+                Ui.texto(g, Ui.cortar(m.nombre(), foto != null ? fotoW - 2 : ANCHO_TEXTO), x + (foto != null ? 4 : 5), ty + (foto != null ? 1 : 0), Gente.color(m.nombre()));
+                ty += foto != null ? 11 : 10;
+            }
+            if (foto != null) {
+                FotosCliente.Imagen im = FotosCliente.imagen(foto, FotosCliente.Forma.MINI);
+                if (im != null) im.llenar(g, x + 3, ty, fotoW, fotoH);
+                else {
+                    Ui.rect(g, x + 3, ty, fotoW, fotoH, 0xFF151B21);
+                    if (FotosCliente.noHay(foto)) Ui.centrado(g, I18n.get("movil.nova3.fotos.borrada"), x + 3 + fotoW / 2, ty + fotoH / 2 - 4, Ui.TEXTO2);
+                    else Ui.glifo(g, G_FOTO, x + 3 + fotoW / 2 - 4, ty + fotoH / 2 - 4, 0xFF3A4652);
+                }
+                ty += fotoH + 2;
             }
             for (FormattedCharSequence l : lineas) {
                 g.drawString(Ui.fuente(), l, x + 5, ty, Ui.TEXTO, false);
@@ -173,6 +216,7 @@ public class VistaChat extends Vista {
             }
             for (Burbuja b : bs) {
                 if (y + b.alto >= ARRIBA && y <= ARRIBA + alto) b.dibujar(g, y);
+                else b.y = -10000;
                 y += b.alto + HUECO;
             }
         });
@@ -214,6 +258,13 @@ public class VistaChat extends Vista {
         Resumen r = resumen();
         if (r == null) return false;
         if (lista.dentro(mx, my)) {
+            for (Burbuja b : burbujas.values()) {
+                if (!b.tocaFoto(mx, my) || !ChatsCliente.conversacion(chat).mensajes.containsKey(b.m.n())) continue;
+                Ui.clic();
+                int w = b.m.adjunto().getInt("ancho"), h = b.m.adjunto().getInt("alto");
+                movil.abrir(new VistaFoto(b.foto, w, h, b.m.cuando(), false, b.mia ? I18n.get("movil.nova3.chats.tu") : b.m.nombre()));
+                return true;
+            }
             if (ChatsCliente.conversacion(chat).hayMas && Ui.dentro(mx, my, W / 2 - 46, lista.origenY() + HUECO, 92, 12)) {
                 Ui.clic();
                 pedirAnteriores();

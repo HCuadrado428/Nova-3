@@ -19,9 +19,10 @@ import java.util.UUID;
  * @param ultimoAutor  quién escribió el último mensaje (null si el chat está vacío)
  * @param ultimoNombre cómo se llama
  * @param ultimoTexto  el principio del último mensaje
+ * @param ultimoTipo   lo que llevaba pegado el último mensaje ({@code "foto"}...), o {@code ""}
  */
 public record Resumen(int id, boolean grupo, String nombre, UUID quien, int miembros, boolean activo, int sinLeer,
-                      long orden, UUID ultimoAutor, String ultimoNombre, String ultimoTexto) {
+                      long orden, UUID ultimoAutor, String ultimoNombre, String ultimoTexto, String ultimoTipo) {
 
     public void escribir(FriendlyByteBuf b) {
         b.writeVarInt(id);
@@ -37,6 +38,7 @@ public record Resumen(int id, boolean grupo, String nombre, UUID quien, int miem
             b.writeUUID(ultimoAutor);
             b.writeUtf(ultimoNombre);
             b.writeUtf(ultimoTexto);
+            b.writeUtf(ultimoTipo);
         }
     }
 
@@ -49,7 +51,7 @@ public record Resumen(int id, boolean grupo, String nombre, UUID quien, int miem
         boolean activo = b.readBoolean();
         int sinLeer = b.readVarInt();
         long orden = b.readLong();
-        if (!b.readBoolean()) return new Resumen(id, grupo, nombre, quien, miembros, activo, sinLeer, orden, null, "", "");
-        return new Resumen(id, grupo, nombre, quien, miembros, activo, sinLeer, orden, b.readUUID(), b.readUtf(), b.readUtf());
+        if (!b.readBoolean()) return new Resumen(id, grupo, nombre, quien, miembros, activo, sinLeer, orden, null, "", "", "");
+        return new Resumen(id, grupo, nombre, quien, miembros, activo, sinLeer, orden, b.readUUID(), b.readUtf(), b.readUtf(), b.readUtf());
     }
 }
