@@ -45,15 +45,37 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Ajustes** | Fondo de pantalla |
 | **Agenda** | Sale sola: todo el que lleva un móvil en el inventario, conectado o no. Tocar a alguien abre su chat |
 | **Chats** | Mensajes entre dos y grupos (crearlos, salirse y, quien lo creó, añadir y quitar gente). Avisa con sonido, un cartel y el número de sin leer en el icono |
+| **Banco** | Tu saldo, tus movimientos y Bizum a cualquiera de tu agenda (mira «Banco, Bizum y cajero») |
 
-La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (banco,
-cámara, Minegram, mapa y llamadas) irán llegando.
+La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (cámara,
+Minegram, mapa y llamadas) irán llegando.
 
 Los chats y la agenda se guardan también en el servidor, en su propio archivo (`data/nova3_chats.dat`). Quien no lleva
 móvil no sale en la agenda; quien sale del servidor con el móvil encima sigue saliendo como «desconectado» y se le
 pueden dejar mensajes. Si la otra persona de un chat se queda sin móvil, el chat se pone en gris y no se le puede
 escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer al arrancar, se guarda una copia al lado
 (`.roto-<fecha>`) antes de empezar de cero.
+
+## Banco, Bizum y cajero
+
+El dinero son **esmeraldas**: una esmeralda vale 1 y un bloque de esmeralda, 9. Cada jugador tiene un saldo guardado
+en el servidor.
+
+- **Cajero automático** (6 lingotes de hierro alrededor de un panel de cristal, redstone y un lingote de oro, en
+  columna). Clic derecho y, en su pantalla, tecleas un importe y eliges **Ingresar** o **Retirar**, o usas **Ingresar
+  todo** / **Retirar todo**. Es el único sitio donde las esmeraldas se convierten en saldo y al revés, y no hace falta
+  móvil. Solo funciona delante de él.
+- Al retirar da los menos objetos posibles; **lo que no te cabe se queda en tu saldo** (nunca cae al suelo). Solo
+  cuentan las esmeraldas corrientes de tu inventario: una con nombre no se toca.
+- **App Banco** del móvil: el saldo, los movimientos y **Bizum** a cualquiera de tu agenda, conectado o no, con
+  concepto. Quien lo recibe tiene su aviso. El móvil solo mueve saldo, no esmeraldas.
+- **Qué comprueba el servidor:** todo. El cliente solo pide; el servidor mira tu inventario de verdad en cada
+  operación, que sigues delante del cajero y que el importe vale. Ningún saldo baja de cero ni pasa de 999.999.999.999.
+- **Para admins:** cada movimiento queda en el registro del servidor con el prefijo `[Banco]`. Los saldos y los
+  historiales están en `data/nova3_banco.dat`, dentro del mundo, aparte de los demás archivos del mod; si no se
+  pudiera leer al arrancar, se guarda una copia al lado (`.roto-<fecha>`). A un admin en vanish se le puede hacer un
+  Bizum como a cualquier desconectado, sin que nada lo delate. Ver y cambiar saldos desde el panel llegará más adelante
+  (el código ya tiene la puerta: `Banco.saldo`, `Banco.mover`, `Banco.historial`).
 
 ## Panel de admins
 
@@ -90,6 +112,9 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - Los límites de los chats: largo de un mensaje (`movil.chats.mensaje_largo`, 256), mensajes guardados por chat
   (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
   (`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20).
+- El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
+  (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
+  los cajeros (`banco.cajero.activo`).
 
 ## Compilar desde el código
 

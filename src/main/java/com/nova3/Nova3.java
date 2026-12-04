@@ -2,6 +2,7 @@ package com.nova3;
 
 import com.nova3.admin.Panel;
 import com.nova3.admin.Vanish;
+import com.nova3.banco.Banco;
 import com.nova3.config.Config;
 import com.nova3.movil.chats.Agenda;
 import com.nova3.movil.chats.Chats;
@@ -40,6 +41,7 @@ public class Nova3 implements ModInitializer {
         Pestanas.registrar();
         // cada sistema mete sus objetos en la pestaña: salen en este orden
         Movil.registrar();
+        Banco.registrar();
         Peluches.registrar();
         Panel.registrar();
         PelucheEventos.registrar();

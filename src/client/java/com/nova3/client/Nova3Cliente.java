@@ -2,6 +2,7 @@ package com.nova3.client;
 
 import com.nova3.client.admin.PanelCliente;
 import com.nova3.client.admin.SeccionesBase;
+import com.nova3.client.banco.BancoCliente;
 import com.nova3.client.movil.MovilCliente;
 import com.nova3.client.movil.apps.AppsBase;
 import com.nova3.client.peluches.PeluchesCliente;
@@ -17,6 +18,7 @@ public class Nova3Cliente implements ClientModInitializer {
         SeccionesBase.registrar();
         MovilCliente.registrar();
         AppsBase.registrar();
+        BancoCliente.registrar();
         PeluchesCliente.registrar();
         // la prueba automática de la CI: solo con -Dnova3.prueba=true
         PruebaCI.registrar();

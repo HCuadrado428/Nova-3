@@ -24,6 +24,7 @@ CLAVES = (
     + [f"subtitles.nova3.{s}" for s in SONIDOS]
     + ["item.nova3.movil", "item.nova3.movil.ayuda1", "item.nova3.movil.ayuda2", "key.nova3.movil", "key.categories.nova3"]
     + [f"movil.nova3.luna{i}" for i in range(8)]
+    + ["block.nova3.cajero", "movil.nova3.app.banco", "banco.nova3.miles"]
 )
 
 fallos = []
@@ -111,6 +112,21 @@ def comprobar_movil():
         leer(DATA / "recipes" / f"{receta}.json")
 
 
+def comprobar_cajero():
+    visto = set()
+    estados = leer(ASSETS / "blockstates" / "cajero.json")
+    if estados is not None:
+        for variante in estados.get("variants", {}).values():
+            comprobar_modelo(variante.get("model", ""), visto)
+    comprobar_modelo("nova3:item/cajero", visto)
+    leer(DATA / "recipes" / "cajero.json")
+    botin = leer(DATA / "loot_tables" / "blocks" / "cajero.json")
+    if botin is not None:
+        nombres = [e.get("name") for p in botin.get("pools", []) for e in p.get("entries", [])]
+        if nombres != ["nova3:cajero"]:
+            fallo(f"loot_tables/blocks/cajero.json: tiene que soltar nova3:cajero, suelta {nombres}")
+
+
 def comprobar_sonidos():
     sonidos = leer(ASSETS / "sounds.json")
     if sonidos is None:
@@ -152,6 +168,7 @@ def main():
     for n in PELUCHES:
         comprobar_peluche(n)
     comprobar_movil()
+    comprobar_cajero()
     comprobar_sonidos()
     comprobar_idiomas()
     comprobar_sin_miscelanea()

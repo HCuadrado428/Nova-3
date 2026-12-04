@@ -38,6 +38,7 @@ final class Pasos {
         admin();
         movil();
         chats();
+        banco();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -496,5 +497,174 @@ final class Pasos {
             abrirApp("chats");
         });
         sin("cerrar_chats", 5, () -> Minecraft.getInstance().setScreen(null));
+    }
+
+    // ------------------------------------------------------------------ banco, Bizum y cajero (capturas 70 a 84)
+
+    /** El saldo con el que empieza la prueba del banco (lo deja apuntado el paso que prepara los datos). */
+    private static volatile long saldoInicial = -1;
+
+    /** Toca un punto de la pantalla del cajero, dado desde la esquina de su marco (300×190, centrado). */
+    private static void tocarCajero(int x, int y) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof com.nova3.client.banco.CajeroScreen c)) throw new IllegalStateException("la pantalla del cajero no está abierta");
+        c.mouseClicked((c.width - 300) / 2.0 + x, (c.height - 190) / 2.0 + y, 0);
+    }
+
+    private static void teclearCajero(String cifras) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof com.nova3.client.banco.CajeroScreen c)) throw new IllegalStateException("la pantalla del cajero no está abierta");
+        for (char x : cifras.toCharArray()) c.charTyped(x, 0);
+    }
+
+    private static void saldoEnServidor(long esperado) {
+        enServidor(sp -> {
+            long hay = com.nova3.banco.Banco.saldo(sp.server, sp.getUUID());
+            PruebaCI.comprobar("el saldo debería ser " + (saldoInicial + esperado) + " y es " + hay, hay == saldoInicial + esperado);
+        });
+    }
+
+    private static void banco() {
+        final int w = com.nova3.client.movil.Vista.W, arriba = com.nova3.client.movil.Vista.ARRIBA;
+
+        // una pared con tres cajeros (de frente y de lado), dinero en el inventario y movimientos con la gente de los chats
+        sin("banco_preparar", 115, () -> {
+            Minecraft.getInstance().setScreen(null);
+            enServidor(sp -> {
+                ServerLevel l = sp.serverLevel();
+                net.minecraft.server.MinecraftServer s = sp.server;
+                BlockPos o = origen(sp);
+                for (int x = -4; x <= 4; x++) {
+                    for (int z = -5; z <= -2; z++) for (int y = 0; y < 3; y++) l.setBlockAndUpdate(o.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    for (int y = 0; y < 3; y++) l.setBlockAndUpdate(o.offset(x, y, -3), Blocks.QUARTZ_BRICKS.defaultBlockState());
+                }
+                net.minecraft.core.Direction[] hacia = {net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.WEST};
+                for (int i = 0; i < 3; i++)
+                    l.setBlockAndUpdate(o.offset((i - 1) * 2, 0, -2), com.nova3.banco.Cajero.BLOQUE.defaultBlockState()
+                            .setValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING, hacia[i]));
+
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                sp.getInventory().setItem(1, new ItemStack(net.minecraft.world.item.Items.EMERALD, 40));
+                sp.getInventory().setItem(2, new ItemStack(net.minecraft.world.item.Items.EMERALD_BLOCK, 12));
+                sp.getInventory().selected = 8;
+                com.nova3.movil.chats.Agenda.revisar(sp);
+
+                java.util.UUID yo = sp.getUUID(), ana = persona("Ana"), beto = persona("Beto"), carla = persona("Carla"), largo = persona("NombreLarguisimo");
+                for (java.util.UUID quien : new java.util.UUID[]{ana, beto, carla, largo}) com.nova3.banco.Banco.mover(s, quien, 100000, "prueba");
+                com.nova3.banco.Banco.transferir(s, ana, yo, 9000, "Los diamantes de la mina");
+                com.nova3.banco.Banco.transferir(s, beto, yo, 3200, "Mi parte de la granja");
+                com.nova3.banco.Banco.transferir(s, yo, carla, 150, "Antorchas");
+                com.nova3.banco.Banco.transferir(s, largo, yo, 64, "Un concepto larguísimo que no cabe");
+                for (int i = 1; i <= 18; i++) {
+                    if (i % 2 == 0) com.nova3.banco.Banco.transferir(s, ana, yo, 10 + i * 3, "Trueque " + i);
+                    else com.nova3.banco.Banco.transferir(s, yo, beto, 10 + i * 3, "Trueque " + i);
+                }
+                com.nova3.banco.Banco.transferir(s, yo, ana, 420, "La cena");
+                com.nova3.banco.Banco.transferir(s, carla, yo, 1500, "El caballo");
+                com.nova3.banco.Banco.transferir(s, beto, yo, 75, "");
+                com.nova3.banco.Banco.transferir(s, yo, largo, 33, "Flechas");
+                saldoInicial = com.nova3.banco.Banco.saldo(s, yo);
+                mirar(sp, 18.0F);
+            });
+        });
+
+        paso("70_cajero_bloque", 20, () -> PruebaCI.comprobar("los datos del banco no se han preparado", saldoInicial > 10000));
+        // clic derecho en el cajero de en medio: la pantalla la abre el servidor
+        paso("71_cajero_pantalla", 15, () -> enServidor(sp -> {
+            BlockPos pos = origen(sp).offset(0, 0, -2);
+            sp.serverLevel().getBlockState(pos).use(sp.serverLevel(), sp, net.minecraft.world.InteractionHand.MAIN_HAND,
+                    new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.SOUTH, pos, false));
+        }));
+        paso("72_cajero_tecleando", 8, () -> teclearCajero("125"));
+        paso("73_cajero_ingresado", 15, () -> tocarCajero(170, 150));
+        paso("74_cajero_retirado", 15, () -> {
+            saldoEnServidor(125);
+            teclearCajero("1000");
+            tocarCajero(240, 150);
+        });
+        // con el inventario lleno solo cabe lo que falta para completar un montón de esmeraldas
+        paso("75_cajero_no_cabe", 15, () -> {
+            saldoEnServidor(125 - 1000);
+            enServidor(sp -> {
+                for (int i = 1; i < 36; i++) sp.getInventory().setItem(i, new ItemStack(Blocks.COBBLESTONE, 64));
+                sp.getInventory().setItem(1, new ItemStack(net.minecraft.world.item.Items.EMERALD, 60));
+            });
+            teclearCajero("500");
+            tocarCajero(240, 150);
+        });
+        sin("cajero_cerrar", 10, () -> {
+            saldoEnServidor(125 - 1000 - 4);
+            enServidor(sp -> {
+                PruebaCI.comprobar("con el inventario lleno deberían haber cabido 4 esmeraldas", sp.getInventory().getItem(1).getCount() == 64);
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                sp.getInventory().selected = 0;
+            });
+            Minecraft.getInstance().setScreen(null);
+        });
+
+        paso("76_banco_inicio", 10, () -> {
+            PruebaCI.comprobar("al móvil no le ha llegado el saldo", com.nova3.client.banco.BancoCliente.saldo == saldoInicial + 125 - 1000 - 4);
+            PruebaCI.comprobar("no hay Bizum sin ver", com.nova3.client.banco.BancoCliente.sinVer > 0);
+            PruebaCI.comprobar("han llegado movimientos sin pedirlos", com.nova3.client.banco.BancoCliente.MOVIMIENTOS.isEmpty());
+            MovilCliente.abrir(MovilItem.COLOR_BASE);
+        });
+        paso("77_banco", 20, () -> abrirApp("banco"));
+        paso("78_banco_historial", 25, () -> {
+            var movs = com.nova3.client.banco.BancoCliente.MOVIMIENTOS;
+            PruebaCI.comprobar("la primera página debería traer " + com.nova3.banco.Banco.POR_PAGINA + " movimientos y trae " + movs.size(),
+                    movs.size() == com.nova3.banco.Banco.POR_PAGINA && com.nova3.client.banco.BancoCliente.hayMas);
+            PruebaCI.comprobar("sigue habiendo Bizum sin ver después de abrir el banco", com.nova3.client.banco.BancoCliente.sinVer == 0);
+            pantallaMovil().vista().rueda(60, 190, -500);
+        });
+        paso("79_bizum_contactos", 20, () -> {
+            var movs = com.nova3.client.banco.BancoCliente.MOVIMIENTOS;
+            PruebaCI.comprobar("al bajar deberían haber llegado los 29 movimientos y hay " + movs.size(), movs.size() == 29 && !com.nova3.client.banco.BancoCliente.hayMas);
+            pantallaMovil().vista().clic(w / 2.0, arriba + 69, 0);
+        });
+        // la primera es Ana, que está conectada; más del máximo por Bizum no se puede ni intentar
+        paso("80_bizum_no_se_puede", 10, () -> {
+            pantallaMovil().vista().clic(60, arriba + 10, 0);
+            teclear("99999");
+            pantallaMovil().vista().clic(w / 2.0, arriba + 171, 0);
+        });
+        paso("81_bizum_importe", 10, () -> {
+            PruebaCI.comprobar("un Bizum por encima del máximo pasa de la pantalla de escribir", pantallaMovil().vista() instanceof com.nova3.client.banco.VistaBizumImporte);
+            // la tecla «C» de la pantalla lo borra; el importe y el concepto, con el teclado
+            pantallaMovil().vista().clic(25, arriba + 149, 0);
+            teclear("250");
+            pantallaMovil().vista().clic(60, arriba + 72, 0);
+            teclear("Tu parte del hierro b");
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_B, 0, 0);
+            PruebaCI.comprobar("la tecla del móvil lo cierra mientras se escribe el concepto", Minecraft.getInstance().screen instanceof com.nova3.client.movil.MovilScreen);
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE, 0, 0);
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE, 0, 0);
+        });
+        paso("82_bizum_confirmar", 8, () -> pantallaMovil().vista().clic(w / 2.0, arriba + 171, 0));
+        paso("83_bizum_enviado", 20, () -> {
+            saldoEnServidor(125 - 1000 - 4);
+            pantallaMovil().vista().clic(w / 2.0, arriba + 171, 0);
+        });
+        // llega un Bizum con el móvil guardado: cartel y sonido
+        paso("84_banco_aviso", 25, () -> {
+            saldoEnServidor(125 - 1000 - 4 - 250);
+            PruebaCI.comprobar("al móvil no le ha llegado el saldo después del Bizum", com.nova3.client.banco.BancoCliente.saldo == saldoInicial + 125 - 1000 - 4 - 250);
+            // «Listo» vuelve al banco
+            pantallaMovil().vista().clic(w / 2.0, arriba + 171, 0);
+            PruebaCI.comprobar("después del Bizum no se vuelve al banco", pantallaMovil().vista() instanceof com.nova3.client.banco.VistaBanco);
+            Minecraft.getInstance().setScreen(null);
+            enServidor(sp -> {
+                var ultimo = com.nova3.banco.Banco.historial(sp.server, persona("Ana"), Long.MAX_VALUE, 1).get(0);
+                PruebaCI.comprobar("a Ana no le ha llegado el Bizum con su concepto: " + ultimo,
+                        ultimo.cantidad() == 250 && ultimo.concepto().equals("Tu parte del hierro") && sp.getUUID().equals(ultimo.otro()));
+                com.nova3.banco.Banco.transferir(sp.server, persona("Ana"), sp.getUUID(), 480, "Gracias por el pico");
+            });
+        });
+        sin("banco_fin", 5, () -> {
+            PruebaCI.comprobar("no ha salido el aviso del Bizum", com.nova3.client.movil.chats.AvisoChat.visible());
+            PruebaCI.comprobar("el aviso no deja un Bizum sin ver", com.nova3.client.banco.BancoCliente.sinVer == 1);
+            saldoEnServidor(125 - 1000 - 4 - 250 + 480);
+        });
     }
 }

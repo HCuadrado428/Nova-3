@@ -17,10 +17,18 @@ public final class AvisoChat {
     private static final int ANCHO = 156, ALTO = 28, DURACION = 100, ENTRADA = 6;
 
     private static String titulo = "", texto = "";
+    /** El icono de la app que avisa ({@code Ui.APP_*}). */
+    private static int icono = Ui.APP_CHATS;
     /** Los tics que le quedan a la vista (0 = no hay aviso). */
     private static int tics;
 
     public static void mostrar(String quien, String que) {
+        mostrar(Ui.APP_CHATS, quien, que);
+    }
+
+    /** El mismo cartel para otra app del móvil (el banco, cuando llega un Bizum), con su icono. */
+    public static void mostrar(int app, String quien, String que) {
+        icono = app;
         titulo = quien;
         texto = que;
         // si ya había uno a la vista, el nuevo lo sustituye sin volver a bajar
@@ -48,7 +56,7 @@ public final class AvisoChat {
         g.pose().translate(0, 0, 300);
         Ui.redondo(g, x - 1, y - 1, ANCHO + 2, ALTO + 2, 7, 0xFF2E3944);
         Ui.redondo(g, x, y, ANCHO, ALTO, 6, 0xFF151B22);
-        Ui.icono(g, Ui.APP_CHATS, x + 2, y + 2);
+        Ui.icono(g, icono, x + 2, y + 2);
         Ui.texto(g, Ui.cortar(titulo, ANCHO - 36), x + 31, y + 5, Ui.BLANCO);
         Ui.texto(g, Ui.cortar(texto, ANCHO - 36), x + 31, y + 16, Ui.TEXTO2);
         g.pose().popPose();
