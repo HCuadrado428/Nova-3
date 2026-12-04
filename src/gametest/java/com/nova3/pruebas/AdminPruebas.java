@@ -654,4 +654,64 @@ public class AdminPruebas implements FabricGameTest {
         });
         h.succeed();
     }
+
+    /** Un jugador de estas pruebas con móvil y ya conocido por la agenda. */
+    private static ServerPlayer conMovil(GameTestHelper h, String nombre) {
+        ServerPlayer j = jugador(h, nombre);
+        j.getInventory().clearContent();
+        j.getInventory().setItem(0, new net.minecraft.world.item.ItemStack(com.nova3.movil.Movil.MOVIL));
+        com.nova3.movil.chats.Agenda.revisar(j);
+        return j;
+    }
+
+    private static boolean saleConectado(ServerPlayer para, ServerPlayer quien) {
+        for (com.nova3.movil.chats.Contacto c : com.nova3.movil.chats.Agenda.lista(para))
+            if (c.id().equals(quien.getUUID())) return c.conectado();
+        throw new GameTestAssertException(quien.getGameProfile().getName() + " no sale en la agenda");
+    }
+
+    /** El móvil no delata a quien está en vanish: en la agenda de los demás sale como desconectado. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void enVanishLaAgendaNoTeDelata(GameTestHelper h) {
+        ServerPlayer admin = conMovil(h, "agenda_admin"), otroAdmin = conMovil(h, "agenda_otro_admin"), vecino = conMovil(h, "agenda_vecino");
+        conOps(h, Set.of(admin, otroAdmin), () -> {
+            try {
+                comprobar(saleConectado(vecino, admin), "sin vanish no sale como conectado");
+                Vanish.poner(admin, true);
+                comprobar(!saleConectado(vecino, admin), "la agenda enseña como conectado a un admin en vanish");
+                comprobar(saleConectado(otroAdmin, admin), "otro admin no le ve conectado");
+                comprobar(saleConectado(admin, vecino), "el admin en vanish no ve conectados a los demás");
+            } finally {
+                Vanish.poner(admin, false);
+            }
+        });
+        h.succeed();
+    }
+
+    /** Escribir sin parar no inunda a nadie: pasado el tope de mensajes por segundo, se ignoran. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void mensajesTienenTope(GameTestHelper h) {
+        ServerPlayer a = conMovil(h, "tope_a"), b = conMovil(h, "tope_b");
+        com.nova3.movil.chats.Chat c = com.nova3.movil.chats.Chats.abrirPrivado(a, b.getUUID());
+        comprobar(c != null, "no se abre el chat");
+        for (int i = 0; i < com.nova3.movil.chats.Chats.MENSAJES_POR_SEGUNDO; i++)
+            comprobar(com.nova3.movil.chats.Chats.enviar(a, c.id, "hola " + i), "corta antes del tope (mensaje " + i + ")");
+        comprobar(!com.nova3.movil.chats.Chats.enviar(a, c.id, "uno más"), "no corta al pasar del tope");
+        comprobar(com.nova3.movil.chats.Chats.enviar(b, c.id, "yo sí"), "el tope de uno le cuenta a otro");
+        h.succeed();
+    }
+
+    /** Que te hayan tocado en la agenda no se puede averiguar: un chat vacío no existe para el otro hasta el primer mensaje. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chatVacioNoSeDescubre(GameTestHelper h) {
+        ServerPlayer a = conMovil(h, "vacio_a"), b = conMovil(h, "vacio_b");
+        com.nova3.movil.chats.Chat c = com.nova3.movil.chats.Chats.abrirPrivado(a, b.getUUID());
+        comprobar(c != null, "no se abre el chat");
+        comprobar(!com.nova3.movil.chats.Chats.enviarMiembros(b, c.id) && !com.nova3.movil.chats.Chats.enviarPagina(b, c.id, Long.MAX_VALUE) && !com.nova3.movil.chats.Chats.marcarLeido(b, c.id),
+                "el otro puede mirar un chat vacío que le han abierto");
+        comprobar(com.nova3.movil.chats.Chats.enviarMiembros(a, c.id), "quien lo abrió no puede mirarlo");
+        comprobar(com.nova3.movil.chats.Chats.enviar(a, c.id, "hola"), "no se puede escribir");
+        comprobar(com.nova3.movil.chats.Chats.enviarMiembros(b, c.id), "con un mensaje ya, el otro sigue sin verlo");
+        h.succeed();
+    }
 }
