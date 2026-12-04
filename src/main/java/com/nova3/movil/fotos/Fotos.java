@@ -15,22 +15,28 @@ import com.nova3.movil.red.MovilRed;
 import com.nova3.movil.red.Subidas;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.Util;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /**
  * La cámara y la galería del móvil, en el servidor: guarda las fotos que llegan, las reparte a quien puede verlas,
@@ -45,8 +51,14 @@ import java.util.function.Consumer;
  *
  * <p><b>Dónde.</b> Cada foto es un archivo aparte: {@code <mundo>/nova3/fotos/<id>.jpg}, y su miniatura
  * {@code <id>.min.jpg}, que hace el servidor al guardarla. El {@code id} lo pone el servidor (16 cifras hexadecimales
- * al azar): no se puede adivinar. El índice está en {@link DatosFotos}. Validar, hacer la miniatura y leer o escribir
- * archivos se hace fuera del hilo del servidor ({@link #fondo}); lo demás, en él.
+ * al azar): no se puede adivinar. Lo que llega del cliente no se guarda tal cual: se descomprime (eso ya lo valida) y
+ * se vuelve a comprimir, así que solo queda la imagen (nada de comentarios ni datos pegados). El índice está en
+ * {@link DatosFotos}. Validar y comprimir se hace en {@link #fondo}; leer y escribir archivos, en {@link #disco}: hilos
+ * propios, nunca el del servidor ni el que genera los chunks.
+ *
+ * <p><b>El disco no se llena.</b> Hay tope de fotos por jugador, de lo que ocupa cada una y de lo que ocupan entre
+ * todas ({@code movil.fotos.max_total_mb}); al arrancar se borran los archivos que no están en el índice (solo si el
+ * índice se ha leído bien) y, si se configura, las fotos de quien lleva muchos días sin entrar.
  *
  * <p><b>Quién ve qué.</b> {@link #puedeVer}: su dueño y la gente que está AHORA en algún chat donde se mandó (y lo que
  * añada {@link #verTambien}). A quien no puede se le contesta lo mismo que si la foto no existiera.
@@ -64,18 +76,27 @@ public final class Fotos {
     public static final int MAX_LADO = 1280;
     /** La miniatura cabe en un cuadro de este lado, y ocupa como mucho esto (va en un solo trozo). */
     public static final int MINI_LADO = 320, MINI_BYTES = 28 * 1024;
+    /** Calidad con la que el servidor vuelve a comprimir lo que llega. */
+    public static final float CALIDAD = 0.9F;
     /** Cuántas fotos van en cada página de la galería. */
     public static final int POR_PAGINA = 24;
+    /** Cada cuánto puede empezar a subir una foto cada jugador. */
+    public static final long MS_ENTRE_FOTOS = 1_500L;
     /** El tipo de adjunto de un mensaje con foto. */
     public static final String TIPO = "foto";
     /** Motivos de rechazo propios (además de los de {@link Subidas}). */
-    public static final String LLENO = "lleno", DISCO = "disco";
+    public static final String LLENO = "lleno", DISCO = "disco", OCUPADO = "ocupado";
 
     // las opciones de la configuración
-    public static final String POR_JUGADOR = "movil.fotos.por_jugador", MAX_KB = "movil.fotos.max_kb";
+    public static final String POR_JUGADOR = "movil.fotos.por_jugador", MAX_KB = "movil.fotos.max_kb",
+            MAX_TOTAL_MB = "movil.fotos.max_total_mb", DIAS_SIN_ENTRAR = "movil.fotos.dias_sin_entrar";
 
-    /** Dónde se hace el trabajo pesado (validar, miniaturas, disco). Solo se cambia en las pruebas. */
-    public static Executor fondo = Util.backgroundExecutor();
+    /** Donde se valida y se comprime (pocos hilos: es trabajo pesado). Solo se cambia en las pruebas. */
+    public static Executor fondo = Hilos.grupo("Nova3-Fotos", 2);
+    /** Donde se leen y escriben los archivos (uno solo: las escrituras van en orden). Solo se cambia en las pruebas. */
+    public static Executor disco = Hilos.grupo("Nova3-Fotos-Disco", 1);
+    /** La hora de verdad (ms). Solo se cambia en las pruebas. */
+    public static LongSupplier ahora = System::currentTimeMillis;
 
     /**
      * Quién más puede ver una foto aparte de su dueño y los de sus chats. Por defecto, nadie. Es la puerta para el
@@ -85,15 +106,29 @@ public final class Fotos {
     public static BiPredicate<ServerPlayer, DatosFotos.Foto> verTambien = (j, f) -> false;
 
     private static final SecureRandom AZAR = new SecureRandom();
-    /** Cuántas fotos se están leyendo del disco para cada jugador, y cuántas puede tener a la vez. */
-    private static final java.util.Map<UUID, Integer> LEYENDO = new java.util.HashMap<>();
+    /** Fotos que se están validando ahora entre todos, y cuántas puede haber a la vez. */
+    private static int validando;
+    public static final int VALIDACIONES_A_LA_VEZ = 6;
+    /** Lecturas del disco en marcha: cuántas por jugador, y cuáles (jugador + clave), para no leer dos veces lo mismo. */
+    private static final Map<UUID, Integer> LEYENDO = new HashMap<>();
+    private static final Set<String> LEYENDO_CLAVES = new HashSet<>();
     private static final int LECTURAS_A_LA_VEZ = 8;
+    /** Las últimas miniaturas leídas o hechas (se piden mucho: la galería y los chats). */
+    private static final int MINIS_EN_MEMORIA = 256;
+    private static final LinkedHashMap<String, byte[]> MINIS = new LinkedHashMap<>(64, 0.75F, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, byte[]> e) {
+            return size() > MINIS_EN_MEMORIA;
+        }
+    };
 
     public static void registrar() {
         Config.SERVIDOR.definirEntero(POR_JUGADOR, 200, 1, 2000, "Fotos: cuántas fotos puede tener guardadas cada jugador. Al llegar, tiene que borrar alguna para hacer más.");
         Config.SERVIDOR.definirEntero(MAX_KB, 600, 100, 1500, "Fotos: lo que puede ocupar cada foto, en KB.");
+        Config.SERVIDOR.definirEntero(MAX_TOTAL_MB, 2048, 1, 1000000, "Fotos: lo que pueden ocupar entre todas las fotos del servidor, en MB. Al llegar, nadie puede hacer más hasta que se borren.");
+        Config.SERVIDOR.definirEntero(DIAS_SIN_ENTRAR, 0, 0, 3650, "Fotos: al arrancar, se borran las fotos de quien lleve más de estos días sin entrar. 0 = nunca.");
 
-        Subidas.registrar(CAMARA.id(), TIPO, Fotos::maxBytes, Fotos::recibir);
+        Subidas.registrar(CAMARA.id(), TIPO, Fotos::maxBytes, MS_ENTRE_FOTOS, Fotos::recibir);
         Movil.alEntrar(CAMARA.id(), j -> enviarEstado(j, CAMARA.id()));
         Movil.alEntrar(APP.id(), j -> enviarEstado(j, APP.id()));
         MovilRed.alRecibir(APP.id(), "pagina", (j, b) -> enviarPagina(j, b.readLong()));
@@ -104,12 +139,17 @@ public final class Fotos {
         MovilRed.alRecibir(APP.id(), "borrar", (j, b) -> borrar(j, b.readUtf(LARGO_ID)));
         MovilRed.alRecibir(APP.id(), "mandar", (j, b) -> mandar(j, b.readUtf(LARGO_ID), b.readVarInt()));
 
-        ServerLifecycleEvents.SERVER_STARTED.register(DatosFotos::de);
+        ServerLifecycleEvents.SERVER_STARTED.register(s -> {
+            limpiarCarpeta(s, DatosFotos.leidoBien(s));
+            limpiarViejas(s);
+        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(DatosFotos::volcarYa);
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
             DatosFotos.cerrar();
-            LEYENDO.clear();
+            reiniciar();
+            MINIS.clear();
         });
-        ServerTickEvents.END_SERVER_TICK.register(DatosFotos::volcar);
+        ServerTickEvents.END_SERVER_TICK.register(s -> DatosFotos.volcarSiToca(s, disco));
     }
 
     public static int porJugador() {
@@ -118,6 +158,10 @@ public final class Fotos {
 
     public static int maxBytes() {
         return Config.SERVIDOR.entero(MAX_KB) * 1024;
+    }
+
+    public static long maxTotal() {
+        return Config.SERVIDOR.entero(MAX_TOTAL_MB) * 1024L * 1024L;
     }
 
     /** Si eso tiene forma de id de foto. */
@@ -169,81 +213,115 @@ public final class Fotos {
         ArchivoSeguro.mover(temporal, destino);
     }
 
-    /** Ha llegado una foto entera de la cámara: se valida, se guarda en su archivo y se apunta en el índice. */
+    /** Si cabe una foto más de ese jugador, de ese tamaño: null si sí, o el motivo. */
+    private static String cabe(DatosFotos d, UUID dueno, long bytes) {
+        if (d.cuantas(dueno) >= porJugador() || d.totalBytes() + bytes > maxTotal()) return LLENO;
+        return null;
+    }
+
+    /** Lo que se guarda de una foto: la imagen vuelta a comprimir (sin nada pegado) y su miniatura. */
+    private record Limpia(byte[] foto, byte[] mini, int ancho, int alto) {}
+
+    /** Valida y vuelve a comprimir (fuera del hilo del servidor). */
+    private static Limpia limpiar(byte[] datos) throws Imagenes.NoVale {
+        BufferedImage img = Imagenes.leerJpeg(datos, MAX_LADO);
+        byte[] foto = Imagenes.jpegQueQuepa(img, CALIDAD, maxBytes());
+        if (foto == null) throw new Imagenes.NoVale(Subidas.GRANDE);
+        return new Limpia(foto, Imagenes.miniatura(img, MINI_LADO, MINI_BYTES), img.getWidth(), img.getHeight());
+    }
+
+    /** Ha llegado una foto entera de la cámara: se valida, se limpia, se guarda en su archivo y se apunta en el índice. */
     static void recibir(ServerPlayer j, byte[] datos, Consumer<String> fin) {
         MinecraftServer s = j.server;
         UUID dueno = j.getUUID();
         DatosFotos d = DatosFotos.de(s);
-        if (d.cuantas(dueno) >= porJugador()) {
-            fin.accept(LLENO);
+        String motivo = cabe(d, dueno, datos.length);
+        if (motivo != null) {
+            fin.accept(motivo);
             return;
         }
+        if (validando >= VALIDACIONES_A_LA_VEZ) {
+            fin.accept(OCUPADO);
+            return;
+        }
+        validando++;
         String id = nuevoId(s, d);
         fondo.execute(() -> {
-            String motivo = null;
-            int ancho = 0, alto = 0;
+            Limpia limpia = null;
+            String porQue = null;
             try {
-                BufferedImage img = Imagenes.leerJpeg(datos, MAX_LADO);
-                ancho = img.getWidth();
-                alto = img.getHeight();
-                byte[] mini = Imagenes.miniatura(img, MINI_LADO, MINI_BYTES);
-                Files.createDirectories(DatosFotos.carpeta(s));
-                escribir(archivo(s, id, true), mini);
-                escribir(archivo(s, id, false), datos);
+                limpia = limpiar(datos);
             } catch (Imagenes.NoVale e) {
-                motivo = e.getMessage();
+                porQue = e.getMessage();
             } catch (Throwable e) {
-                Nova3.LOG.error("[Fotos] No se ha podido guardar una foto de {}", j.getGameProfile().getName(), e);
-                motivo = DISCO;
+                Nova3.LOG.error("[Fotos] No se ha podido preparar una foto de {}", j.getGameProfile().getName(), e);
+                porQue = Subidas.NO_VALE;
             }
-            String porQue = motivo;
-            int w = ancho, h = alto;
-            alHilo(s, () -> {
-                if (porQue != null) {
-                    if (porQue.equals(DISCO)) borrarArchivos(s, id);
-                    fin.accept(porQue);
-                    return;
+            Limpia l = limpia;
+            String noVale = porQue;
+            if (l == null) {
+                alHilo(s, () -> {
+                    validando--;
+                    fin.accept(noVale);
+                });
+                return;
+            }
+            disco.execute(() -> {
+                boolean escrito;
+                try {
+                    Files.createDirectories(DatosFotos.carpeta(s));
+                    escribir(archivo(s, id, true), l.mini());
+                    escribir(archivo(s, id, false), l.foto());
+                    escrito = true;
+                } catch (Throwable e) {
+                    Nova3.LOG.error("[Fotos] No se ha podido guardar una foto de {}", j.getGameProfile().getName(), e);
+                    escrito = false;
                 }
-                DatosFotos d2 = DatosFotos.de(s);
-                // mientras se validaba ha podido entrar otra: el tope se mira otra vez
-                if (d2.cuantas(dueno) >= porJugador()) {
-                    borrarArchivos(s, id);
-                    fin.accept(LLENO);
-                    return;
-                }
-                DatosFotos.Foto f = d2.nueva(id, dueno, System.currentTimeMillis(), datos.length, w, h);
-                DatosFotos.volcar(s);
-                Nova3.LOG.info("[Fotos] {} ha guardado la foto {} ({}x{}, {} KB)", j.getGameProfile().getName(), id, w, h, datos.length / 1024);
-                fin.accept(null);
-                if (!j.hasDisconnected()) {
-                    MovilRed.enviar(j, APP.id(), "nueva", f.info()::escribir);
-                    enviarEstado(j, APP.id());
-                    enviarEstado(j, CAMARA.id());
-                }
+                boolean bien = escrito;
+                alHilo(s, () -> {
+                    validando--;
+                    DatosFotos d2 = DatosFotos.de(s);
+                    // mientras se validaba ha podido entrar otra: los topes se miran otra vez
+                    String falla = !bien ? DISCO : cabe(d2, dueno, l.foto().length);
+                    if (falla != null) {
+                        borrarArchivos(s, id);
+                        fin.accept(falla);
+                        return;
+                    }
+                    DatosFotos.Foto f = d2.nueva(id, dueno, ahora.getAsLong(), l.foto().length, l.ancho(), l.alto());
+                    MINIS.put(id, l.mini());
+                    Nova3.LOG.info("[Fotos] {} ha guardado la foto {} ({}x{}, {} KB)", j.getGameProfile().getName(), id, l.ancho(), l.alto(), l.foto().length / 1024);
+                    fin.accept(null);
+                    if (!j.hasDisconnected()) {
+                        MovilRed.enviar(j, APP.id(), "nueva", f.info()::escribir);
+                        enviarEstado(j, APP.id());
+                        enviarEstado(j, CAMARA.id());
+                    }
+                });
             });
         });
     }
 
     /**
-     * Guarda una foto ya, en este hilo y sin mirar el tope (para preparar datos: pruebas, herramientas de admins). Lo
-     * que llega de un cliente pasa por {@link #recibir}, nunca por aquí.
+     * Guarda una foto ya, en este hilo y sin mirar topes (para preparar datos: pruebas, herramientas de admins). Lo
+     * que llega de un cliente pasa por {@link #recibir}, nunca por aquí. También se vuelve a comprimir.
      *
      * @throws Imagenes.NoVale si no es un JPEG que se pueda guardar
      */
     public static DatosFotos.Foto guardarYa(MinecraftServer s, UUID dueno, byte[] jpeg) throws Imagenes.NoVale, IOException {
-        BufferedImage img = Imagenes.leerJpeg(jpeg, MAX_LADO);
+        Limpia l = limpiar(jpeg);
         DatosFotos d = DatosFotos.de(s);
         String id = nuevoId(s, d);
         Files.createDirectories(DatosFotos.carpeta(s));
-        escribir(archivo(s, id, true), Imagenes.miniatura(img, MINI_LADO, MINI_BYTES));
-        escribir(archivo(s, id, false), jpeg);
-        DatosFotos.Foto f = d.nueva(id, dueno, System.currentTimeMillis(), jpeg.length, img.getWidth(), img.getHeight());
-        DatosFotos.volcar(s);
-        return f;
+        escribir(archivo(s, id, true), l.mini());
+        escribir(archivo(s, id, false), l.foto());
+        MINIS.put(id, l.mini());
+        return d.nueva(id, dueno, ahora.getAsLong(), l.foto().length, l.ancho(), l.alto());
     }
 
     private static void borrarArchivos(MinecraftServer s, String id) {
-        fondo.execute(() -> {
+        MINIS.remove(id);
+        disco.execute(() -> {
             try {
                 Files.deleteIfExists(archivo(s, id, false));
                 Files.deleteIfExists(archivo(s, id, true));
@@ -251,6 +329,71 @@ public final class Fotos {
                 Nova3.LOG.warn("[Fotos] No se ha podido borrar el archivo de la foto {}", id, e);
             }
         });
+    }
+
+    // ------------------------------------------------------------------ limpieza y admins
+
+    /**
+     * Borra todas las fotos de una persona (sus archivos y su sitio en el índice). Para el panel de admins y la
+     * limpieza de quien no entra. No comprueba quién lo pide: eso es cosa de quien llama.
+     *
+     * @return cuántas se han borrado
+     */
+    public static int borrarTodasDe(MinecraftServer s, UUID dueno) {
+        DatosFotos d = DatosFotos.de(s);
+        List<DatosFotos.Foto> suyas = d.pagina(dueno, Long.MAX_VALUE, Integer.MAX_VALUE);
+        for (DatosFotos.Foto f : suyas) {
+            d.quitar(f);
+            borrarArchivos(s, f.id);
+        }
+        if (!suyas.isEmpty()) Nova3.LOG.info("[Fotos] Borradas las {} fotos de {}", suyas.size(), dueno);
+        return suyas.size();
+    }
+
+    /**
+     * Borra de la carpeta de fotos lo que no está en el índice: archivos de fotos que no llegaron a apuntarse (un
+     * cierre brusco) y temporales a medias. Solo con el índice leído bien: si estaba roto o no estaba, no se toca nada
+     * (las fotos se recuperan arreglando el índice).
+     */
+    public static void limpiarCarpeta(MinecraftServer s, boolean indiceBien) {
+        if (!indiceBien) return;
+        Set<String> conocidas = new HashSet<>();
+        for (DatosFotos.Foto f : DatosFotos.de(s).todas()) conocidas.add(f.id);
+        Path carpeta = DatosFotos.carpeta(s);
+        disco.execute(() -> {
+            if (!Files.isDirectory(carpeta)) return;
+            int borrados = 0;
+            try (DirectoryStream<Path> archivos = Files.newDirectoryStream(carpeta)) {
+                for (Path p : archivos) {
+                    String nombre = p.getFileName().toString();
+                    String id = nombre.endsWith(".min.jpg") ? nombre.substring(0, nombre.length() - 8)
+                            : nombre.endsWith(".jpg") ? nombre.substring(0, nombre.length() - 4) : null;
+                    if (!Files.isRegularFile(p) || (id != null && conocidas.contains(id))) continue;
+                    if (id == null && !nombre.endsWith(".tmp")) continue;
+                    Files.deleteIfExists(p);
+                    borrados++;
+                }
+            } catch (IOException e) {
+                Nova3.LOG.warn("[Fotos] No se ha podido repasar la carpeta de fotos {}", carpeta, e);
+            }
+            if (borrados > 0) Nova3.LOG.info("[Fotos] Borrados {} archivos sueltos de la carpeta de fotos", borrados);
+        });
+    }
+
+    /** Borra las fotos de quien lleve más de {@code movil.fotos.dias_sin_entrar} días sin entrar (si no es 0). */
+    public static int limpiarViejas(MinecraftServer s) {
+        int dias = Config.SERVIDOR.entero(DIAS_SIN_ENTRAR);
+        if (dias <= 0) return 0;
+        long limite = ahora.getAsLong() - dias * 86_400_000L;
+        DatosChats dc = DatosChats.de(s);
+        int n = 0;
+        for (UUID dueno : DatosFotos.de(s).duenos()) {
+            DatosChats.Persona p = dc.persona(dueno);
+            // de quien no se sabe cuándo entró, o está dentro, no se borra nada
+            if (p == null || p.visto <= 0 || p.visto >= limite || s.getPlayerList().getPlayer(dueno) != null) continue;
+            n += borrarTodasDe(s, dueno);
+        }
+        return n;
     }
 
     // ------------------------------------------------------------------ lo que se puede pedir
@@ -283,7 +426,8 @@ public final class Fotos {
 
     /**
      * Ese jugador pide una foto (la miniatura o la entera). Si puede verla se le manda por trozos; si no (o si no
-     * existe), {@code no_hay}: desde fuera no se distingue una cosa de la otra.
+     * existe), {@code no_hay}: desde fuera no se distingue una cosa de la otra. Lo que ya está en camino (en su cola o
+     * leyéndose) no se pide dos veces.
      */
     public static void pedir(ServerPlayer j, String id, boolean entera) {
         if (!puedeVer(j, id)) {
@@ -292,14 +436,21 @@ public final class Fotos {
         }
         String clave = (entera ? "f:" : "m:") + id;
         UUID quien = j.getUUID();
-        if (Bajadas.pendiente(quien, APP.id(), clave)) return;
+        String enVuelo = quien + "/" + clave;
+        if (Bajadas.pendiente(quien, APP.id(), clave) || LEYENDO_CLAVES.contains(enVuelo)) return;
+        byte[] enMemoria = entera ? null : MINIS.get(id);
+        if (enMemoria != null) {
+            Bajadas.mandar(j, APP.id(), clave, enMemoria);
+            return;
+        }
         // ni se lee del disco lo que no va a caber en su cola, ni más de unas pocas lecturas a la vez por jugador
         int tamano = entera ? DatosFotos.de(j.server).foto(id).bytes : MINI_BYTES;
         if (Bajadas.enCola(quien) + tamano > Bajadas.MAX_EN_COLA || LEYENDO.getOrDefault(quien, 0) >= LECTURAS_A_LA_VEZ) return;
         LEYENDO.merge(quien, 1, Integer::sum);
+        LEYENDO_CLAVES.add(enVuelo);
         MinecraftServer s = j.server;
         Path ruta = archivo(s, id, !entera);
-        fondo.execute(() -> {
+        disco.execute(() -> {
             byte[] datos;
             try {
                 datos = Files.readAllBytes(ruta);
@@ -309,8 +460,13 @@ public final class Fotos {
             byte[] leidos = datos;
             alHilo(s, () -> {
                 LEYENDO.computeIfPresent(quien, (u, n) -> n <= 1 ? null : n - 1);
-                if (leidos == null || leidos.length == 0) noHay(j, id);
-                else Bajadas.mandar(j, APP.id(), clave, leidos);
+                LEYENDO_CLAVES.remove(enVuelo);
+                if (leidos == null || leidos.length == 0) {
+                    noHay(j, id);
+                    return;
+                }
+                if (!entera && DatosFotos.de(s).foto(id) != null) MINIS.put(id, leidos);
+                Bajadas.mandar(j, APP.id(), clave, leidos);
             });
         });
     }
@@ -324,7 +480,6 @@ public final class Fotos {
             return false;
         }
         d.quitar(f);
-        DatosFotos.volcar(j.server);
         borrarArchivos(j.server, f.id);
         MovilRed.enviar(j, APP.id(), "borrada", b -> b.writeUtf(f.id, LARGO_ID));
         enviarEstado(j, APP.id());
@@ -349,10 +504,7 @@ public final class Fotos {
             adjunto.putInt("ancho", f.ancho);
             adjunto.putInt("alto", f.alto);
             m = Chats.enviarCon(j, chat, "", adjunto);
-            if (m != null && f.chats.add(chat)) {
-                d.cambiado();
-                DatosFotos.volcar(j.server);
-            }
+            if (m != null && f.chats.add(chat)) d.cambiado();
         }
         boolean bien = m != null;
         MovilRed.enviar(j, APP.id(), "mandada", b -> {
@@ -361,5 +513,17 @@ public final class Fotos {
             b.writeBoolean(bien);
         });
         return bien;
+    }
+
+    /** Pone a cero lo que se está haciendo (para las pruebas y al parar). */
+    public static void reiniciar() {
+        validando = 0;
+        LEYENDO.clear();
+        LEYENDO_CLAVES.clear();
+    }
+
+    /** Cuántas lecturas del disco hay en marcha (para las pruebas). */
+    public static int leyendo() {
+        return LEYENDO_CLAVES.size();
     }
 }

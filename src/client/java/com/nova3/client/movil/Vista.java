@@ -96,7 +96,7 @@ public abstract class Vista {
         return false;
     }
 
-    /** Con {@link #mira()}: el ratón se ha movido esos píxeles de la ventana. */
+    /** Con {@link #mira()}: el ratón se ha movido esos píxeles (del puntero, como al girar jugando). */
     public void mirar(double dx, double dy) {}
 
     /** Con {@link #mira()}: un clic (de cualquier botón menos el derecho). */

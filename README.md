@@ -63,17 +63,22 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
 - **El visor no copia nada**: con la Cámara abierta, la pantalla del móvil tiene un hueco por el que se ve el mundo tal
   como lo dibuja tu juego (sin HUD ni mano). Se usa como una mira: el ratón mueve la cabeza, **clic izquierdo** (o
   Espacio) dispara, la **rueda** hace zoom, **A/D** cambia el filtro, **R** el selfie (vista frontal en tercera
-  persona), **G** abre la galería y **clic derecho** o Escape sale.
+  persona), **G** abre la galería y **clic derecho** o Escape sale. Con **Alt** pulsado el puntero se suelta para
+  tocar los botones de la pantalla.
 - **La foto** se hace como F2: es la imagen final de un fotograma en el que no se dibujan ni el móvil ni el HUD, y en
-  el que el mundo lleva el zoom justo para que el encuadre del visor ocupe toda la altura de la ventana. Sale en 3:4, a
-  la resolución de tu pantalla (hasta 1280 px), con el filtro elegido, en JPEG.
+  el que el mundo lleva el zoom justo para que el encuadre del visor ocupe toda la altura de la ventana (se mantiene
+  unos fotogramas bajo el destello antes de leerla). Sale en 3:4, a la resolución de tu pantalla (hasta 1280 px), con el
+  filtro elegido, en JPEG. Con Iris (shaders) no hay ese zoom: se recorta el visor a la resolución que tiene en pantalla.
 - **Galería** (app Fotos): cuadrícula, verla en grande, borrar (con confirmación) y mandar a un chat. En los chats, la
   foto sale en la burbuja y se abre al tocarla.
 - **Quién ve qué**: su dueño y quien esté ahora en un chat donde se mandó. A cualquier otro el servidor le contesta lo
   mismo que si la foto no existiera.
 - **Para admins**: cada foto es un archivo, `nova3/fotos/<id>.jpg` (y su miniatura `<id>.min.jpg`), dentro del mundo;
-  el índice (de quién es cada una y a qué chats se mandó) está en `data/nova3_fotos.dat`, se escribe en el disco en el
-  momento y tiene su copia `.bien` como los demás. Borrar una foto borra sus archivos. El servidor comprueba cada foto
+  el índice (de quién es cada una y a qué chats se mandó) está en `data/nova3_fotos.dat`, se escribe en el disco unos
+  segundos después de cada cambio (fuera del hilo del servidor) y tiene su copia `.bien` como los demás. Borrar una
+  foto borra sus archivos. Lo que llega se guarda vuelto a comprimir (sin datos pegados). Al arrancar se borran los
+  archivos sueltos de la carpeta (solo si el índice se lee bien) y, si se configura, las fotos de quien lleva muchos
+  días sin entrar. Para el panel: `Fotos.borrarTodasDe`. El servidor comprueba cada foto
   que llega (que es un JPEG de verdad, sus medidas y su tamaño) y limita las subidas (a medias, por segundo y
   abandonadas). En el registro sale `[Fotos]` con cada foto guardada. El código deja la puerta para que el panel
   pueda verlas más adelante (`Fotos.verTambien`).
@@ -172,8 +177,9 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - Los límites de los chats: largo de un mensaje (`movil.chats.mensaje_largo`, 256), mensajes guardados por chat
   (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
   (`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20).
-- Las fotos: cuántas puede tener cada jugador (`movil.fotos.por_jugador`, 200) y lo que puede ocupar cada una
-  (`movil.fotos.max_kb`, 600).
+- Las fotos: cuántas puede tener cada jugador (`movil.fotos.por_jugador`, 200), lo que puede ocupar cada una
+  (`movil.fotos.max_kb`, 600) y entre todas (`movil.fotos.max_total_mb`, 2048), y a los cuántos días sin entrar se
+  borran las de un jugador al arrancar (`movil.fotos.dias_sin_entrar`, 0 = nunca).
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).

@@ -32,9 +32,13 @@ import java.util.UUID;
  * {@code <id>.min.jpg}, dentro del mundo). Este índice va en {@code data/nova3_fotos.dat}.
  *
  * <p>Lleva número de versión. Lo que venga de una versión más nueva, o que esta no entienda, se conserva tal cual al
- * volver a guardar (en el archivo y en cada foto). Se comprueba al abrirlo ({@link ArchivoSeguro}) y se escribe al
- * disco al acabar el tic en que cambia ({@link #volcar}), justo después de escribir o borrar el archivo de la foto: un
- * cierre brusco no deja una foto guardada sin apuntar durante minutos.
+ * volver a guardar (en el archivo y en cada foto). Se comprueba al abrirlo ({@link ArchivoSeguro}).
+ *
+ * <p><b>Al disco, pronto pero sin frenar.</b> Cuando cambia, como mucho cada {@link #CADA_MS} ms se copia en el hilo
+ * del servidor y se escribe fuera de él ({@link #volcarSiToca}), a un temporal que luego ocupa su sitio de una vez;
+ * además se guarda con el mundo y al parar. Cada copia lleva un número y nunca se escribe una más vieja encima de una
+ * más nueva (la del guardado normal del mundo pasa por el mismo sitio). Un cierre brusco pierde como mucho los últimos
+ * segundos, y la limpieza del arranque borra entonces los archivos de fotos que no llegaron a apuntarse.
  *
  * <p>Esta clase solo guarda: las reglas (quién puede ver o borrar qué) están en {@link Fotos}.
  */
@@ -43,9 +47,17 @@ public class DatosFotos extends SavedData {
     public static final int VERSION = 1;
     private static final String ARCHIVO = "nova3_fotos";
     private static final String[] CONOCIDAS = {"id", "dueno", "n", "cuando", "bytes", "ancho", "alto", "chats"};
+    /** Cada cuánto se escribe, como mucho, el índice al disco mientras cambia. */
+    public static final long CADA_MS = 5_000L;
     private static MinecraftServer revisado;
     private static DatosFotos abiertos;
-    private static long ultimoFallo;
+    private static long ultimoFallo, ultimoVolcado;
+    /** Cómo estaba el archivo al abrirlo en este arranque. */
+    private static ArchivoSeguro.Estado estado = ArchivoSeguro.Estado.NO_HAY;
+    /** Las escrituras del índice, de una en una. */
+    private static final Object CERROJO = new Object();
+    private static long versionEscrita;
+    private static long versionHecha;
 
     /** Una foto guardada. */
     public static final class Foto {
@@ -78,6 +90,8 @@ public class DatosFotos extends SavedData {
     private long siguiente = 1;
     /** Las de cada uno, por número (no se guarda: sale de las fotos). */
     private final Map<UUID, TreeMap<Long, Foto>> deCadaUno = new HashMap<>();
+    /** Lo que ocupan entre todas (no se guarda: sale de las fotos). */
+    private long totalBytes;
 
     public static Path archivo(MinecraftServer servidor) {
         return servidor.getWorldPath(LevelResource.ROOT).resolve("data").resolve(ARCHIVO + ".dat");
@@ -92,7 +106,7 @@ public class DatosFotos extends SavedData {
         if (revisado != servidor) {
             revisado = servidor;
             abiertos = null;
-            ArchivoSeguro.respaldarSiEstaRoto(archivo(servidor));
+            estado = ArchivoSeguro.comprobar(archivo(servidor));
         }
         DatosFotos d = servidor.overworld().getDataStorage().computeIfAbsent(DatosFotos::cargar, DatosFotos::new, ARCHIVO);
         abiertos = d;
@@ -104,32 +118,94 @@ public class DatosFotos extends SavedData {
         abiertos = null;
     }
 
+    /** Si el índice de ese servidor se ha leído bien al arrancar (solo entonces se limpian los archivos sueltos). */
+    public static boolean leidoBien(MinecraftServer servidor) {
+        if (revisado != servidor) de(servidor);
+        return estado == ArchivoSeguro.Estado.BIEN;
+    }
+
     public void cambiado() {
         setDirty();
     }
 
-    /** Escribe el índice en el disco ahora mismo, si ha cambiado. @return si se ha escrito */
-    public static boolean volcar(MinecraftServer servidor) {
-        DatosFotos d = revisado == servidor ? abiertos : null;
-        if (d == null || !d.isDirty()) return false;
-        Path destino = archivo(servidor), temporal = destino.resolveSibling(destino.getFileName() + ".tmp");
-        try {
-            CompoundTag raiz = new CompoundTag();
-            raiz.put("data", d.save(new CompoundTag()));
-            NbtUtils.addCurrentDataVersion(raiz);
-            Files.createDirectories(destino.getParent());
-            NbtIo.writeCompressed(raiz, temporal.toFile());
-            ArchivoSeguro.mover(temporal, destino);
-            d.setDirty(false);
-            return true;
-        } catch (IOException | RuntimeException e) {
-            long ahora = System.currentTimeMillis();
-            if (ahora - ultimoFallo > 60_000L) {
-                ultimoFallo = ahora;
-                Nova3.LOG.error("[Fotos] No se ha podido escribir el índice de las fotos {} (se sigue intentando)", destino, e);
+    /** Una copia de lo que hay que escribir, con su número. Se hace en el hilo del servidor. */
+    private CompoundTag copia() {
+        CompoundTag raiz = new CompoundTag();
+        raiz.put("data", save(new CompoundTag()));
+        NbtUtils.addCurrentDataVersion(raiz);
+        return raiz;
+    }
+
+    /** Escribe esa copia (si no hay ya escrita una más nueva). Desde cualquier hilo. */
+    private static boolean escribir(CompoundTag raiz, long version, Path destino) {
+        synchronized (CERROJO) {
+            if (version <= versionEscrita) return true;
+            Path temporal = destino.resolveSibling(destino.getFileName() + ".tmp");
+            try {
+                Files.createDirectories(destino.getParent());
+                NbtIo.writeCompressed(raiz, temporal.toFile());
+                ArchivoSeguro.mover(temporal, destino);
+                versionEscrita = version;
+                return true;
+            } catch (IOException | RuntimeException e) {
+                long ahora = System.currentTimeMillis();
+                if (ahora - ultimoFallo > 60_000L) {
+                    ultimoFallo = ahora;
+                    Nova3.LOG.error("[Fotos] No se ha podido escribir el índice de las fotos {} (se sigue intentando)", destino, e);
+                }
+                return false;
             }
-            return false;
         }
+    }
+
+    /**
+     * Si ha cambiado y hace al menos {@link #CADA_MS} ms del último volcado, copia el índice (aquí) y lo escribe en
+     * {@code disco}. Se llama en cada tic del servidor.
+     */
+    public static void volcarSiToca(MinecraftServer servidor, java.util.concurrent.Executor disco) {
+        DatosFotos d = revisado == servidor ? abiertos : null;
+        long ahora = net.minecraft.Util.getMillis();
+        if (d == null || !d.isDirty() || ahora - ultimoVolcado < CADA_MS) return;
+        ultimoVolcado = ahora;
+        CompoundTag raiz = d.copia();
+        long version = ++versionHecha;
+        Path destino = archivo(servidor);
+        d.setDirty(false);
+        disco.execute(() -> {
+            if (!escribir(raiz, version, destino)) servidor.execute(() -> d.setDirty(true));
+        });
+    }
+
+    /** Escribe el índice ahora mismo y en este hilo, si ha cambiado (al parar; en las pruebas). @return si queda escrito */
+    public static boolean volcarYa(MinecraftServer servidor) {
+        DatosFotos d = revisado == servidor ? abiertos : null;
+        if (d == null || !d.isDirty()) return true;
+        CompoundTag raiz = d.copia();
+        long version = ++versionHecha;
+        d.setDirty(false);
+        boolean bien = escribir(raiz, version, archivo(servidor));
+        if (!bien) d.setDirty(true);
+        return bien;
+    }
+
+    /** El guardado normal del mundo pasa por el mismo sitio: con su número, y nunca encima de una copia más nueva. */
+    @Override
+    public void save(java.io.File archivo) {
+        if (!isDirty()) return;
+        CompoundTag raiz = copia();
+        long version = ++versionHecha;
+        setDirty(false);
+        if (!escribir(raiz, version, archivo.toPath())) setDirty(true);
+    }
+
+    /** Lo que ocupan entre todas las fotos, en bytes. */
+    public long totalBytes() {
+        return totalBytes;
+    }
+
+    /** Los dueños que tienen alguna foto. */
+    public java.util.Set<UUID> duenos() {
+        return new java.util.HashSet<>(deCadaUno.keySet());
     }
 
     // ------------------------------------------------------------------ fotos
@@ -176,12 +252,13 @@ public class DatosFotos extends SavedData {
 
     private void meter(Foto f) {
         fotos.put(f.id, f);
+        totalBytes += Math.max(0, f.bytes);
         deCadaUno.computeIfAbsent(f.dueno, u -> new TreeMap<>()).put(f.n, f);
     }
 
     /** Quita una foto del índice (su archivo lo borra {@link Fotos}). */
     public void quitar(Foto f) {
-        fotos.remove(f.id);
+        if (fotos.remove(f.id) != null) totalBytes -= Math.max(0, f.bytes);
         TreeMap<Long, Foto> suyas = deCadaUno.get(f.dueno);
         if (suyas != null) {
             suyas.remove(f.n);

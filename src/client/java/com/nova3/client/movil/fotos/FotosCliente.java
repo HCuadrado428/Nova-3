@@ -123,7 +123,9 @@ public final class FotosCliente {
     private static final Set<String> HACIENDO = new HashSet<>();
     private static final Set<String> NO_HAY = new HashSet<>();
     private static final Map<String, Long> PEDIDAS = new HashMap<>();
-    private static int locales;
+    private static final java.util.concurrent.atomic.AtomicInteger LOCALES = new java.util.concurrent.atomic.AtomicInteger();
+    /** Sube al salir del servidor: una textura que se termina de preparar después ya no vale y se tira. */
+    private static volatile int generacion;
 
     public static void registrar() {
         AppsCliente.registrar(new AppCliente(Fotos.CAMARA, Ui.APP_CAMARA, VistaCamara::new));
@@ -219,6 +221,8 @@ public final class FotosCliente {
         bytesEnteras = 0;
         NO_HAY.clear();
         PEDIDAS.clear();
+        HACIENDO.clear();
+        generacion++;
         limpiarTexturas(true);
     }
 
@@ -296,7 +300,7 @@ public final class FotosCliente {
             return null;
         }
         HACIENDO.add(k);
-        Util.backgroundExecutor().execute(() -> {
+        CamaraCliente.FONDO.execute(() -> {
             int[] px;
             int w, h;
             try {
@@ -330,13 +334,54 @@ public final class FotosCliente {
      * @return la clave con la que se podrá pedir
      */
     public static String prepararLocal(int[] px, int w, int h) {
-        String k = "local_" + (locales++);
+        String k = "local_" + LOCALES.getAndIncrement();
         prepararTextura(k, px, w, h, Forma.MINI);
         return k;
     }
 
     /** Reescala, pasa a una imagen nativa (fuera del hilo del juego) y la sube a la tarjeta gráfica (en él). */
     private static void prepararTextura(String k, int[] px, int w, int h, Forma forma) {
+        Minecraft mc = Minecraft.getInstance();
+        int gen = generacion;
+        NativeImage nativa = null;
+        try {
+            nativa = hacerNativa(px, w, h, forma);
+        } catch (Throwable e) {
+            Nova3.LOG.warn("[Fotos] No se ha podido preparar una imagen", e);
+            if (nativa != null) nativa.close();
+            mc.execute(() -> HACIENDO.remove(k));
+            return;
+        }
+        NativeImage lista = nativa;
+        int ancho = lista.getWidth(), alto = lista.getHeight();
+        mc.execute(() -> {
+            // se ha salido del servidor mientras tanto: ya no hace falta
+            if (gen != generacion) {
+                lista.close();
+                return;
+            }
+            HACIENDO.remove(k);
+            try {
+                // si ya había una con esa clave, fuera antes (la nueva se registra con el mismo nombre)
+                liberar(k);
+                ResourceLocation id = Nova3.id("foto/" + k);
+                DynamicTexture tex = new DynamicTexture(lista);
+                tex.setFilter(true, false);
+                // sin repetirse por los bordes: con el suavizado se colaría el borde de enfrente
+                tex.bind();
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+                Minecraft.getInstance().getTextureManager().register(id, tex);
+                IMAGENES.put(k, new Imagen(id, tex, ancho, alto));
+            } catch (RuntimeException e) {
+                Nova3.LOG.warn("[Fotos] No se ha podido subir una imagen a la tarjeta gráfica", e);
+                lista.close();
+            }
+        });
+    }
+
+    /** La imagen nativa (ABGR) ya recortada y reescalada a su forma. */
+    private static NativeImage hacerNativa(int[] px, int w, int h, Forma forma) {
         int[] fuente = px;
         int fw = w, fh = h;
         if (forma == Forma.CUADRADO) {
@@ -350,27 +395,18 @@ public final class FotosCliente {
         int[] m = Imagenes.caben(fw, fh, forma.lado);
         int[] fin = Imagenes.reescalar(fuente, fw, fh, m[0], m[1]);
         NativeImage nativa = new NativeImage(m[0], m[1], false);
-        for (int y = 0; y < m[1]; y++)
-            for (int x = 0; x < m[0]; x++) {
-                int c = fin[y * m[0] + x];
-                // la imagen nativa es ABGR
-                nativa.setPixelRGBA(x, y, 0xFF000000 | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF));
-            }
-        int ancho = m[0], alto = m[1];
-        Minecraft.getInstance().execute(() -> {
-            HACIENDO.remove(k);
-            // si ya había una con esa clave, fuera antes (la nueva se registra con el mismo nombre)
-            liberar(k);
-            ResourceLocation id = Nova3.id("foto/" + k);
-            DynamicTexture tex = new DynamicTexture(nativa);
-            tex.setFilter(true, false);
-            // sin repetirse por los bordes: con el suavizado se colaría el borde de enfrente
-            tex.bind();
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            Minecraft.getInstance().getTextureManager().register(id, tex);
-            IMAGENES.put(k, new Imagen(id, tex, ancho, alto));
-        });
+        try {
+            for (int y = 0; y < m[1]; y++)
+                for (int x = 0; x < m[0]; x++) {
+                    int c = fin[y * m[0] + x];
+                    // la imagen nativa es ABGR
+                    nativa.setPixelRGBA(x, y, 0xFF000000 | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF));
+                }
+        } catch (RuntimeException e) {
+            nativa.close();
+            throw e;
+        }
+        return nativa;
     }
 
     private static void liberar(String k) {

@@ -17,7 +17,7 @@
   "subtitles.nova3.pel_pof": "Plushie flops down",
   "item.nova3.movil": "Smartphone",
   "item.nova3.movil.ayuda1": "Right click or %s: use the phone",
-  "item.nova3.movil.ayuda2": "Chats, contacts, clock, flashlight and settings. Dyeable.",
+  "item.nova3.movil.ayuda2": "Chats, contacts, camera, photos, bank, clock, flashlight and settings. Dye it with dyes.",
   "key.nova3.movil": "Open phone",
   "key.categories.nova3": "Nova 3",
   "key.nova3.panel": "Open admin panel",
@@ -288,5 +288,10 @@
   "movil.nova3.fotos.cancelar": "Cancel",
   "movil.nova3.fotos.borrar": "Delete",
   "movil.nova3.fotos.foto": "Photo",
-  "movil.nova3.fotos.borrada": "Photo deleted"
+  "movil.nova3.fotos.borrada": "Photo deleted",
+  "movil.nova3.camara.ayuda3": "G: gallery · Alt: mouse",
+  "movil.nova3.camara.ayuda4": "Right click: exit",
+  "movil.nova3.camara.error.espera": "Wait a bit between photos",
+  "movil.nova3.camara.error.ocupado": "Server busy: try later",
+  "movil.nova3.fotos.borrar_aviso2": "It also goes from the chats."
 }

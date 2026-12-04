@@ -16,7 +16,9 @@ import java.util.function.Consumer;
 /**
  * La mitad del cliente de {@link Subidas}: sube algo grande al servidor en trozos. Manda como mucho un trozo por tic
  * (unos 580 KB por segundo, por debajo del tope del servidor) y nunca más de {@link #VENTANA} trozos sin que el
- * servidor haya dicho que los tiene: si la conexión va lenta, espera en vez de amontonar.
+ * servidor haya dicho que los tiene: si la conexión va lenta, espera en vez de amontonar. Si un trozo se pierde por el
+ * camino (el servidor tira lo que pasa de su tope de acciones por segundo), a los {@link #REENVIO_MS} ms sin avances se
+ * vuelve a mandar el primero que le falta.
  *
  * <pre>{@code
  * SubidasCliente.subir("mi_app", "mi_tipo", bytes, motivo -> {
@@ -34,15 +36,19 @@ public final class SubidasCliente {
     public static final int VENTANA = 4;
     /** Tiempo sin noticias del servidor tras el que se da una subida por perdida. */
     public static final long ESPERA_MS = 40_000L;
+    /** Tiempo sin avances tras el que se vuelve a mandar el primer trozo que le falta al servidor. */
+    public static final long REENVIO_MS = 2_000L;
 
     private static final class Subida {
         final String app;
         final int ref, n;
         final byte[] datos;
         final Consumer<String> fin;
-        int siguiente, confirmados;
+        int siguiente, confirmados, falta;
         boolean empezada;
-        long ultimo = Util.getMillis();
+        long ultimo = Util.getMillis(), avance = Util.getMillis();
+        /** Un trozo que hay que volver a mandar (-1 si ninguno). */
+        int reenviar = -1;
 
         Subida(String app, int ref, byte[] datos, Consumer<String> fin) {
             this.app = app;
@@ -101,7 +107,10 @@ public final class SubidasCliente {
         s.ultimo = Util.getMillis();
         if (estado == Subidas.SIGUE) {
             s.empezada = true;
-            s.confirmados = Math.max(s.confirmados, b.readVarInt());
+            int tiene = b.readVarInt(), falta = b.readVarInt();
+            if (tiene > s.confirmados || falta != s.falta) s.avance = s.ultimo;
+            s.confirmados = Math.max(s.confirmados, tiene);
+            s.falta = falta;
         } else {
             SUBIDAS.remove(s);
             s.fin.accept(estado == Subidas.HECHA ? null : b.readUtf(64));
@@ -118,10 +127,16 @@ public final class SubidasCliente {
                 s.fin.accept(Subidas.CADUCADA);
             }
         }
-        // un trozo por tic entre todas
+        // un trozo por tic entre todas; si una lleva un rato sin avanzar, se le vuelve a mandar el que le falta
         for (Subida s : SUBIDAS) {
-            if (!s.empezada || s.siguiente >= s.n || s.siguiente - s.confirmados >= VENTANA) continue;
-            int i = s.siguiente++, desde = i * Subidas.TROZO;
+            if (!s.empezada) continue;
+            int i;
+            if (s.falta < s.siguiente && s.falta < s.n && ahora - s.avance > REENVIO_MS) {
+                i = s.falta;
+                s.avance = ahora;
+            } else if (s.siguiente < s.n && s.siguiente - s.confirmados < VENTANA) i = s.siguiente++;
+            else continue;
+            int desde = i * Subidas.TROZO;
             byte[] trozo = java.util.Arrays.copyOfRange(s.datos, desde, Math.min(s.datos.length, desde + Subidas.TROZO));
             MovilCliente.accion(s.app, "trozo", b -> {
                 b.writeVarInt(s.ref);

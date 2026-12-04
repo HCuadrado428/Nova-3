@@ -28,8 +28,10 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
  * ({@link Screenshot#takeScreenshot}). Al disparar se marca que el fotograma siguiente es «de foto»: en él el móvil no
  * se dibuja, el HUD tampoco, y el mundo se dibuja con más zoom ({@link #zoomDelFotograma}), justo el que hace que lo
  * que se veía por el visor ocupe todo el alto de la ventana. Así la foto es exactamente el encuadre del visor, pero a
- * toda la resolución de la pantalla. Se lee al empezar a dibujar el móvil en ese fotograma (el mundo, y con shaders su
- * última pasada, ya están; los avisos de logros aún no) y en ese mismo fotograma se tapa con el destello blanco. Recortar,
+ * toda la resolución de la pantalla. Ese zoom se mantiene {@link #FOTOGRAMAS_CAPTURA} fotogramas, tapados por el
+ * destello blanco, y se lee en el último, al empezar a dibujar el móvil (el mundo, y con shaders su última pasada, ya
+ * están; los avisos de logros aún no). Con Iris no hay zoom: se recorta el visor a la resolución que tiene en pantalla
+ * ({@link #SIN_ZOOM_DE_FOTO}). Recortar,
  * reescalar, el filtro y el JPEG se hacen fuera del hilo del juego; después la foto se sube por trozos.
  */
 public final class CamaraCliente {
@@ -41,6 +43,20 @@ public final class CamaraCliente {
     public static final int FLASH = 6;
     /** Calidad del JPEG con que se empieza (baja sola si la foto no cabe en el tope del servidor). */
     public static final float CALIDAD = 0.92F;
+    /**
+     * Fotogramas que se dibujan con el zoom de la foto (bajo el destello) antes de leerla: con shaders que mezclan
+     * fotogramas (TAA, desenfoque de movimiento) el primero después del salto de zoom saldría borroso.
+     */
+    public static final int FOTOGRAMAS_CAPTURA = 3;
+    /** Tiempo mínimo entre dos fotos (el servidor admite una cada 1,5 s). */
+    public static final long MS_ENTRE_FOTOS = 2_000L;
+    /** Hilos propios para preparar fotos y texturas (no los del juego). */
+    static final java.util.concurrent.ExecutorService FONDO = com.nova3.movil.fotos.Hilos.grupo("Nova3-Fotos-Cliente", 2);
+    /**
+     * Con Iris (shaders) no se hace el zoom de la foto: se recorta el visor tal cual, a la resolución que tiene en
+     * pantalla. Así nada cambia de un fotograma a otro y los efectos temporales del pack no la emborronan.
+     */
+    public static final boolean SIN_ZOOM_DE_FOTO = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris");
 
     /** Lo que se ha sacado en la última foto (para la prueba en el juego y la vista previa). */
     public record Resultado(byte[] jpeg, int ancho, int alto, int colores, int brillo, Filtro filtro) {}
@@ -56,6 +72,8 @@ public final class CamaraCliente {
 
     // la foto
     private static boolean disparando;
+    private static int fotogramasQuedan;
+    private static long ultimoDisparo;
     private static double zoomCaptura = 1;
     private static int[] recorte;
     private static int procesando;
@@ -101,6 +119,7 @@ public final class CamaraCliente {
     public static void restaurar() {
         // un disparo que no llegó a su fotograma (se cerró el móvil justo entonces) no se queda pendiente
         disparando = false;
+        fotogramasQuedan = 0;
         if (!aplicado) return;
         aplicado = false;
         Minecraft mc = Minecraft.getInstance();
@@ -141,7 +160,12 @@ public final class CamaraCliente {
 
     /** Si se puede disparar ahora. */
     public static boolean listo() {
-        return aplicado && !disparando && procesando + SubidasCliente.enMarcha() < 2;
+        return aplicado && !disparando && procesando + SubidasCliente.enMarcha() < 2 && Util.getMillis() - ultimoDisparo >= MS_ENTRE_FOTOS;
+    }
+
+    /** Al abrir la cámara: sin zoom. */
+    static void abrir() {
+        zoom = 1F;
     }
 
     /**
@@ -156,25 +180,38 @@ public final class CamaraCliente {
         double w = rt.width, h = rt.height, cx = w / 2.0D, cy = h / 2.0D;
         double mitadX = Math.max(cx - hueco[0], hueco[2] - cx), mitadY = Math.max(cy - hueco[1], hueco[3] - cy);
         double k = Math.min(cx / Math.max(1, mitadX), cy / Math.max(1, mitadY));
-        k = Math.max(1.0D, Math.min(8.0D, k));
+        k = SIN_ZOOM_DE_FOTO ? 1.0D : Math.max(1.0D, Math.min(8.0D, k));
         int x0 = (int) Math.round(cx + (hueco[0] - cx) * k), y0 = (int) Math.round(cy + (hueco[1] - cy) * k);
         int x1 = (int) Math.round(cx + (hueco[2] - cx) * k), y1 = (int) Math.round(cy + (hueco[3] - cy) * k);
         recorte = new int[]{Math.max(0, x0), Math.max(0, y0), Math.min((int) w, x1), Math.min((int) h, y1)};
         zoomCaptura = k;
         disparando = true;
+        fotogramasQuedan = FOTOGRAMAS_CAPTURA;
+        ultimoDisparo = Util.getMillis();
         return true;
     }
 
-    /** Si este fotograma es el de la foto. */
+    /** Si se está haciendo una foto (los fotogramas con su zoom, tapados por el destello). */
     public static boolean disparando() {
         return disparando;
+    }
+
+    /**
+     * Lo llama la vista en cada fotograma de la foto, antes de dibujar el móvil: cuenta los fotogramas y, en el
+     * último, lee la imagen. @return si este fotograma ya ha sido el de leerla
+     */
+    static boolean fotogramaDeFoto() {
+        if (!disparando) return false;
+        if (--fotogramasQuedan > 0) return false;
+        capturar();
+        return true;
     }
 
     /**
      * Lee la imagen del fotograma (ya dibujado el mundo, sin móvil ni HUD) y se la pasa al trabajo de fondo. Se
      * llama en el hilo de dibujado, al empezar a dibujar el móvil en el fotograma de la foto.
      */
-    static void capturar() {
+    private static void capturar() {
         disparando = false;
         Minecraft mc = Minecraft.getInstance();
         int[] r = recorte;
@@ -192,7 +229,7 @@ public final class CamaraCliente {
         procesando++;
         mc.getSoundManager().play(SimpleSoundInstance.forUI(Sonidos.MOVIL_FOTO, 1.0F));
         int maxBytes = FotosCliente.maxBytes;
-        Util.backgroundExecutor().execute(() -> procesar(img, r, f, maxBytes));
+        FONDO.execute(() -> procesar(img, r, f, maxBytes));
     }
 
     /** Recorta, reescala, filtra y comprime (fuera del hilo del juego). Luego, en él, la sube. */

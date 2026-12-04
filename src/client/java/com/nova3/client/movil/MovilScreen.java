@@ -132,7 +132,10 @@ public class MovilScreen extends Screen {
         if (!miraPuesta) return;
         Vista v = pila.peek();
         if (v != null && !Double.isNaN(ultimoX)) {
-            double escala = minecraft.getWindow().getGuiScale();
+            // de unidades de la interfaz a píxeles del puntero (no del framebuffer: en pantallas con escala, como las
+            // Retina, son distintos), que es lo que usa el juego para girar
+            Window w = minecraft.getWindow();
+            double escala = w.getScreenWidth() / (double) Math.max(1, w.getGuiScaledWidth());
             v.mirar((ratonX - ultimoX) * escala, (ratonY - ultimoY) * escala);
         }
         ultimoX = ratonX;

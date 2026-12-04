@@ -238,11 +238,13 @@ public final class Chats {
     /**
      * Ese jugador manda a un chat suyo un mensaje con algo pegado (una foto...), con las mismas reglas que un mensaje
      * de texto: estar en el chat, llevar el móvil, que en el chat se pueda escribir (no en gris) y el tope de mensajes
-     * por segundo. Con adjunto, el texto puede ir vacío. Quien lo llama ya ha comprobado que el adjunto es suyo.
+     * por segundo, y que la app Chats esté activa. Con adjunto, el texto puede ir vacío. Quien lo llama ya ha comprobado que el adjunto es suyo.
      *
      * @return el mensaje, o null si no ha entrado
      */
     public static Mensaje enviarCon(ServerPlayer a, int chat, String texto, CompoundTag adjunto) {
+        // si la app Chats está apagada, nadie escribe en los chats (tampoco desde otra app, como la galería)
+        if (!Apps.activa(APP.id())) return null;
         Chat c = suyo(a, chat);
         if (c == null || !Movil.tieneMovil(a) || !sePuedeEscribir(a.server, c, a.getUUID())) return null;
         String limpio = limpiar(texto);

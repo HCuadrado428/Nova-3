@@ -8,8 +8,6 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 
@@ -23,6 +21,7 @@ import java.util.UUID;
  * }</pre>
  * Cada trozo viaja como {@code bajada} de esa app: clave, bytes en total, índice y el trozo. Lo que tiene en cola cada
  * jugador no puede pasar de {@link #MAX_EN_COLA} bytes: si no cabe, {@link #mandar} dice que no y no se manda nada.
+ * Entre todos los jugadores no salen más de {@link #TROZOS_POR_TIC_TOTAL} trozos por tic, por turnos.
  */
 public final class Bajadas {
 
@@ -30,6 +29,8 @@ public final class Bajadas {
 
     /** Trozos que se mandan a cada jugador en cada tic (unos 580 KB por segundo). */
     public static final int TROZOS_POR_TIC = 1;
+    /** Trozos que salen en cada tic entre todos los jugadores (unos 4,6 MB por segundo de subida del servidor). */
+    public static final int TROZOS_POR_TIC_TOTAL = 8;
     /** Lo más que puede esperar en la cola de un jugador. */
     public static final int MAX_EN_COLA = 4 * 1024 * 1024;
     /** Lo más que mide una clave. */
@@ -57,8 +58,10 @@ public final class Bajadas {
         }
     }
 
-    private static final Map<UUID, Cola> COLAS = new HashMap<>();
+    private static final Map<UUID, Cola> COLAS = new java.util.LinkedHashMap<>();
     private static boolean iniciado;
+    /** Por dónde empieza el reparto en el próximo tic: así, con el tope total, nadie se queda siempre el último. */
+    private static int turno;
 
     private static void iniciar() {
         if (iniciado) return;
@@ -66,8 +69,8 @@ public final class Bajadas {
         ServerTickEvents.END_SERVER_TICK.register(Bajadas::repartir);
         ServerPlayConnectionEvents.DISCONNECT.register((conexion, s) -> {
             UUID quien = conexion.player.getUUID();
-            if (s.isSameThread()) COLAS.remove(quien);
-            else s.execute(() -> COLAS.remove(quien));
+            if (s.isSameThread()) olvidar(quien);
+            else s.execute(() -> olvidar(quien));
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> COLAS.clear());
     }
@@ -107,17 +110,22 @@ public final class Bajadas {
         return false;
     }
 
-    /** Manda a cada jugador los trozos que le tocan en este tic. */
+    /** Al salir un jugador: lo que tenía en cola se tira. */
+    public static void olvidar(UUID quien) {
+        COLAS.remove(quien);
+    }
+
+    /** Manda a cada jugador los trozos que le tocan en este tic, sin pasar del tope entre todos. */
     public static void repartir(MinecraftServer servidor) {
-        for (Iterator<Cola> it = COLAS.values().iterator(); it.hasNext(); ) {
-            Cola c = it.next();
+        COLAS.values().removeIf(c -> c.j.hasDisconnected() || c.envios.isEmpty());
+        if (COLAS.isEmpty()) return;
+        java.util.List<Cola> todas = new java.util.ArrayList<>(COLAS.values());
+        int total = 0, primero = Math.floorMod(turno++, todas.size());
+        for (int k = 0; k < todas.size() && total < TROZOS_POR_TIC_TOTAL; k++) {
+            Cola c = todas.get((primero + k) % todas.size());
             ServerPlayer j = c.j;
             Deque<Envio> cola = c.envios;
-            if (j.hasDisconnected()) {
-                it.remove();
-                continue;
-            }
-            for (int n = 0; n < TROZOS_POR_TIC && !cola.isEmpty(); n++) {
+            for (int n = 0; n < TROZOS_POR_TIC && !cola.isEmpty() && total < TROZOS_POR_TIC_TOTAL; n++, total++) {
                 Envio env = cola.peek();
                 int i = env.siguiente++, desde = i * Subidas.TROZO, hasta = Math.min(env.datos.length, desde + Subidas.TROZO);
                 byte[] trozo = java.util.Arrays.copyOfRange(env.datos, desde, hasta);
@@ -129,8 +137,8 @@ public final class Bajadas {
                 });
                 if (hasta >= env.datos.length) cola.poll();
             }
-            if (cola.isEmpty()) it.remove();
         }
+        COLAS.values().removeIf(c -> c.envios.isEmpty());
     }
 
     /** Manda ya todo lo que haya en cola (para las pruebas). */

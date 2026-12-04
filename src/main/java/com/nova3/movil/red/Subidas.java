@@ -37,13 +37,14 @@ import java.util.function.LongSupplier;
  * <p><b>Cómo viaja.</b> Por las acciones normales de la app ({@link MovilRed}), así que solo funciona con la app
  * activa y con el móvil encima. El cliente pide {@code subir} (tipo, su número para esta subida, bytes en total y
  * trozos), manda cada {@code trozo} (número, índice y como mucho {@link #TROZO} bytes) y puede {@code cancelar}. El
- * servidor contesta {@code subida} (número, estado y, si va bien, cuántos trozos tiene; si no, el motivo) a cada paso:
- * el cliente no manda más de unos pocos trozos sin contestar.
+ * servidor contesta {@code subida} (número, estado y, si va bien, cuántos trozos tiene y el primero que le falta; si no,
+ * el motivo) a cada paso: el cliente no manda más de unos pocos trozos sin contestar, y si se queda esperando vuelve a
+ * mandar el que falta.
  *
  * <p><b>Lo que se comprueba</b> (lo que manda un cliente no es de fiar): que el tipo exista, que el tamaño total no pase
  * del tope del tipo, que el número de trozos cuadre con el total y cada trozo mida lo que tiene que medir, que nadie
  * tenga más de {@link #A_MEDIAS} subidas a la vez ni mande más de {@link #TROZOS_POR_SEGUNDO} trozos por segundo, y que
- * una subida abandonada se tire a los {@link #CADUCA_MS} ms sin trozos nuevos. Los trozos pueden llegar desordenados;
+ * una subida abandonada se tire a los {@link #CADUCA_MS} ms sin trozos nuevos (y cualquiera, a los {@link #VIDA_MAX_MS}). Los trozos pueden llegar desordenados;
  * uno repetido no cuenta dos veces. Lo que llega entero se entrega al receptor del tipo, que valida el contenido.
  */
 public final class Subidas {
@@ -58,6 +59,8 @@ public final class Subidas {
     public static final int A_MEDIAS = 2;
     /** Tiempo sin trozos nuevos tras el que se tira una subida. */
     public static final long CADUCA_MS = 30_000L;
+    /** Vida máxima de una subida, aunque vayan llegando trozos. */
+    public static final long VIDA_MAX_MS = 120_000L;
     /** Lo más que mide el nombre de un tipo. */
     public static final int MAX_TIPO = 24;
 
@@ -66,7 +69,7 @@ public final class Subidas {
 
     /** Los motivos de fallo de la propia subida (el receptor puede dar los suyos). */
     public static final String NO_VALE = "no_vale", GRANDE = "grande", MUCHAS = "muchas", RAPIDO = "rapido", TAMANO = "tamano",
-            CADUCADA = "caducada";
+            CADUCADA = "caducada", ESPERA = "espera";
 
     /** Lo que hace un tipo con lo que llega entero. Se llama en el hilo del servidor. */
     @FunctionalInterface
@@ -78,7 +81,7 @@ public final class Subidas {
         void recibir(ServerPlayer jugador, byte[] datos, Consumer<String> fin);
     }
 
-    private record Tipo(IntSupplier maxBytes, Receptor receptor) {}
+    private record Tipo(IntSupplier maxBytes, long msEntreSubidas, Receptor receptor) {}
 
     private static final class Subida {
         final ServerPlayer j;
@@ -86,7 +89,7 @@ public final class Subidas {
         final int ref, total;
         final byte[][] trozos;
         int recibidos;
-        long ultimo;
+        long ultimo, creada;
         /** Ya ha llegado entera y la está mirando su receptor: ni caduca ni se cancela. */
         boolean validando;
 
@@ -108,6 +111,8 @@ public final class Subidas {
     private static final Map<UUID, List<Subida>> SUBIDAS = new HashMap<>();
     /** Por jugador: en qué segundo mandó su último trozo y cuántos lleva en él. */
     private static final Map<UUID, long[]> RITMO = new HashMap<>();
+    /** Por jugador y tipo: cuándo empezó su última subida. */
+    private static final Map<String, Long> EMPEZADAS = new HashMap<>();
     private static boolean iniciado;
 
     /**
@@ -115,8 +120,16 @@ public final class Subidas {
      * guardarlo (se pregunta en cada subida: puede salir de la configuración).
      */
     public static void registrar(String app, String tipo, IntSupplier maxBytes, Receptor receptor) {
+        registrar(app, tipo, maxBytes, 0L, receptor);
+    }
+
+    /**
+     * Lo mismo, y además cada jugador puede empezar como mucho una subida de este tipo cada {@code msEntreSubidas}
+     * ms (si empieza antes, se le contesta {@link #ESPERA}).
+     */
+    public static void registrar(String app, String tipo, IntSupplier maxBytes, long msEntreSubidas, Receptor receptor) {
         if (tipo.length() > MAX_TIPO) throw new IllegalArgumentException("Tipo de subida demasiado largo: " + tipo);
-        if (TIPOS.putIfAbsent(app + "/" + tipo, new Tipo(maxBytes, receptor)) != null)
+        if (TIPOS.putIfAbsent(app + "/" + tipo, new Tipo(maxBytes, msEntreSubidas, receptor)) != null)
             throw new IllegalStateException("Ya hay un tipo de subida " + app + "/" + tipo);
         if (APPS.add(app)) {
             MovilRed.alRecibir(app, "subir", (j, b) -> empezar(j, app, b.readUtf(MAX_TIPO), b.readVarInt(), b.readVarInt(), b.readVarInt()));
@@ -137,6 +150,7 @@ public final class Subidas {
             ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
                 SUBIDAS.clear();
                 RITMO.clear();
+                EMPEZADAS.clear();
             });
         }
     }
@@ -178,13 +192,13 @@ public final class Subidas {
     }
 
     private static void empezar(ServerPlayer j, String app, String tipo, int ref, int total, int n) {
-        Tipo t = TIPOS.get(app + "/" + tipo);
+        Tipo ti = TIPOS.get(app + "/" + tipo);
         UUID quien = j.getUUID();
-        if (t == null || total <= 0 || n != trozos(total) || buscar(quien, app, ref) != null) {
+        if (ti == null || total <= 0 || n != trozos(total) || buscar(quien, app, ref) != null) {
             fallo(j, app, ref, NO_VALE);
             return;
         }
-        if (total > t.maxBytes().getAsInt()) {
+        if (total > ti.maxBytes().getAsInt()) {
             fallo(j, app, ref, GRANDE);
             return;
         }
@@ -192,10 +206,22 @@ public final class Subidas {
             fallo(j, app, ref, MUCHAS);
             return;
         }
+        long t = ahora.getAsLong();
+        String clave = quien + "/" + app + "/" + tipo;
+        Long antes = EMPEZADAS.get(clave);
+        if (ti.msEntreSubidas() > 0 && antes != null && t - antes < ti.msEntreSubidas()) {
+            fallo(j, app, ref, ESPERA);
+            return;
+        }
+        EMPEZADAS.put(clave, t);
         Subida s = new Subida(j, app, tipo, ref, total, n);
-        s.ultimo = ahora.getAsLong();
+        s.ultimo = t;
+        s.creada = t;
         SUBIDAS.computeIfAbsent(quien, u -> new ArrayList<>()).add(s);
-        responder(j, app, ref, SIGUE, b -> b.writeVarInt(0));
+        responder(j, app, ref, SIGUE, b -> {
+            b.writeVarInt(0);
+            b.writeVarInt(0);
+        });
     }
 
     private static boolean dentroDelRitmo(UUID quien) {
@@ -238,8 +264,12 @@ public final class Subidas {
             s.trozos[i] = datos;
             s.recibidos++;
         }
-        int llevados = s.recibidos;
-        responder(j, app, ref, SIGUE, b -> b.writeVarInt(llevados));
+        int llevados = s.recibidos, falta = primeroQueFalta(s);
+        // cuántos tiene y el primero que le falta: si se perdió alguno por el camino, el cliente lo vuelve a mandar
+        responder(j, app, ref, SIGUE, b -> {
+            b.writeVarInt(llevados);
+            b.writeVarInt(falta);
+        });
         if (s.recibidos < n) return;
 
         // entera: se junta y se entrega a su tipo; mientras la mira sigue contando como «a medias»
@@ -263,6 +293,12 @@ public final class Subidas {
         }
     }
 
+    private static int primeroQueFalta(Subida s) {
+        for (int i = 0; i < s.trozos.length; i++)
+            if (s.trozos[i] == null) return i;
+        return s.trozos.length;
+    }
+
     private static void cancelar(ServerPlayer j, String app, int ref) {
         Subida s = buscar(j.getUUID(), app, ref);
         if (s != null && !s.validando) quitar(j.getUUID(), s);
@@ -270,12 +306,12 @@ public final class Subidas {
 
     /** Tira las subidas abandonadas (se mira cada segundo) y avisa a su dueño. */
     public static void revisar(MinecraftServer servidor) {
-        long limite = ahora.getAsLong() - CADUCA_MS;
+        long t = ahora.getAsLong(), limite = t - CADUCA_MS, nacida = t - VIDA_MAX_MS;
         for (Iterator<Map.Entry<UUID, List<Subida>>> it = SUBIDAS.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<UUID, List<Subida>> e = it.next();
             for (Iterator<Subida> is = e.getValue().iterator(); is.hasNext(); ) {
                 Subida s = is.next();
-                if (s.validando || s.ultimo >= limite) continue;
+                if (s.validando || (s.ultimo >= limite && s.creada >= nacida)) continue;
                 is.remove();
                 fallo(s.j, s.app, s.ref, CADUCADA);
             }
@@ -294,8 +330,9 @@ public final class Subidas {
         RITMO.remove(quien);
     }
 
-    /** Pone a cero los topes de trozos por segundo (para las pruebas). */
+    /** Pone a cero los topes de trozos por segundo y de subidas seguidas (para las pruebas). */
     public static void reiniciarTopes() {
         RITMO.clear();
+        EMPEZADAS.clear();
     }
 }

@@ -1075,8 +1075,8 @@ final class Pasos {
             // un clic con la mira puesta dispara
             pantallaMovil().mouseClicked(0, 0, 0);
         });
-        sin("camara_foto_guardada", 80, () -> {
-        });
+        sin("camara_foto_guardada", 80, () -> PruebaCI.comprobar("se puede disparar otra vez nada más hacer una foto",
+                !com.nova3.client.movil.fotos.CamaraCliente.listo()));
         paso("102_camara_tras_la_foto", 5, () -> {
             var c = com.nova3.client.movil.fotos.CamaraCliente.ultima;
             PruebaCI.comprobar("no se ha hecho la foto", c != null && com.nova3.client.movil.fotos.CamaraCliente.hechas == 1);
@@ -1088,8 +1088,10 @@ final class Pasos {
         });
         // blanco y negro y selfie (vista frontal en tercera persona)
         paso("104_camara_selfie", 20, () -> {
-            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_D, 0, 0);
-            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0);
+            // con el puntero suelto (Alt) los botones dibujados se pulsan: la flecha derecha del filtro y el del selfie
+            int barra = com.nova3.client.movil.fotos.VistaCamara.BARRA_Y;
+            pantallaMovil().vista().clic(w / 2.0 + 30, barra - 12, 0);
+            pantallaMovil().vista().clic(w - 24, barra + 15, 0);
             PruebaCI.comprobar("el filtro no ha cambiado a blanco y negro", com.nova3.client.movil.fotos.CamaraCliente.filtro == com.nova3.client.movil.fotos.Filtro.BYN);
         });
         paso("105_camara_selfie_foto", 6, () -> {
@@ -1126,7 +1128,7 @@ final class Pasos {
             var v = (com.nova3.client.movil.fotos.VistaFoto) pantallaMovil().vista();
             PruebaCI.comprobar("no pregunta antes de borrar", v.confirmando());
             // «Cancelar»
-            v.clic(14 + 10, 70 + 66 - 22 + 8, 0);
+            v.clic(14 + 10, 70 + 76 - 22 + 8, 0);
             PruebaCI.comprobar("«Cancelar» no cierra la pregunta", !v.confirmando());
             v.clic(w / 2.0, h - com.nova3.client.movil.Vista.ABAJO - 10, 0);
         });

@@ -4,7 +4,9 @@ import com.nova3.client.movil.MovilCliente;
 import com.nova3.client.movil.Vista;
 import com.nova3.client.movil.ui.Ui;
 import com.nova3.movil.fotos.Fotos;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import org.lwjgl.glfw.GLFW;
 
@@ -12,7 +14,9 @@ import org.lwjgl.glfw.GLFW;
  * La app Cámara: arriba y abajo, franjas negras con los controles; en medio, el visor, que es un hueco por el que se
  * ve el mundo (no se copia nada). Se maneja como una mira: el ratón mueve la cabeza (sin puntero), clic izquierdo (o
  * Espacio) dispara, la rueda hace zoom, A/D (o las flechas) cambian el filtro, R pasa al selfie, G abre la galería y
- * el clic derecho (o Esc) sale.
+ * el clic derecho (o Esc) sale. Mientras se mantiene Alt, el puntero queda suelto y los botones dibujados (disparar,
+ * selfie, galería, flechas del filtro) se pueden pulsar con el ratón. El primer clic después de volver a la ventana
+ * no dispara (es el que la devuelve al juego).
  */
 public class VistaCamara extends Vista {
 
@@ -28,14 +32,18 @@ public class VistaCamara extends Vista {
         return new int[]{0, VISOR_Y, W, VISOR_H};
     }
 
+    /** Si la ventana acaba de recuperar el foco: el siguiente clic no dispara (es el que la devuelve al juego). */
+    private boolean sinFoco, activaAntes = true;
+
     @Override
     public boolean mira() {
-        return true;
+        return !Screen.hasAltDown();
     }
 
     @Override
     public void alAbrir() {
         ayuda = AYUDA_TICS;
+        CamaraCliente.abrir();
     }
 
     @Override
@@ -45,6 +53,9 @@ public class VistaCamara extends Vista {
 
     @Override
     public void tic() {
+        boolean activa = Minecraft.getInstance().isWindowActive();
+        if (activa && !activaAntes) sinFoco = true;
+        activaAntes = activa;
         if (ayuda > 0) ayuda--;
         if (cambioFiltro > 0) cambioFiltro--;
     }
@@ -61,8 +72,38 @@ public class VistaCamara extends Vista {
 
     @Override
     public boolean clicMira(int boton) {
+        if (sinFoco) {
+            sinFoco = false;
+            return true;
+        }
         if (boton == GLFW.GLFW_MOUSE_BUTTON_LEFT) disparar();
         return true;
+    }
+
+    /** Con el puntero suelto (Alt): los botones dibujados. */
+    @Override
+    public boolean clic(double mx, double my, int boton) {
+        sinFoco = false;
+        if (Ui.enCirculo(mx, my, OBTURADOR_X, OBTURADOR_Y, 12)) {
+            disparar();
+            return true;
+        }
+        if (Ui.enCirculo(mx, my, GIRAR_X, OBTURADOR_Y, 10)) {
+            Ui.clic();
+            CamaraCliente.selfie = !CamaraCliente.selfie;
+            return true;
+        }
+        if (Ui.dentro(mx, my, MINI_X - 1, OBTURADOR_Y - 12, 24, 24) && MovilCliente.APPS_ACTIVAS.contains(Fotos.APP.id())) {
+            Ui.clic();
+            movil.abrir(new VistaGaleria());
+            return true;
+        }
+        if (my >= BARRA_Y - 22 && my < BARRA_Y) {
+            if (mx < W / 2.0 - 10) filtro(-1);
+            else if (mx > W / 2.0 + 10) filtro(1);
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -103,7 +144,7 @@ public class VistaCamara extends Vista {
     @Override
     public boolean fotogramaPropio(GuiGraphics g) {
         if (!CamaraCliente.disparando()) return false;
-        CamaraCliente.capturar();
+        CamaraCliente.fotogramaDeFoto();
         g.fill(0, 0, g.guiWidth(), g.guiHeight(), 0xFFFFFFFF);
         return true;
     }
@@ -145,13 +186,13 @@ public class VistaCamara extends Vista {
             String clave = CamaraCliente.aviso;
             String texto = I18n.exists(clave) ? I18n.get(clave) : I18n.get("movil.nova3.camara.error");
             pastilla(g, Ui.cortarMini(texto, W - 24), W / 2, VISOR_Y + 5, CamaraCliente.avisoMalo ? 0xFFFF8080 : Ui.BLANCO);
-        } else if (ayuda > 0) {
-            pastilla(g, I18n.get("movil.nova3.camara.ayuda1"), W / 2, VISOR_Y + 5, Ui.BLANCO);
-            pastilla(g, I18n.get("movil.nova3.camara.ayuda2"), W / 2, VISOR_Y + 16, Ui.BLANCO);
+        } else if (ayuda > 0 || !mira()) {
+            for (int i = 1; i <= 4; i++)
+                pastilla(g, Ui.cortarMini(I18n.get("movil.nova3.camara.ayuda" + i), W - 20), W / 2, VISOR_Y + 5 + (i - 1) * 11, Ui.BLANCO);
         }
         if (CamaraCliente.zoom > 1F) {
             String z = String.format("%.1fx", CamaraCliente.zoom).replace(',', '.');
-            pastilla(g, z, W - 18, VISOR_Y + 5 + (ayuda > 0 && CamaraCliente.avisoTics == 0 ? 22 : 11), Ui.AMARILLO);
+            pastilla(g, z, W - 18, VISOR_Y + 5 + (ayuda > 0 && CamaraCliente.avisoTics == 0 ? 44 : 11), Ui.AMARILLO);
         }
 
         // abajo del visor: el filtro elegido, con las flechas y sus bolitas
