@@ -61,7 +61,8 @@ jobs:
       - name: Preparar el juego
         run: |
           ls -la run/mods
-          printf 'lang:es_es\n' > run/options.txt     # en castellano, como se juega
+          # en castellano, como se juega, y con una ventana algo mayor para que el móvil se vea bien en las capturas
+          printf 'lang:es_es\noverrideWidth:1280\noverrideHeight:720\n' > run/options.txt
       - name: Abrir el juego y recorrer el mod
         uses: headlesshq/mc-runtime-test@5.0.0
         with:

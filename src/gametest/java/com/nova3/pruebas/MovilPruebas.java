@@ -3,6 +3,8 @@ package com.nova3.pruebas;
 import com.nova3.config.Config;
 import com.nova3.movil.AppMovil;
 import com.nova3.movil.Apps;
+import com.nova3.movil.Movil;
+import com.nova3.movil.MovilItem;
 import com.nova3.movil.datos.DatosMovil;
 import com.nova3.movil.red.MovilRed;
 import io.netty.buffer.Unpooled;
@@ -14,6 +16,14 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.TransientCraftingContainer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.RecipeType;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -198,6 +208,77 @@ public class MovilPruebas implements FabricGameTest {
         comprobar(otraVez.getCompound("jugadores").contains("esto-no-es-un-uuid"), "pierde una entrada que no entiende");
         comprobar(otraVez.getCompound("jugadores").getCompound(ana.toString()).getCompound("reloj").getInt("alarma") == 60,
                 "pierde los datos de Ana al volver a guardar");
+        h.succeed();
+    }
+
+    // ---- el objeto ----
+
+    /** Una mesa de crafteo de mentira con esas cosas dentro. */
+    private static CraftingContainer mesa(ItemStack... cosas) {
+        AbstractContainerMenu menu = new AbstractContainerMenu(null, -1) {
+            @Override
+            public ItemStack quickMoveStack(Player jugador, int ranura) {
+                return ItemStack.EMPTY;
+            }
+
+            @Override
+            public boolean stillValid(Player jugador) {
+                return true;
+            }
+        };
+        CraftingContainer mesa = new TransientCraftingContainer(menu, 3, 3);
+        for (int i = 0; i < cosas.length; i++) mesa.setItem(i, cosas[i]);
+        return mesa;
+    }
+
+    private static ItemStack fabricar(GameTestHelper h, ItemStack... cosas) {
+        CraftingContainer mesa = mesa(cosas);
+        return h.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, mesa, h.getLevel())
+                .map(r -> r.assemble(mesa, h.getLevel().registryAccess())).orElse(ItemStack.EMPTY);
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void movilSeFabrica(GameTestHelper h) {
+        ItemStack c = new ItemStack(Items.COPPER_INGOT);
+        ItemStack r = fabricar(h, c.copy(), new ItemStack(Items.GLASS_PANE), c.copy(),
+                c.copy(), new ItemStack(Items.REDSTONE), c.copy(),
+                c.copy(), new ItemStack(Items.AMETHYST_SHARD), c.copy());
+        comprobar(r.is(Movil.MOVIL), "la receta del móvil da " + r);
+        comprobar(MovilItem.color(r) == MovilItem.COLOR_BASE, "el móvil recién hecho no es de color grafito");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void tinteCambiaElColor(GameTestHelper h) {
+        ItemStack r = fabricar(h, new ItemStack(Movil.MOVIL), new ItemStack(Items.RED_DYE));
+        comprobar(r.is(Movil.MOVIL), "móvil + tinte da " + r);
+        comprobar(MovilItem.color(r) == 0xC8363A, "móvil + tinte rojo sale de color " + Integer.toHexString(MovilItem.color(r)));
+
+        ItemStack otra = fabricar(h, r.copy(), new ItemStack(Items.BLUE_DYE));
+        comprobar(MovilItem.color(otra) == 0x3B5BC4, "un móvil ya teñido no se puede volver a teñir");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void tinteNoAdmiteCosasRaras(GameTestHelper h) {
+        ItemStack movil = new ItemStack(Movil.MOVIL);
+        comprobar(fabricar(h, movil.copy(), new ItemStack(Items.RED_DYE), new ItemStack(Items.BLUE_DYE)).isEmpty(), "admite dos tintes");
+        comprobar(fabricar(h, movil.copy(), movil.copy(), new ItemStack(Items.RED_DYE)).isEmpty(), "admite dos móviles");
+        comprobar(fabricar(h, movil.copy()).isEmpty(), "un móvil solo da algo");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void tieneMovilMiraInventarioYManos(GameTestHelper h) {
+        ItemStack movil = new ItemStack(Movil.MOVIL);
+        Player vacio = h.makeMockPlayer();
+        comprobar(!Movil.tieneMovil(vacio), "sin nada dice que lleva móvil");
+        Player enInventario = h.makeMockPlayer();
+        enInventario.getInventory().setItem(17, movil.copy());
+        comprobar(Movil.tieneMovil(enInventario), "no lo ve en el inventario");
+        Player enOtraMano = h.makeMockPlayer();
+        enOtraMano.setItemInHand(InteractionHand.OFF_HAND, movil.copy());
+        comprobar(Movil.tieneMovil(enOtraMano), "no lo ve en la mano secundaria");
         h.succeed();
     }
 }
