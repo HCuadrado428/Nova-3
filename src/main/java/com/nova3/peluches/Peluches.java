@@ -3,6 +3,8 @@ package com.nova3.peluches;
 import com.nova3.Nova3;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.level.block.SoundType;
@@ -37,6 +39,9 @@ public final class Peluches {
     /** Objetos ya registrados, por nombre. Se rellena en {@link #registrar()}. */
     public static final Map<String, PeluchePersonaItem> OBJETOS = new LinkedHashMap<>();
 
+    /** El peluche por los aires, cuando se lanza. Se rellena en {@link #registrar()}. */
+    public static EntityType<PelucheVueloEntity> VUELO;
+
     /** El id de registro de un peluche. */
     public static String id(String nombre) {
         return "peluche_" + nombre;
@@ -53,5 +58,8 @@ public final class Peluches {
             BLOQUES.put(n, bloque);
             OBJETOS.put(n, objeto);
         }
+        VUELO = Registry.register(BuiltInRegistries.ENTITY_TYPE, Nova3.id("peluche_vuelo"),
+                EntityType.Builder.<PelucheVueloEntity>of(PelucheVueloEntity::new, MobCategory.MISC)
+                        .sized(0.4F, 0.4F).clientTrackingRange(8).updateInterval(1).noSummon().build("peluche_vuelo"));
     }
 }
