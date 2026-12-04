@@ -126,6 +126,14 @@ public final class Ui {
         circulo(g, encendido ? x + 16 : x + 6, y + 6, 4, BLANCO);
     }
 
+    /** El circulito rojo con un número (avisos sin ver). De 100 en adelante pone "99+". */
+    public static void insignia(GuiGraphics g, int n, int cx, int cy) {
+        String s = n > 99 ? "99+" : String.valueOf(n);
+        int w = Math.max(9, anchoMini(s) + 6);
+        redondo(g, cx - w / 2, cy - 4, w, 9, 4, ROJO);
+        mini(g, s, cx - anchoMini(s) / 2, cy - 2, BLANCO);
+    }
+
     public static boolean dentro(double mx, double my, int x, int y, int w, int h) {
         return mx >= x && my >= y && mx < x + w && my < y + h;
     }

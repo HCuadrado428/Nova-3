@@ -51,4 +51,23 @@ public abstract class Vista {
     public boolean tecla(int codigo, int escaneo, int modificadores) {
         return false;
     }
+
+    /** Una letra escrita con el teclado. */
+    public boolean letra(char letra, int modificadores) {
+        return false;
+    }
+
+    /** El ratón se mueve con un botón pulsado (dx, dy: cuánto se ha movido, en píxeles del móvil). */
+    public boolean arrastre(double mx, double my, int boton, double dx, double dy) {
+        return false;
+    }
+
+    public boolean soltar(double mx, double my, int boton) {
+        return false;
+    }
+
+    /** Si ahora mismo se está escribiendo texto: entonces la tecla del móvil escribe su letra en vez de guardarlo. */
+    public boolean escribiendo() {
+        return false;
+    }
 }

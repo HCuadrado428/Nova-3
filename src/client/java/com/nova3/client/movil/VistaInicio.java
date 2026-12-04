@@ -27,7 +27,15 @@ public class VistaInicio extends Vista {
         for (int i = 0; i < FONDOS; i++) FONDO[i] = Nova3.id("textures/gui/movil/fondo_" + i + ".png");
     }
 
-    private static final int COLUMNAS = 4, CELDA = W / COLUMNAS, FILA = 40, REJILLA_Y = 118;
+    private static final int COLUMNAS = 4, CELDA = W / COLUMNAS, FILA = 34, REJILLA_Y = 116;
+    /** Apps por página (4 × 3). Si hay más, se pasa de página con la rueda o tocando los puntos. */
+    private static final int POR_PAGINA = 12, PUNTOS_Y = 104;
+
+    private int pagina;
+
+    private static int paginas(int apps) {
+        return Math.max(1, (apps + POR_PAGINA - 1) / POR_PAGINA);
+    }
 
     /** El fondo que tiene puesto el jugador (lo guarda el servidor, en los datos de Ajustes). */
     public static int fondoElegido() {
@@ -64,23 +72,46 @@ public class VistaInicio extends Vista {
             }
             return;
         }
-        for (int i = 0; i < apps.size(); i++) {
-            int x = (i % COLUMNAS) * CELDA, y = REJILLA_Y + (i / COLUMNAS) * FILA;
-            boolean encima = Ui.dentro(mx, my, x, y, CELDA, FILA - 4);
-            if (encima) Ui.redondo(g, x + 2, y - 3, CELDA - 4, FILA - 4, 5, 0x40FFFFFF);
+        int paginas = paginas(apps.size());
+        pagina = Mth.clamp(pagina, 0, paginas - 1);
+        if (paginas > 1)
+            for (int p = 0; p < paginas; p++)
+                Ui.circulo(g, W / 2 - (paginas - 1) * 4 + p * 8, PUNTOS_Y, 2, p == pagina ? Ui.BLANCO : 0x80FFFFFF);
+        for (int i = pagina * POR_PAGINA; i < Math.min(apps.size(), (pagina + 1) * POR_PAGINA); i++) {
+            int k = i - pagina * POR_PAGINA;
+            int x = (k % COLUMNAS) * CELDA, y = REJILLA_Y + (k / COLUMNAS) * FILA;
+            boolean encima = Ui.dentro(mx, my, x, y - 3, CELDA, FILA - 2);
+            if (encima) Ui.redondo(g, x + 2, y - 3, CELDA - 4, FILA - 2, 5, 0x40FFFFFF);
             Ui.icono(g, apps.get(i).icono(), x + (CELDA - 24) / 2, y);
             String nombre = Ui.cortarMini(apps.get(i).nombre().getString(), CELDA - 2);
-            Ui.miniCentrado(g, nombre, x + CELDA / 2 + 1, y + 28, 0x90000000);
-            Ui.miniCentrado(g, nombre, x + CELDA / 2, y + 27, Ui.BLANCO);
+            Ui.miniCentrado(g, nombre, x + CELDA / 2 + 1, y + 27, 0x90000000);
+            Ui.miniCentrado(g, nombre, x + CELDA / 2, y + 26, Ui.BLANCO);
+            int avisos = apps.get(i).avisos().getAsInt();
+            if (avisos > 0) Ui.insignia(g, avisos, x + CELDA - 6, y + 1);
         }
+    }
+
+    @Override
+    public boolean rueda(double mx, double my, double cuanto) {
+        int paginas = paginas(AppsCliente.activas().size());
+        if (paginas <= 1) return false;
+        pagina = Mth.clamp(pagina + (cuanto < 0 ? 1 : -1), 0, paginas - 1);
+        return true;
     }
 
     @Override
     public boolean clic(double mx, double my, int boton) {
         List<AppCliente> apps = AppsCliente.activas();
-        for (int i = 0; i < apps.size(); i++) {
-            int x = (i % COLUMNAS) * CELDA, y = REJILLA_Y + (i / COLUMNAS) * FILA;
-            if (Ui.dentro(mx, my, x, y - 3, CELDA, FILA - 4)) {
+        int paginas = paginas(apps.size());
+        if (paginas > 1 && Ui.dentro(mx, my, 0, PUNTOS_Y - 5, W, 10)) {
+            pagina = (pagina + 1) % paginas;
+            Ui.clic();
+            return true;
+        }
+        for (int i = pagina * POR_PAGINA; i < Math.min(apps.size(), (pagina + 1) * POR_PAGINA); i++) {
+            int k = i - pagina * POR_PAGINA;
+            int x = (k % COLUMNAS) * CELDA, y = REJILLA_Y + (k / COLUMNAS) * FILA;
+            if (Ui.dentro(mx, my, x, y - 3, CELDA, FILA - 2)) {
                 Ui.clic();
                 movil.abrir(apps.get(i).abrir().get());
                 return true;

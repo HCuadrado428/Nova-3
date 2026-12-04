@@ -19,7 +19,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * El móvil: el objeto, su receta de tinte y lo que se manda a cada jugador al entrar. Las apps están en {@link Apps}
@@ -33,6 +36,18 @@ public final class Movil {
     public static final String BASE = "base";
 
     public static MovilItem MOVIL;
+
+    /** Lo que cada app manda a un jugador al entrar, si no quiere que se manden sin más todos sus datos guardados. */
+    private static final Map<String, Consumer<ServerPlayer>> AL_ENTRAR = new HashMap<>();
+
+    /**
+     * Una app con muchos datos (chats, fotos) dice aquí qué manda al entrar: un resumen, y el resto cuando se pida.
+     * Con null vuelve a lo normal: se mandan sus datos guardados enteros.
+     */
+    public static void alEntrar(String app, Consumer<ServerPlayer> que) {
+        if (que == null) AL_ENTRAR.remove(app);
+        else AL_ENTRAR.put(app, que);
+    }
     public static RecipeSerializer<MovilTinteReceta> TINTE;
 
     public static void registrar() {
@@ -62,7 +77,11 @@ public final class Movil {
     public static void sincronizar(ServerPlayer j) {
         List<String> activas = Apps.todas().stream().map(AppMovil::id).filter(Apps::activa).toList();
         MovilRed.enviar(j, BASE, "apps", b -> b.writeCollection(activas, FriendlyByteBuf::writeUtf));
-        for (String app : activas) enviarDatos(j, app);
+        for (String app : activas) {
+            Consumer<ServerPlayer> suya = AL_ENTRAR.get(app);
+            if (suya != null) suya.accept(j);
+            else enviarDatos(j, app);
+        }
     }
 
     /** Manda a ese jugador sus datos guardados de una app (después de cambiarlos, por ejemplo). */

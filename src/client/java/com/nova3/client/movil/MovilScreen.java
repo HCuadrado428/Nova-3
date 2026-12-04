@@ -202,11 +202,45 @@ public class MovilScreen extends Screen {
             atras();
             return true;
         }
-        // la tecla del móvil también lo guarda
-        if (MovilCliente.TECLA != null && MovilCliente.TECLA.matches(codigo, escaneo)) {
+        // la tecla del móvil también lo guarda (salvo que se esté escribiendo)
+        if ((v == null || !v.escribiendo()) && MovilCliente.TECLA != null && MovilCliente.TECLA.matches(codigo, escaneo)) {
             onClose();
             return true;
         }
         return super.keyPressed(codigo, escaneo, modificadores);
+    }
+
+    @Override
+    public boolean charTyped(char letra, int modificadores) {
+        Vista v = pila.peek();
+        return v != null && v.letra(letra, modificadores);
+    }
+
+    @Override
+    public boolean mouseDragged(double ratonX, double ratonY, int boton, double dx, double dy) {
+        Vista v = pila.peek();
+        return v != null && v.arrastre(mx(ratonX), my(ratonY), boton, dx / esc, dy / esc);
+    }
+
+    @Override
+    public boolean mouseReleased(double ratonX, double ratonY, int boton) {
+        Vista v = pila.peek();
+        return v != null && v.soltar(mx(ratonX), my(ratonY), boton);
+    }
+
+    /**
+     * Dibuja algo recortado a una zona de la pantalla del móvil (para listas que se desplazan): lo que se salga de
+     * ese rectángulo no se ve. Las coordenadas son las de la vista.
+     */
+    public void recortar(GuiGraphics g, int x, int y, int w, int h, Runnable dibujo) {
+        int x1 = Math.max(0, x), y1 = Math.max(0, y), x2 = Math.min(SW, x + w), y2 = Math.min(SH, y + h);
+        if (x2 <= x1 || y2 <= y1) return;
+        int alto = minecraft.getWindow().getHeight();
+        g.flush();
+        RenderSystem.enableScissor(xPix + (SX + x1) * pix, alto - (yPix + (SY + y2) * pix), (x2 - x1) * pix, (y2 - y1) * pix);
+        dibujo.run();
+        g.flush();
+        // de vuelta al recorte de la pantalla entera
+        RenderSystem.enableScissor(xPix + SX * pix, alto - (yPix + (SY + SH) * pix), SW * pix, SH * pix);
     }
 }
