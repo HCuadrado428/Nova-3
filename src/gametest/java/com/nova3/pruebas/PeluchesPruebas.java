@@ -1,9 +1,11 @@
 package com.nova3.pruebas;
 
 import com.nova3.Nova3;
+import com.nova3.peluches.PelucheEventos;
 import com.nova3.peluches.PeluchePersonaBlock;
 import com.nova3.peluches.PelucheVueloEntity;
 import com.nova3.peluches.Peluches;
+import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -12,6 +14,9 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stat;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -208,16 +213,20 @@ public class PeluchesPruebas implements FabricGameTest {
         h.succeed();
     }
 
-    /** Un peluche no hace daño a quien le cae encima. */
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 100)
-    public void noHaceDano(GameTestHelper h) {
+    /**
+     * Si le cae encima a alguien no le hace daño, y tampoco se queda rebotando y chillando sobre su cabeza: tras unos
+     * pocos botes acaba en el suelo como objeto.
+     */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 150)
+    public void caerSobreAlguienNiHaceDanoNiSeQuedaChillando(GameTestHelper h) {
         suelo(h);
         Cow vaca = h.spawnWithNoFreeWill(EntityType.COW, new BlockPos(4, 2, 4));
         soltar(h, "doug", 5);
-        h.runAfterDelay(40, () -> {
+        h.succeedWhen(() -> {
+            h.assertEntityNotPresent(Peluches.VUELO);
+            h.assertItemEntityPresent(Peluches.OBJETOS.get("doug"), new BlockPos(4, 2, 4), 3.0D);
             comprobar(vaca.isAlive() && vaca.getHealth() == vaca.getMaxHealth(),
                     "la vaca tiene " + vaca.getHealth() + " de vida de " + vaca.getMaxHealth());
-            h.succeed();
         });
     }
 
@@ -249,6 +258,28 @@ public class PeluchesPruebas implements FabricGameTest {
 
         comprobar(Peluches.esPeluche(peluche) && !Peluches.esPeluche(ItemStack.EMPTY)
                 && !Peluches.esPeluche(new ItemStack(Items.APPLE)), "esPeluche se equivoca");
+        h.succeed();
+    }
+
+    /** Lo que de verdad espanta a los fantasmas: con un peluche encima, el tiempo sin dormir vuelve a cero. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void conPelucheSeOlvidaElSueno(GameTestHelper h) {
+        ServerPlayer jugador = FakePlayer.get(h.getLevel());
+        Stat<?> sinDormir = Stats.CUSTOM.get(Stats.TIME_SINCE_REST);
+        try {
+            jugador.getStats().setValue(jugador, sinDormir, 80000);
+            PelucheEventos.tranquilizar(jugador);
+            comprobar(jugador.getStats().getValue(sinDormir) == 80000, "sin peluche no tiene que cambiar nada");
+
+            jugador.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Peluches.OBJETOS.get("nikki")));
+            PelucheEventos.tranquilizar(jugador);
+            int despues = jugador.getStats().getValue(sinDormir);
+            comprobar(despues == 0, "con el peluche en la mano secundaria el tiempo sin dormir es " + despues);
+        } finally {
+            // el jugador de pega se comparte entre pruebas: se deja como estaba
+            jugador.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            jugador.getStats().setValue(jugador, sinDormir, 0);
+        }
         h.succeed();
     }
 }
