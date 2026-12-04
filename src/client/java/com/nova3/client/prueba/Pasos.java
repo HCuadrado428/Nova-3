@@ -181,8 +181,10 @@ final class Pasos {
         sin("linterna_apagada", 5, () -> {
             PruebaCI.comprobar("la linterna no se ha apagado", !com.nova3.client.movil.apps.VistaLinterna.encendida);
             enServidor(sp -> {
-                PruebaCI.comprobar("quedan luces de la linterna apuntadas",
-                        com.nova3.movil.linterna.LucesGuardadas.de(sp.server).de(sp.serverLevel().dimension()).isEmpty());
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dz = -1; dz <= 1; dz++)
+                        PruebaCI.comprobar("quedan luces de la linterna en el mundo", !com.nova3.movil.linterna.Linterna.tieneLuces(
+                                sp.serverLevel().getChunk(sp.chunkPosition().x + dx, sp.chunkPosition().z + dz)));
                 sp.serverLevel().setDayTime(6000L);
             });
         });

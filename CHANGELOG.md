@@ -11,3 +11,12 @@
   - **Si lo llevas encima** (en el inventario, en la cabeza o, ahora también, en la mano secundaria), los fantasmas te dejan en paz.
   - No tienen receta: se sacan del creativo. Al romperlos se recuperan.
   - Arreglos respecto a Miscelánea: un peluche cansado descansa siempre, también si lo mueve un pistón (antes podía quedarse con la voz grave para siempre); y si al lanzarlo cae encima de alguien que no se mueve, da unos botes y se queda en el suelo (antes podía quedarse botando y chillando sobre su cabeza medio minuto). Los logros de los peluches no se han traído.
+- **El móvil** (pestaña «Nova 3»; receta: 6 lingotes de cobre, un panel de cristal, redstone y un fragmento de amatista, como en Miscelánea). Está rehecho desde cero.
+  - Se abre con **clic derecho** con él en la mano o con su tecla (**B**, se cambia en Controles → Nova 3) si lo llevas en el inventario. Clic derecho o Escape dentro del móvil vuelve atrás; la barra de abajo vuelve al inicio.
+  - **La carcasa se tiñe**: un móvil y un tinte en la mesa de crafteo. Se puede volver a teñir las veces que quieras.
+  - **Pantalla de inicio** con la hora del juego, el día, la luna y el tiempo que hace.
+  - **Reloj**: la hora y una **alarma** a la hora del juego que quieras. Suena de verdad: la oye también quien esté a tu lado. Solo suena si llevas el móvil encima.
+  - **Linterna**: alumbra el mundo de verdad allá donde miras, y lo ve todo el mundo. Se apaga sola si te quedas sin móvil, mueres o sales.
+  - **Ajustes**: cuatro fondos de pantalla.
+  - La alarma y el fondo se guardan **en el servidor**: te siguen de un ordenador a otro.
+- **Configuración del servidor** en `config/nova3-servidor.toml`: un interruptor por cada app del móvil y el alcance de la linterna, cada opción con su explicación en español. Se aplica al reiniciar.

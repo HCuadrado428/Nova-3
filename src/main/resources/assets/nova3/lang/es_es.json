@@ -41,11 +41,10 @@
   "movil.nova3.reloj.alarma": "Alarma",
   "movil.nova3.reloj.alarma_ayuda": "Suena a la hora del juego",
   "movil.nova3.reloj.alarma_suena": "⏰ Alarma del móvil: son las %s",
-  "movil.nova3.reloj.activada": "Activada",
-  "movil.nova3.reloj.desactivada": "Desactivada",
   "movil.nova3.ajustes.fondo": "Fondo de pantalla",
   "movil.nova3.linterna.encendida": "Encendida",
   "movil.nova3.linterna.apagada": "Apagada",
   "movil.nova3.linterna.ayuda": "Alumbra el mundo de verdad",
-  "movil.nova3.linterna.ayuda2": "Se apaga si sueltas el móvil"
+  "movil.nova3.linterna.ayuda2": "Se apaga si sueltas el móvil",
+  "block.nova3.luz": "Luz de linterna"
 }

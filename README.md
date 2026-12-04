@@ -30,6 +30,30 @@ creativo (no tienen receta) y al romperlos se recuperan.
 | Agachado + clic derecho con él en la mano, mirando al aire | Te lo pones de gorro |
 | Llevarlo encima (inventario, cabeza o mano secundaria) | Los fantasmas te dejan en paz |
 
+## El móvil
+
+Un smartphone dentro del juego. Se fabrica con 6 lingotes de cobre, un panel de cristal, redstone y un fragmento de
+amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
+
+- **Abrirlo:** clic derecho con él en la mano, o su tecla (**B** por defecto) si lo llevas en el inventario.
+- **Moverse:** clic derecho o Escape vuelve atrás; la barra de abajo vuelve al inicio.
+
+| App | Qué hace |
+|---|---|
+| **Reloj** | La hora del juego y una alarma. Suena de verdad (la oye quien esté cerca) y solo si llevas el móvil |
+| **Linterna** | Alumbra el mundo donde miras, y lo ve todo el mundo. Se apaga si te quedas sin móvil, mueres o sales |
+| **Ajustes** | Fondo de pantalla |
+
+La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (chats,
+banco, cámara, Minegram, mapa y llamadas) irán llegando.
+
+## Configuración
+
+Todo está en **`config/nova3-servidor.toml`**, en la carpeta del servidor. Cada opción lleva encima un comentario en
+español que explica qué hace. Hay un interruptor por cada app del móvil (`movil.<app>.activa`) y el alcance de la
+linterna (`movil.linterna.alcance`). Los cambios se aplican al reiniciar. Si borras una línea, vuelve con su valor por
+defecto; un valor que no vale también vuelve al de defecto y se avisa en el registro.
+
 ## Compilar desde el código
 
 ```bash

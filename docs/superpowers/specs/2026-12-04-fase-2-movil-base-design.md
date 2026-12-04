@@ -38,10 +38,12 @@ Diseño general: `2026-12-04-nova3-base-peluches-movil-design.md` (fase 2 de 8).
   cliente): así te siguen de un PC a otro y los admins podrán verlos.
 - **Configuración** en `config/nova3-servidor.toml`: claves `clave = valor` con un comentario en español encima de
   cada una. Un interruptor por app y los números de la linterna. Si falta una clave se añade sola sin tocar las demás.
-- **Linterna.** Bloques de luz invisibles (`minecraft:light`) puestos por el servidor, como en Miscelánea, porque es
-  la única forma de que la luz sea de verdad y la vea todo el mundo sin mods de luces dinámicas. Solo se ponen en
-  aire, se apuntan en un registro guardado con el mundo y se quitan al apagar, soltar el móvil, salir, morir,
-  cambiar de dimensión, parar el servidor o, si quedó alguna por un cierre brusco, al cargarse su chunk.
+- **Linterna.** Bloques de luz invisibles puestos por el servidor, porque es la única forma de que la luz sea de
+  verdad y la vea todo el mundo sin mods de luces dinámicas. El bloque es del mod (`nova3:luz`), no `minecraft:light`
+  (cambiado tras la revisión): así una luz sin dueño en un chunk que se carga es, seguro, un resto de un cierre
+  brusco y se quita sin depender de ningún registro; y estorba lo mínimo (se puede poner cualquier cosa en su sitio,
+  el agua pasa, un pistón la atraviesa). Solo se pone en aire, un bloque antes de lo que toca el haz. Se quita al
+  apagar, quedarse sin móvil, salir, morir, cambiar de dimensión y parar el servidor.
 - **CI**: se lanza solo con `push` (antes compilaba dos veces cada commit de un PR).
 
 ## Lo que sería un fracaso

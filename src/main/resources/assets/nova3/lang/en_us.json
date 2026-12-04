@@ -41,11 +41,10 @@
   "movil.nova3.reloj.alarma": "Alarm",
   "movil.nova3.reloj.alarma_ayuda": "Rings at in-game time",
   "movil.nova3.reloj.alarma_suena": "⏰ Phone alarm: it's %s",
-  "movil.nova3.reloj.activada": "On",
-  "movil.nova3.reloj.desactivada": "Off",
   "movil.nova3.ajustes.fondo": "Wallpaper",
   "movil.nova3.linterna.encendida": "On",
   "movil.nova3.linterna.apagada": "Off",
   "movil.nova3.linterna.ayuda": "It really lights up the world",
-  "movil.nova3.linterna.ayuda2": "Turns off without the phone"
+  "movil.nova3.linterna.ayuda2": "Turns off without the phone",
+  "block.nova3.luz": "Flashlight light"
 }

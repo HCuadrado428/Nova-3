@@ -18,7 +18,11 @@ de todo: se avanza poco a poco. El diseño y los planes están en `docs/superpow
 - Recursos: `python3 herramientas/comprobar_recursos.py` (no necesita red).
 - En la nube **no hay pantalla** y puede no haber red hacia `maven.fabricmc.net`: entonces la puerta es la CI
   (`.github/workflows/build.yml`). Sube la rama y mira el resultado con `gh run watch <id> --exit-status`.
-- Lo visual (texturas, sonidos, pantallas) solo se comprueba en el juego: déjalo apuntado en el PR.
+- **Lo visual se mira en las capturas.** La CI abre el juego sin monitor (`client/prueba/PruebaCI` + `Pasos`, solo con
+  `-Dnova3.prueba=true`) y deja capturas y registro en la rama `prueba-<rama>`:
+  `git fetch origin prueba-<rama> && git show FETCH_HEAD:screenshots/<nombre>.png > /tmp/x.png` y se abre la imagen.
+  Cada sistema nuevo añade sus pasos y sus capturas. El sonido y el juego entre dos jugadores no se pueden probar
+  así: se dejan apuntados en el PR.
 
 ## Estructura y convenciones (síguelas)
 - Código, nombres y comentarios **en español**.
@@ -32,7 +36,17 @@ de todo: se avanza poco a poco. El diseño y los planes están en `docs/superpow
 - **Datos (1.20.1):** carpetas en plural: `loot_tables/`, `recipes/`, `tags/items/`, `advancements/`.
 - **Modelos:** `"render_type"` en un modelo es de Forge y aquí no hace nada: la capa se pone por código en el cliente
   (`BlockRenderLayerMap`).
-- **El móvil** (cuando llegue) es una base con apps enchufables: una app nueva no toca las demás.
+- **El móvil** es una base con apps enchufables: una app nueva no toca la pantalla ni las demás apps. Para añadir una:
+  1. común: `Apps.registrar(new AppMovil("mi_app", orden))` (con eso ya tiene su interruptor `movil.mi_app.activa`),
+     sus acciones con `MovilRed.alRecibir("mi_app", "accion", ...)` (**valida siempre** rangos y tamaños: lo que manda
+     un cliente no es de fiar) y sus datos en `DatosMovil.de(servidor).app(jugador, "mi_app")` + `cambiado()` +
+     `Movil.enviarDatos(jugador, "mi_app")`;
+  2. cliente: una `Vista` y `AppsCliente.registrar(new AppCliente(app, Ui.APP_X, MiVista::new))`; pide cosas con
+     `MovilCliente.accion(...)` y lee lo guardado con `MovilCliente.datos("mi_app")`;
+  3. idiomas (`movil.nova3.app.mi_app`), pruebas (GameTests de sus acciones) y pasos en `client/prueba/Pasos.java`.
+  Mira `Reloj` + `VistaReloj` como ejemplo.
+- **Configuración:** `Config.SERVIDOR.definirBool/definirEntero(clave, …, comentario en español)` al registrar el
+  sistema; se lee con `bool`/`entero`. Archivo: `config/nova3-servidor.toml`.
 - **No se traen** las canciones con copyright de Miscelánea.
 
 ## Ramas y registro de cambios
