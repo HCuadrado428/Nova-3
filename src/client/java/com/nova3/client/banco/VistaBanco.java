@@ -44,7 +44,8 @@ public class VistaBanco extends Vista {
             BancoCliente.pedirHistorial();
             if (BancoCliente.sinVer > 0) MovilCliente.accion(BancoCliente.app(), "visto", b -> {});
         }
-        if (BancoCliente.hayMas && lista.alFinal()) BancoCliente.pedirMas();
+        // al llegar abajo se pide la página siguiente (arriba del todo no: la lista aún puede estar sin colocar)
+        if (BancoCliente.hayMas && lista.alFinal() && !lista.alPrincipio()) BancoCliente.pedirMas();
     }
 
     private static void fila(GuiGraphics g, Movimiento m, int y) {

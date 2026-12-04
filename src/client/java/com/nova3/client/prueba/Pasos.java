@@ -544,10 +544,10 @@ final class Pasos {
                             .setValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING, hacia[i]));
 
                 sp.getInventory().clearContent();
-                sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                // el móvil, al final de la barra: en la mano no hay nada que tape los cajeros
+                sp.getInventory().setItem(8, new ItemStack(Movil.MOVIL));
                 sp.getInventory().setItem(1, new ItemStack(net.minecraft.world.item.Items.EMERALD, 40));
                 sp.getInventory().setItem(2, new ItemStack(net.minecraft.world.item.Items.EMERALD_BLOCK, 12));
-                sp.getInventory().selected = 8;
                 com.nova3.movil.chats.Agenda.revisar(sp);
 
                 java.util.UUID yo = sp.getUUID(), ana = persona("Ana"), beto = persona("Beto"), carla = persona("Carla"), largo = persona("NombreLarguisimo");
@@ -587,7 +587,8 @@ final class Pasos {
         paso("75_cajero_no_cabe", 15, () -> {
             saldoEnServidor(125 - 1000);
             enServidor(sp -> {
-                for (int i = 1; i < 36; i++) sp.getInventory().setItem(i, new ItemStack(Blocks.COBBLESTONE, 64));
+                for (int i = 0; i < 36; i++)
+                    if (i != 8) sp.getInventory().setItem(i, new ItemStack(Blocks.DIRT, 64));
                 sp.getInventory().setItem(1, new ItemStack(net.minecraft.world.item.Items.EMERALD, 60));
             });
             teclearCajero("500");

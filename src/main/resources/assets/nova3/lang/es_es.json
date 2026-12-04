@@ -117,7 +117,7 @@
   "banco.nova3.bizum.concepto": "Concepto (opcional)",
   "banco.nova3.bizum.tienes": "Tienes %s",
   "banco.nova3.bizum.enviar": "Enviar",
-  "banco.nova3.bizum.confirmar": "¿Seguro? Toca otra vez",
+  "banco.nova3.bizum.confirmar": "Confirmar Bizum",
   "banco.nova3.bizum.enviado": "Bizum enviado",
   "banco.nova3.bizum.para": "para %s",
   "banco.nova3.bizum.listo": "Listo",

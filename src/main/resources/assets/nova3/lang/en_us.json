@@ -117,7 +117,7 @@
   "banco.nova3.bizum.concepto": "Note (optional)",
   "banco.nova3.bizum.tienes": "You have %s",
   "banco.nova3.bizum.enviar": "Send",
-  "banco.nova3.bizum.confirmar": "Sure? Tap again",
+  "banco.nova3.bizum.confirmar": "Confirm Bizum",
   "banco.nova3.bizum.enviado": "Bizum sent",
   "banco.nova3.bizum.para": "to %s",
   "banco.nova3.bizum.listo": "Done",
