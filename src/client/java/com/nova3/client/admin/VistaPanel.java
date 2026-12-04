@@ -10,7 +10,8 @@ public abstract class VistaPanel {
 
     protected int x, y, w, h;
 
-    final void colocar(int x, int y, int w, int h) {
+    /** Le dice a la vista dónde está su hueco. Lo llama quien la tiene dentro (el panel, o una vista que lleva otras). */
+    public final void colocar(int x, int y, int w, int h) {
         this.x = x;
         this.y = y;
         this.w = w;

@@ -60,6 +60,10 @@ No es un diseño: es la lista de la que se partirá.
 - `Vanish.esta(uuid)` / `Vanish.esta(jugador)` y `Vanish.ve(quien, aQuien)`: para los chats del móvil («nadie abre un
   chat nuevo con un admin en vanish») y para tapar los minimapas (el cliente ya recibe quién está en vanish:
   `Etiquetas.CLIENTE_VANISH` y `Etiquetas.clienteVeVanish`).
+- **Admins 2 (hecho):** creativo por rango (`admin.Creativo`: el rango guarda la lista de objetos ya resuelta por el
+  panel, `LimiteCreativo`), la sección Eventos con eventos enchufables (`admin.eventos`: piñata, aviso, cuenta atrás) y
+  el vanish en los minimapas desde el cliente (`client.admin.MapasCliente`). Para la moderación que viene: el punto
+  único del creativo es `Creativo.limiteDe(jugador)`, y un evento nuevo es una clase y una línea.
 - Decisiones de admins 1 que se pueden cambiar: solo los op gestionan rangos (las secciones Jugadores y Rangos son
   `soloOp`); la etiqueta va con el nombre para mostrar y el nombre del tabulador, no con equipos; el vanish quita del
   tabulador con el aviso «listado: no» (la entrada se mantiene para que se vea la piel).

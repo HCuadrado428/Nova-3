@@ -1,0 +1,16 @@
+{
+	"required": false,
+	"package": "com.nova3.client.mixin.mapas",
+	"compatibilityLevel": "JAVA_17",
+	"client": [
+		"MapaEntidadMixin",
+		"MapaMundoClienteMixin",
+		"MapaMundoMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

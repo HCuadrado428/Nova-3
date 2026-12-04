@@ -1,6 +1,7 @@
 package com.nova3.admin;
 
 import com.mojang.authlib.GameProfile;
+import com.nova3.mixin.PaqueteListaAccessor;
 import io.netty.buffer.Unpooled;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -35,8 +36,9 @@ import java.util.UUID;
  *
  * <p><b>Cómo se quita del tabulador.</b> El cliente necesita la entrada de un jugador en la lista para pintar su
  * piel, así que la entrada no se retira: se le dice que no la enseñe (el aviso «listado: no» que el juego trae desde
- * la 1.19.3). El juego manda «listado: sí» por su cuenta cada vez que alguien entra; por eso tras cada entrada se
- * repasa quién no debe ver a quién ({@link #actualizar}).
+ * la 1.19.3). El juego manda «listado: sí» por su cuenta cada vez que alguien entra: eso se corrige en el propio envío
+ * ({@link #paraQuien}), de modo que a quien no puede verle nunca le llega como listado. Cuando alguien entra o sale del
+ * vanish estando ya conectado, se avisa a cada cliente de lo que cambia ({@link #actualizar}).
  *
  * <p>Esto tapa, no es un secreto total: el cliente de los demás sigue sabiendo que el jugador está (lo dibuja), y un
  * cliente modificado puede enseñarlo.
@@ -161,6 +163,42 @@ public final class Vanish {
             }
             OCULTOS.put(quien.getUUID(), ahora);
         }
+    }
+
+    /**
+     * Lo que le llega de verdad a {@code receptor} cuando el juego le manda entradas de la lista de jugadores. Por aquí
+     * pasa todo lo que sale hacia un cliente sobre esa lista (también lo que el juego manda por su cuenta cuando
+     * alguien entra), así que es donde de verdad se tapa a quien está en vanish: para quien no puede verle, su entrada
+     * va con «listado: no» y con el nombre sin la marca «(vanish)», <b>en el mismo paquete</b>. Así no hay un momento
+     * en el que se le vea en el tabulador.
+     *
+     * @return el mismo paquete si no hay nada que tapar, o una copia arreglada para ese jugador
+     */
+    public static ClientboundPlayerInfoUpdatePacket paraQuien(ServerPlayer receptor, ClientboundPlayerInfoUpdatePacket paquete) {
+        EnumSet<ClientboundPlayerInfoUpdatePacket.Action> acciones = paquete.actions();
+        boolean listado = acciones.contains(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LISTED),
+                nombre = acciones.contains(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME);
+        MinecraftServer s = receptor.server;
+        if ((!listado && !nombre) || s == null || !Secciones.activa(Panel.VANISH)) return paquete;
+        DatosAdmin datos = DatosAdmin.de(s);
+        List<ClientboundPlayerInfoUpdatePacket.Entry> entradas = paquete.entries(), nuevas = null;
+        for (int i = 0; i < entradas.size(); i++) {
+            ClientboundPlayerInfoUpdatePacket.Entry e = entradas.get(i);
+            UUID id = e.profileId();
+            if (!datos.enVanish(id) || id.equals(receptor.getUUID())) continue;
+            // hay alguien en vanish en el paquete: si este jugador puede verlos, le llega tal cual
+            if (nuevas == null) {
+                if (puedeVer(receptor)) return paquete;
+                nuevas = new ArrayList<>(entradas);
+            }
+            ServerPlayer quien = s.getPlayerList().getPlayer(id);
+            nuevas.set(i, new ClientboundPlayerInfoUpdatePacket.Entry(id, e.profile(), listado ? false : e.listed(), e.latency(), e.gameMode(),
+                    nombre ? (quien == null ? null : Etiquetas.nombreTab(quien, false)) : e.displayName(), e.chatSession()));
+        }
+        if (nuevas == null) return paquete;
+        ClientboundPlayerInfoUpdatePacket copia = new ClientboundPlayerInfoUpdatePacket(EnumSet.copyOf(acciones), List.<ServerPlayer>of());
+        ((PaqueteListaAccessor) copia).setNova3Entradas(List.copyOf(nuevas));
+        return copia;
     }
 
     /** El paquete que le dice a un cliente si enseña a ese jugador en el tabulador, sin tocar nada más de su entrada. */

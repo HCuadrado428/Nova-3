@@ -45,6 +45,19 @@ de todo: se avanza poco a poco. El diseño y los planes están en `docs/superpow
      `MovilCliente.accion(...)` y lee lo guardado con `MovilCliente.datos("mi_app")`;
   3. idiomas (`movil.nova3.app.mi_app`), pruebas (GameTests de sus acciones) y pasos en `client/prueba/Pasos.java`.
   Mira `Reloj` + `VistaReloj` como ejemplo.
+- **El panel de admins** (`com.nova3.admin` y `com.nova3.client.admin`) es otra base con piezas enchufables. Para
+  añadir una **sección**:
+  1. común: `Secciones.registrar(new Seccion("mi_seccion", orden, soloOp))` (con eso ya tiene su interruptor
+     `panel.mi_seccion.activa` y, si no es solo de op, se puede marcar en un rango) y sus acciones con
+     `PanelRed.alRecibir("mi_seccion", "accion", ...)`: solo llegan si el jugador es op o su rango da la sección
+     (`Panel.puede`), pero **valida siempre** lo que traen (`Rangos.limpiar` para textos, rangos y topes para números);
+  2. cliente: una `VistaPanel` y `SeccionesCliente.registrar(new SeccionCliente(seccion, MiVista::new))`; pide cosas
+     con `PanelCliente.accion(...)` y recibe con `PanelCliente.alRecibir(...)`. Piezas de dibujo en `PanelUi` y `Ui`;
+  3. idiomas (`panel.nova3.seccion.mi_seccion`), GameTests de sus acciones (que sin permiso no hagan nada) y pasos con
+     capturas en `client/prueba/Pasos.java`. No se toca `PanelScreen` ni las demás secciones.
+  Nada de mandar listas enteras: resúmenes en `Panel.sincronizar` y lo demás, cuando la vista lo pide (`pedir_…`).
+  Un **evento** de la sección Eventos es aún menos: una clase que implemente `admin.eventos.Evento`, una línea en
+  `Eventos.registrar()` y, en el cliente, `EventosCliente.registrar(new EventoCliente(...))` con su vista.
 - **Configuración:** `Config.SERVIDOR.definirBool/definirEntero(clave, …, comentario en español)` al registrar el
   sistema; se lee con `bool`/`entero`. Archivo: `config/nova3-servidor.toml`.
 - **No se traen** las canciones con copyright de Miscelánea.

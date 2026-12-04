@@ -86,9 +86,10 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel.
 | Sección | Qué hace | Quién |
 |---|---|---|
 | **Jugadores** | Los conectados y su rango; dar o quitar el rango a cada uno | Solo op |
-| **Rangos** | Crear, renombrar y borrar rangos: nombre, etiqueta, color y secciones del panel que da | Solo op |
+| **Rangos** | Crear, renombrar y borrar rangos: nombre, etiqueta, color, secciones del panel que da, **qué puede coger en creativo** y quién lo tiene | Solo op |
 | **Vanish** | Un interruptor para ti (ver abajo) | Op, o un rango que la dé |
 | **Mundo** | Hora (amanecer, mediodía, atardecer, medianoche) y clima (despejado, lluvia, tormenta) | Op, o un rango que la dé |
+| **Eventos** | Piñata, aviso a todos y cuenta atrás (ver abajo) | Op, o un rango que la dé |
 
 - **Rangos:** son de Nova 3 (no hace falta LuckPerms). Hasta 32; un jugador tiene como mucho uno. La **etiqueta** del
   rango sale delante del nombre en el chat, en el tabulador y encima de la cabeza, sin tocar los equipos del marcador.
@@ -97,7 +98,20 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel.
   la lista de servidores ni en `/list`, y tus muertes y logros no salen en el chat. **Tu cuerpo se sigue viendo**: no es
   invisibilidad. Los op y quien tenga la sección Vanish te ven marcado con «(vanish)». Se guarda al salir. Tapa, no es
   un secreto total: lo que escribas en el chat se ve, `@a` y los demás selectores te incluyen, y un cliente modificado
-  puede saber que estás. Los minimapas aún no se tapan.
+  puede saber que estás.
+- **Vanish y minimapas:** quien está en vanish no sale en el minimapa de los demás (Xaero's Minimap y World Map,
+  JourneyMap, VoxelMap, FTB Chunks). Va en el cliente y no depende de que el minimapa esté instalado. **No se ha podido
+  probar con los minimapas en marcha**: la primera vez, con cada minimapa que uséis, mirad con dos cuentas que (1) el
+  juego arranca, (2) el que está en vanish no sale en el radar ni en el mapa grande de un jugador normal, (3) sí sale
+  en el de un op y (4) se le sigue viendo en el mundo. Si alguno le enseña, decidlo con la versión del minimapa.
+- **Creativo por rango:** en Rangos → «Permisos» se enciende «Limitar el creativo» y se eligen pestañas enteras del
+  creativo u objetos sueltos. Quien tiene ese rango (y no es op) no puede sacar del creativo nada más: lo comprueba el
+  servidor en cada objeto, también por dentro (cofres con cosas) y al clonar con el clic central. En su pantalla del
+  creativo solo ve lo que puede coger. El servidor guarda la lista de objetos tal como la resolvió el panel del op: si
+  un mod añade objetos a una pestaña marcada entera, hay que abrir el rango y guardar para que entren (el panel avisa).
+- **Eventos:** la **piñata** (un jugador conectado suelta chuches cuando otro le pega, sin recibir daño; un minuto, con
+  barra y cuenta atrás, tope de chuches y botón de parar), el **aviso a todos** (texto corto en grande) y la **cuenta
+  atrás**. Queda en el registro del servidor quién lanza cada uno.
 - **Dónde se guarda:** `data/nova3_rangos.dat`, dentro del mundo (rangos, quién tiene cuál y quién está en vanish).
 
 ## Configuración
@@ -109,6 +123,10 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - Un interruptor por cada app del móvil (`movil.<app>.activa`) y por cada sección del panel de admins
   (`panel.<sección>.activa`).
 - El alcance de la linterna (`movil.linterna.alcance`).
+- El creativo por rango (`creativo.por_rango.activo`) y los eventos: un interruptor por evento
+  (`eventos.<evento>.activo`), la piñata (`eventos.pinata.segundos`, 60; `eventos.pinata.chuches_por_segundo`, 4;
+  `eventos.pinata.chuches_total`, 80; y la lista `eventos.pinata.chuches`, con el id de cada objeto y `*peso`) y el
+  máximo de la cuenta atrás (`eventos.cuenta.maximo`, 300).
 - Los límites de los chats: largo de un mensaje (`movil.chats.mensaje_largo`, 256), mensajes guardados por chat
   (`movil.chats.mensajes_por_chat`, 500; los más viejos se van borrando), gente por grupo
   (`movil.chats.gente_por_grupo`, 16) y grupos por jugador (`movil.chats.grupos_por_jugador`, 20).
