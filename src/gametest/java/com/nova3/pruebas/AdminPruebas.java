@@ -386,7 +386,8 @@ public class AdminPruebas implements FabricGameTest {
             Panel.alEntrar(j);
             List<Envio> primero = capturar(todos);
             comprobar(seccionesEnviadas(primero, op).contains(Panel.RANGOS), "al op no le llegan sus secciones");
-            comprobar(seccionesEnviadas(primero, j) != null && seccionesEnviadas(primero, j).isEmpty(), "a quien no puede nada no le llega la lista vacía");
+            List<String> suyas = seccionesEnviadas(primero, j);
+            comprobar(suyas != null && suyas.isEmpty(), "a quien no puede nada no le llega la lista vacía: " + suyas);
             comprobar(capturar(todos).isEmpty(), "repite lo que ya ha mandado");
 
             Rango r = rango(h, "Clima", "", Panel.MUNDO);

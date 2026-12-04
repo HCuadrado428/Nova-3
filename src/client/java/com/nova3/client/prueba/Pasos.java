@@ -36,6 +36,7 @@ final class Pasos {
         escenario();
         peluches();
         movil();
+        admin();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -190,5 +191,135 @@ final class Pasos {
         });
 
         sin("cerrar_movil", 5, () -> Minecraft.getInstance().setScreen(null));
+    }
+
+    // ------------------------------------------------------------------ el panel de admins
+
+    /** Los ids de los dos jugadores de mentira con los que se mira el nombre encima de la cabeza. */
+    private static final java.util.UUID VECINA = java.util.UUID.nameUUIDFromBytes("nova3_vecina".getBytes()),
+            FANTASMA = java.util.UUID.nameUUIDFromBytes("nova3_fantasma".getBytes());
+
+    /** Pone delante del jugador a otro de mentira (solo existe en este cliente), mirándole. */
+    private static void vecino(int id, java.util.UUID uuid, String nombre, double dx) {
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.client.player.RemotePlayer otro = new net.minecraft.client.player.RemotePlayer(mc.level,
+                new com.mojang.authlib.GameProfile(uuid, nombre));
+        otro.absMoveTo(mc.player.getX() + dx, mc.player.getY(), mc.player.getZ() - 3.5D, 0.0F, 0.0F);
+        otro.setYHeadRot(0.0F);
+        otro.setYBodyRot(0.0F);
+        mc.level.addPlayer(id, otro);
+    }
+
+    private static void admin() {
+        Minecraft mc = Minecraft.getInstance();
+        // sin ser op no hay panel: el servidor no ha mandado ninguna sección y la tecla no abre nada
+        sin("admin_sin_permiso", 5, () -> {
+            mc.setScreen(null);
+            if (com.nova3.client.admin.PanelCliente.SECCIONES.isEmpty())
+                PruebaCI.comprobar("el panel se abre sin tener ninguna sección", !com.nova3.client.admin.PanelCliente.abrir());
+        });
+        sin("admin_op", 30, () -> enServidor(sp -> {
+            sp.server.getPlayerList().op(sp.getGameProfile());
+            sp.getInventory().clearContent();
+            mirar(sp, 0.0F);
+        }));
+        sin("admin_crear_rangos", 15, () -> {
+            PruebaCI.comprobar("al hacerse op el servidor no manda las secciones del panel: " + com.nova3.client.admin.PanelCliente.SECCIONES,
+                    com.nova3.client.admin.PanelCliente.SECCIONES.size() >= 4);
+            com.nova3.client.admin.PanelCliente.accion("rangos", "crear", b -> b.writeUtf("Admin"));
+            com.nova3.client.admin.PanelCliente.accion("rangos", "crear", b -> b.writeUtf("Constructor"));
+        });
+        sin("admin_editar_rangos", 15, () -> {
+            java.util.List<com.nova3.admin.Rango> rangos = com.nova3.client.admin.PanelCliente.RANGOS;
+            PruebaCI.comprobar("los rangos creados no han vuelto del servidor: " + rangos, rangos.size() == 2);
+            String admin = rangos.get(0).id(), constructor = rangos.get(1).id();
+            com.nova3.client.admin.PanelCliente.accion("rangos", "editar", b -> {
+                b.writeUtf(admin);
+                b.writeUtf("Admin");
+                b.writeUtf("[Admin]");
+                b.writeVarInt(12);
+                b.writeCollection(java.util.List.of("vanish", "mundo"), (bb, x) -> bb.writeUtf(x));
+            });
+            com.nova3.client.admin.PanelCliente.accion("rangos", "editar", b -> {
+                b.writeUtf(constructor);
+                b.writeUtf("Constructor");
+                b.writeUtf("[Constructor]");
+                b.writeVarInt(10);
+                b.writeCollection(java.util.List.of("mundo"), (bb, x) -> bb.writeUtf(x));
+            });
+            com.nova3.client.admin.PanelCliente.accion("jugadores", "rango", b -> {
+                b.writeUUID(mc.player.getUUID());
+                b.writeUtf(admin);
+            });
+        });
+
+        paso("50_panel_jugadores", 10, () -> {
+            com.nova3.admin.Etiquetas.Etiqueta mia = com.nova3.admin.Etiquetas.CLIENTE.get(mc.player.getUUID());
+            PruebaCI.comprobar("la etiqueta del rango no ha llegado al cliente: " + mia, mia != null && mia.texto().equals("[Admin]"));
+            PruebaCI.comprobar("no se abre el panel", com.nova3.client.admin.PanelCliente.abrir("jugadores"));
+            com.nova3.client.admin.PanelScreen panel = (com.nova3.client.admin.PanelScreen) mc.screen;
+            ((com.nova3.client.admin.VistaJugadores) panel.vista()).elegir(mc.player.getUUID());
+        });
+        paso("51_panel_rangos", 10, () -> PruebaCI.comprobar("no se abre la sección de rangos", com.nova3.client.admin.PanelCliente.abrir("rangos")));
+        paso("52_panel_rangos_otro", 10, () -> {
+            com.nova3.client.admin.PanelScreen panel = (com.nova3.client.admin.PanelScreen) mc.screen;
+            ((com.nova3.client.admin.VistaRangos) panel.vista()).elegir(com.nova3.client.admin.PanelCliente.RANGOS.get(1).id());
+        });
+        paso("53_panel_mundo", 10, () -> PruebaCI.comprobar("no se abre la sección del mundo", com.nova3.client.admin.PanelCliente.abrir("mundo")));
+        // el botón de medianoche, como lo pediría un clic
+        sin("admin_medianoche", 30, () -> com.nova3.client.admin.PanelCliente.accion("mundo", "hora", b -> b.writeVarInt(3)));
+        paso("54_panel_mundo_de_noche", 10, () -> enServidor(sp -> {
+            long hora = sp.serverLevel().getDayTime() % 24000L;
+            PruebaCI.comprobar("tras pedir medianoche la hora del día es " + hora, hora >= 18000L && hora < 19000L);
+        }));
+        sin("admin_mediodia", 25, () -> {
+            com.nova3.client.admin.PanelCliente.accion("mundo", "hora", b -> b.writeVarInt(1));
+            com.nova3.client.admin.PanelCliente.accion("mundo", "clima", b -> b.writeVarInt(0));
+        });
+
+        paso("55_panel_vanish", 10, () -> PruebaCI.comprobar("no se abre la sección de vanish", com.nova3.client.admin.PanelCliente.abrir("vanish")));
+        sin("admin_entrar_en_vanish", 15, () -> com.nova3.client.admin.PanelCliente.accion("vanish", "poner", b -> b.writeBoolean(true)));
+        paso("56_panel_vanish_activado", 10, () -> {
+            PruebaCI.comprobar("el cliente no sabe que está en vanish", com.nova3.client.admin.PanelCliente.yoEnVanish());
+            enServidor(sp -> PruebaCI.comprobar("el servidor no lo tiene en vanish", com.nova3.admin.Vanish.esta(sp) && com.nova3.admin.Vanish.esta(sp.getUUID())));
+        });
+        // el tabulador (en un mundo de un jugador solo se enseña si hay un marcador puesto en la lista)
+        paso("57_tabulador_en_vanish", 15, () -> {
+            mc.setScreen(null);
+            enServidor(sp -> {
+                net.minecraft.world.scores.Scoreboard marcador = sp.server.getScoreboard();
+                net.minecraft.world.scores.Objective o = marcador.addObjective("nova3_prueba", net.minecraft.world.scores.criteria.ObjectiveCriteria.DUMMY,
+                        net.minecraft.network.chat.Component.literal("Prueba"), net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.INTEGER);
+                marcador.setDisplayObjective(0, o);
+            });
+            mc.options.keyPlayerList.setDown(true);
+        });
+        // el nombre encima de la cabeza: una jugadora con etiqueta y otro en vanish, visto por un admin (marcado)...
+        paso("58_nombres_vistos_por_un_admin", 15, () -> {
+            mc.options.keyPlayerList.setDown(false);
+            enServidor(sp -> {
+                net.minecraft.world.scores.Scoreboard marcador = sp.server.getScoreboard();
+                marcador.removeObjective(marcador.getObjective("nova3_prueba"));
+            });
+            vecino(900001, VECINA, "Vecina", -1.3D);
+            vecino(900002, FANTASMA, "Fantasma", 1.3D);
+            com.nova3.admin.Etiquetas.CLIENTE.put(VECINA, new com.nova3.admin.Etiquetas.Etiqueta("[Constructor]", 10));
+            com.nova3.admin.Etiquetas.CLIENTE_VANISH.add(FANTASMA);
+        });
+        // ...y por un jugador cualquiera: al que está en vanish se le ve, pero sin nombre
+        paso("59_nombres_vistos_por_un_jugador", 15, () -> com.nova3.admin.Etiquetas.clienteVeVanish = false);
+
+        sin("admin_recoger", 20, () -> {
+            com.nova3.admin.Etiquetas.clienteVeVanish = true;
+            com.nova3.admin.Etiquetas.CLIENTE.remove(VECINA);
+            com.nova3.admin.Etiquetas.CLIENTE_VANISH.remove(FANTASMA);
+            mc.level.removeEntity(900001, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            mc.level.removeEntity(900002, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            com.nova3.client.admin.PanelCliente.accion("vanish", "poner", b -> b.writeBoolean(false));
+        });
+        sin("admin_fin", 5, () -> {
+            PruebaCI.comprobar("no sale del vanish", !com.nova3.client.admin.PanelCliente.yoEnVanish());
+            enServidor(sp -> PruebaCI.comprobar("el servidor lo sigue teniendo en vanish", !com.nova3.admin.Vanish.esta(sp)));
+        });
     }
 }
