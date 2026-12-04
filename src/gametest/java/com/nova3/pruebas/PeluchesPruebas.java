@@ -2,6 +2,7 @@ package com.nova3.pruebas;
 
 import com.nova3.Nova3;
 import com.nova3.peluches.PeluchePersonaBlock;
+import com.nova3.peluches.PelucheVueloEntity;
 import com.nova3.peluches.Peluches;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
@@ -10,15 +11,19 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Equipable;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -131,5 +136,87 @@ public class PeluchesPruebas implements FabricGameTest {
                     "el objeto de " + n + " no está registrado como nova3:peluche_" + n);
         }
         h.succeed();
+    }
+
+    // ---- lanzarlo ----
+
+    /** El centro de la zona de la prueba, en coordenadas del mundo. */
+    private static Vec3 centro(GameTestHelper h, int altura) {
+        return Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4, altura, 4)));
+    }
+
+    /** Un suelo de piedra de 3×3 en el centro, a la altura 1. */
+    private static void suelo(GameTestHelper h) {
+        for (int x = 3; x <= 5; x++)
+            for (int z = 3; z <= 5; z++) h.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+    }
+
+    /** Suelta en el centro, a esa altura, un peluche en vuelo que cae recto. */
+    private static PelucheVueloEntity soltar(GameTestHelper h, String nombre, int altura) {
+        PelucheVueloEntity e = new PelucheVueloEntity(Peluches.VUELO, h.getLevel());
+        e.setItem(new ItemStack(Peluches.OBJETOS.get(nombre)));
+        Vec3 c = centro(h, altura);
+        e.setPos(c.x, c.y, c.z);
+        e.setDeltaMovement(0.0D, -0.3D, 0.0D);
+        h.getLevel().addFreshEntity(e);
+        return e;
+    }
+
+    /** De un montón de tres se lanza uno, y lo que vuela es ese peluche. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void lanzarCreaElPelucheEnVuelo(GameTestHelper h) {
+        Player jugador = h.makeMockPlayer();
+        Vec3 c = centro(h, 3);
+        jugador.setPos(c.x, c.y, c.z);
+        jugador.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Peluches.OBJETOS.get("kyo"), 3));
+        Peluches.OBJETOS.get("kyo").use(h.getLevel(), jugador, InteractionHand.MAIN_HAND);
+
+        List<PelucheVueloEntity> volando = h.getLevel().getEntitiesOfClass(PelucheVueloEntity.class,
+                new AABB(h.absolutePos(new BlockPos(4, 3, 4))).inflate(6.0D));
+        comprobar(volando.size() == 1, "hay " + volando.size() + " peluches en vuelo, no 1");
+        ItemStack lanzado = volando.get(0).getItem();
+        comprobar(lanzado.is(Peluches.OBJETOS.get("kyo")) && lanzado.getCount() == 1, "lo que vuela es " + lanzado);
+        int quedan = jugador.getItemInHand(InteractionHand.MAIN_HAND).getCount();
+        comprobar(quedan == 2, "en la mano quedan " + quedan + ", no 2");
+        volando.get(0).discard();
+        h.succeed();
+    }
+
+    /** Al quedarse quieto vuelve a ser un objeto, y es el mismo peluche que se lanzó. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
+    public void alCaerVuelveASerElMismo(GameTestHelper h) {
+        suelo(h);
+        soltar(h, "yayi", 4);
+        h.succeedWhen(() -> {
+            h.assertEntityNotPresent(Peluches.VUELO);
+            h.assertItemEntityPresent(Peluches.OBJETOS.get("yayi"), new BlockPos(4, 2, 4), 3.0D);
+        });
+    }
+
+    /** Si el mundo se guarda con el peluche en el aire, al volver sigue siendo el mismo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void seGuardaEnPlenoVuelo(GameTestHelper h) {
+        PelucheVueloEntity antes = new PelucheVueloEntity(Peluches.VUELO, h.getLevel());
+        antes.setItem(new ItemStack(Peluches.OBJETOS.get("cloud")));
+        CompoundTag guardado = new CompoundTag();
+        antes.saveWithoutId(guardado);
+
+        PelucheVueloEntity despues = new PelucheVueloEntity(Peluches.VUELO, h.getLevel());
+        despues.load(guardado);
+        comprobar(despues.getItem().is(Peluches.OBJETOS.get("cloud")), "al cargar es " + despues.getItem());
+        h.succeed();
+    }
+
+    /** Un peluche no hace daño a quien le cae encima. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 100)
+    public void noHaceDano(GameTestHelper h) {
+        suelo(h);
+        Cow vaca = h.spawnWithNoFreeWill(EntityType.COW, new BlockPos(4, 2, 4));
+        soltar(h, "doug", 5);
+        h.runAfterDelay(40, () -> {
+            comprobar(vaca.isAlive() && vaca.getHealth() == vaca.getMaxHealth(),
+                    "la vaca tiene " + vaca.getHealth() + " de vida de " + vaca.getMaxHealth());
+            h.succeed();
+        });
     }
 }
