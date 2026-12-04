@@ -1,0 +1,29 @@
+{
+	"schemaVersion": 1,
+	"id": "nova3",
+	"version": "${version}",
+	"name": "Nova 3",
+	"description": "El mod del servidor: peluches del staff, el móvil y lo que vaya llegando.",
+	"authors": [
+		"HCuadrado428"
+	],
+	"contact": {
+		"sources": "https://github.com/HCuadrado428/Nova-3"
+	},
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.nova3.Nova3"
+		],
+		"client": [
+			"com.nova3.client.Nova3Cliente"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~1.20.1",
+		"java": ">=17",
+		"fabric-api": "*"
+	}
+}

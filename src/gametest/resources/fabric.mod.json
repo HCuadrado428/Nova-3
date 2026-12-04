@@ -1,0 +1,15 @@
+{
+	"schemaVersion": 1,
+	"id": "nova3-gametest",
+	"version": "1.0.0",
+	"name": "Nova 3 (pruebas)",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-gametest": [
+			"com.nova3.pruebas.BasePruebas"
+		]
+	},
+	"depends": {
+		"nova3": "*"
+	}
+}

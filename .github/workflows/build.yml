@@ -1,0 +1,37 @@
+# Compila el mod y pasa las pruebas en cada push y en cada pull request.
+# El .jar queda en los artefactos de la ejecución.
+name: build
+on: [pull_request, push]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v6
+      - name: Validar el wrapper de Gradle
+        uses: gradle/actions/wrapper-validation@v6
+      - name: Instalar el JDK
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      - name: Hacer ejecutable el wrapper
+        run: chmod +x ./gradlew
+      - name: Comprobar los recursos
+        if: ${{ hashFiles('herramientas/comprobar_recursos.py') != '' }}
+        run: python3 herramientas/comprobar_recursos.py
+      - name: Compilar y pasar las pruebas (GameTests)
+        run: ./gradlew clean build runGametest
+      - name: Subir el .jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: nova3
+          path: build/libs/
+      - name: Subir el informe de pruebas
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: informe-pruebas
+          path: build/junit.xml
+          if-no-files-found: ignore
