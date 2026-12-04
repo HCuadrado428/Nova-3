@@ -32,6 +32,12 @@ public final class Agenda {
     /** Cuánta gente se manda como mucho en una agenda (primero los conectados). */
     public static final int MAX_LISTA = 400;
 
+    /**
+     * A quién hay que tratar, de cara a los demás, como si no estuviera conectado: cuenta el móvil que llevaba la
+     * última vez que se le vio como a uno más. Lo usan los admins para el vanish. Por defecto, a nadie.
+     */
+    public static java.util.function.Predicate<UUID> comoDesconectado = quien -> false;
+
     /** Quién está ahora mismo en el servidor. */
     private static final Map<UUID, ServerPlayer> CONECTADOS = new HashMap<>();
 
@@ -56,9 +62,10 @@ public final class Agenda {
         DatosChats d = DatosChats.de(j.server);
         UUID id = j.getUUID();
         CONECTADOS.put(id, j);
-        boolean movil = Movil.tieneMovil(j);
         String nombre = j.getGameProfile().getName();
         DatosChats.Persona p = d.persona(id);
+        // a quien hay que tratar como desconectado se le deja como estaba: que coja o suelte el móvil no se nota
+        boolean movil = p != null && comoDesconectado.test(id) ? p.movil : Movil.tieneMovil(j);
         boolean cambia = p == null || p.movil != movil;
         if (cambia || !p.nombre.equals(nombre)) d.recordar(id, nombre, movil);
         if (cambia) Chats.alCambiarMovil(j.server, id);
@@ -80,7 +87,7 @@ public final class Agenda {
     /** Si esa persona lleva móvil ahora mismo o, si no está conectada, si lo llevaba al salir. */
     public static boolean conMovil(MinecraftServer servidor, UUID quien) {
         ServerPlayer j = CONECTADOS.get(quien);
-        if (j != null) return Movil.tieneMovil(j);
+        if (j != null && !comoDesconectado.test(quien)) return Movil.tieneMovil(j);
         DatosChats.Persona p = DatosChats.de(servidor).persona(quien);
         return p != null && p.movil;
     }

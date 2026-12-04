@@ -48,6 +48,7 @@ public class Nova3 implements ModInitializer {
         // donde se juntan dos sistemas: el vanish de los admins decide quién puede abrirles un chat
         Chats.permisoAbrir = Chats.permisoAbrir.and(Vanish::dejaAbrirChat);
         Agenda.verConectado = Agenda.verConectado.and((para, quien) -> !Vanish.esta(quien) || Vanish.puedeVer(para));
+        Agenda.comoDesconectado = Vanish::esta;
         LOG.info("Nova 3 cargado");
     }
 }
