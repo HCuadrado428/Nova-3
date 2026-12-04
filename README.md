@@ -49,9 +49,10 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Cámara** | Fotos del mundo con filtros, zoom y selfie (mira «Cámara y galería») |
 | **Fotos** | Tus fotos: verlas, borrarlas y mandarlas a un chat |
 | **Minegram** | La red social del servidor: publicar fotos con pie, me gusta, comentarios, perfiles, seguir, buscar y avisos (mira «Minegram») |
+| **Mapa** | Lo que has explorado, tus puntos guardados, compartir tu ubicación y un GPS (mira «Mapa y GPS») |
 
-La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). El resto de apps (mapa y
-llamadas) irán llegando.
+La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). Las llamadas y videollamadas
+irán llegando.
 
 Los chats y la agenda se guardan también en el servidor, en su propio archivo (`data/nova3_chats.dat`). Quien no lleva
 móvil no sale en la agenda; quien sale del servidor con el móvil encima sigue saliendo como «desconectado» y se le
@@ -100,6 +101,20 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   del servidor). Moderación desde el servidor, sin pantalla todavía: `Minegram.borrarPublicacion`,
   `Minegram.borrarComentario` y `Minegram.quienDaMeGusta`. Opciones: `movil.minegram.activa` y
   `movil.minegram.comentarios_por_publicacion`.
+
+## Mapa y GPS
+
+- **Lo explorado** lo pinta y lo guarda cada cliente: mira los chunks que tu juego tiene cargados (unas cuantas columnas
+  por tic, primero lo nuevo y lo cercano), con los colores del mapa del juego y relieve. Va en la carpeta del juego,
+  `nova3/mapa/<servidor o mundo>/<dimensión>/`, en regiones de 512×512 bloques (un byte por columna). En memoria solo
+  hay unas pocas regiones y solo tienen textura las que se están viendo. En el Nether no se mira por encima del techo.
+- **Puntos guardados** (nombre y color) y **ubicaciones compartidas**: en el servidor, `data/nova3_mapa.dat`, escrito
+  por tandas y fuera del hilo del servidor, con su copia `.bien` como los demás.
+- **Compartir la ubicación** (15, 30 o 60 minutos) solo con quien sale en tu agenda. El servidor manda la posición que
+  tiene de verdad, cada pocos segundos, solo a quien la ha recibido y solo mientras dure; se puede parar y caduca sola.
+  Quien está en vanish es, para quien no puede verle, igual que un desconectado: su última posición de antes, y nada más.
+- **GPS**: una flecha arriba en el HUD hacia el punto, el sitio o la persona elegida, con la distancia; se quita sola al
+  llegar.
 
 ## Banco, Bizum y cajero
 
@@ -196,6 +211,8 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - Las fotos: cuántas puede tener cada jugador (`movil.fotos.por_jugador`, 200), lo que puede ocupar cada una
   (`movil.fotos.max_kb`, 600) y entre todas (`movil.fotos.max_total_mb`, 2048), y a los cuántos días sin entrar se
   borran las de un jugador al arrancar (`movil.fotos.dias_sin_entrar`, 0 = nunca).
+- El mapa: puntos por jugador (`movil.mapa.puntos_por_jugador`, 50), cada cuántos segundos se manda la ubicación
+  compartida (`movil.mapa.segundos_ubicacion`, 3) y si se puede compartir (`movil.mapa.compartir_ubicacion`, true).
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).
