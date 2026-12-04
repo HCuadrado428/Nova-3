@@ -5,9 +5,11 @@
 	"client": [
 		"CreativoPantallaMixin",
 		"CreativoPestanaMixin",
+		"HudCamaraMixin",
 		"InteraccionesSocialesMixin",
 		"NombreSobreCabezaMixin",
-		"SugerenciasMixin"
+		"SugerenciasMixin",
+		"ZoomCamaraMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

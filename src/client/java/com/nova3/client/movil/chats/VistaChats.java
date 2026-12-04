@@ -42,6 +42,14 @@ public class VistaChats extends Vista {
         return r.grupo() ? r.ultimoNombre() + ": " + r.ultimoTexto() : r.ultimoTexto();
     }
 
+    /** El glifo de la cámara (en la hoja de iconos). */
+    private static final int G_CAMARA = 6;
+
+    /** Si lo último del chat es una foto sin texto. */
+    private static boolean esFoto(Resumen r) {
+        return r.ultimoAutor() != null && r.ultimoTipo().equals(com.nova3.movil.fotos.Fotos.TIPO) && r.ultimoTexto().isEmpty();
+    }
+
     private void fila(GuiGraphics g, Resumen r, int y, boolean encima) {
         if (encima) Ui.rect(g, 0, y, W, FILA, 0xFF171E26);
         boolean gris = !r.activo();
@@ -50,7 +58,15 @@ public class VistaChats extends Vista {
         Ui.mini(g, hora, W - 6 - Ui.anchoMini(hora), y + 6, r.sinLeer() > 0 ? Ui.ACENTO : Ui.TEXTO2);
         Ui.texto(g, Ui.cortar(r.nombre(), W - 30 - 8 - Ui.anchoMini(hora) - 4), 30, y + 5, gris ? Gente.GRIS : Ui.TEXTO);
         String debajo = gris ? I18n.get("movil.nova3.chats.sin_movil_corto") : ultimo(r);
-        Ui.texto(g, Ui.cortar(debajo, W - 30 - (r.sinLeer() > 0 ? 24 : 8)), 30, y + 17, gris ? Gente.GRIS : Ui.TEXTO2);
+        int anchoDebajo = W - 30 - (r.sinLeer() > 0 ? 24 : 8);
+        if (!gris && esFoto(r)) {
+            // lo último es una foto: el glifo de la cámara y «Foto»
+            String antes = debajo.substring(0, debajo.length() - r.ultimoTexto().length());
+            int x = 30 + Ui.ancho(antes);
+            Ui.texto(g, antes, 30, y + 17, Ui.TEXTO2);
+            Ui.glifo(g, G_CAMARA, x, y + 16, Ui.TEXTO2);
+            Ui.texto(g, Ui.cortar(I18n.get("movil.nova3.fotos.foto"), Math.max(0, anchoDebajo - (x - 30) - 12)), x + 12, y + 17, Ui.TEXTO2);
+        } else Ui.texto(g, Ui.cortar(debajo, anchoDebajo), 30, y + 17, gris ? Gente.GRIS : Ui.TEXTO2);
         if (r.sinLeer() > 0) Ui.insignia(g, r.sinLeer(), W - 13, y + 21);
         Ui.rect(g, 30, y + FILA - 1, W - 30, 1, Ui.LINEA);
     }

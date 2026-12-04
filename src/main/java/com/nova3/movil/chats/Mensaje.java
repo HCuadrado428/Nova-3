@@ -13,8 +13,9 @@ import java.util.UUID;
  * @param nombre  cómo se llamaba entonces
  * @param texto   lo que dice (ya limpio)
  * @param cuando  la hora de verdad en que se escribió (milisegundos, como {@code System.currentTimeMillis()})
- * @param adjunto lo que lleva pegado (una foto, una nota de voz...), o null. Todavía no hay adjuntos: el hueco está
- *                para las fases siguientes. Un adjunto es un trozo de datos con su {@code tipo}
+ * @param adjunto lo que lleva pegado (una foto, una nota de voz...), o null. Un adjunto es un trozo de datos con su
+ *                {@code tipo} (una foto: {@code tipo=foto}, {@code id}, {@code ancho}, {@code alto}). Viaja entero al
+ *                cliente: no se mete en él nada que los del chat no deban ver
  * @param otros   lo que venía guardado y esta versión no entiende, para devolverlo tal cual al guardar (o null)
  */
 public record Mensaje(long n, UUID autor, String nombre, String texto, long cuando, CompoundTag adjunto, CompoundTag otros) {
@@ -45,7 +46,7 @@ public record Mensaje(long n, UUID autor, String nombre, String texto, long cuan
         return adjunto == null ? "" : adjunto.getString("tipo");
     }
 
-    /** Lo que viaja al cliente. Del adjunto solo va el tipo: su contenido se pedirá aparte cuando existan. */
+    /** Lo que viaja al cliente. Del adjunto va lo que dice qué es (una foto: su id y medidas), no su contenido. */
     public void escribir(FriendlyByteBuf b) {
         b.writeLong(n);
         b.writeUUID(autor);
@@ -53,6 +54,7 @@ public record Mensaje(long n, UUID autor, String nombre, String texto, long cuan
         b.writeUtf(texto);
         b.writeLong(cuando);
         b.writeUtf(tipoAdjunto());
+        if (!tipoAdjunto().isEmpty()) b.writeNbt(adjunto);
     }
 
     public static Mensaje leer(FriendlyByteBuf b) {
@@ -63,7 +65,8 @@ public record Mensaje(long n, UUID autor, String nombre, String texto, long cuan
         String tipo = b.readUtf();
         CompoundTag adjunto = null;
         if (!tipo.isEmpty()) {
-            adjunto = new CompoundTag();
+            adjunto = b.readNbt();
+            if (adjunto == null) adjunto = new CompoundTag();
             adjunto.putString("tipo", tipo);
         }
         return new Mensaje(n, autor, nombre, texto, cuando, adjunto, null);

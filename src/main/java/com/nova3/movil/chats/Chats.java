@@ -134,7 +134,8 @@ public final class Chats {
         Mensaje u = c.ultimo();
         String texto = u == null ? "" : u.texto().length() > RESUMEN_TEXTO ? u.texto().substring(0, RESUMEN_TEXTO) + "…" : u.texto();
         return new Resumen(c.id, c.grupo, nombre, quien, c.miembros.size(), sePuedeEscribir(servidor, c, para), c.sinLeer(para),
-                u == null ? c.creado : u.cuando(), u == null ? null : u.autor(), u == null ? "" : u.nombre(), texto);
+                u == null ? c.creado : u.cuando(), u == null ? null : u.autor(), u == null ? "" : u.nombre(), texto,
+                u == null ? "" : u.tipoAdjunto());
     }
 
     private static void enviarResumen(ServerPlayer j, Chat c, String tipo) {
@@ -231,12 +232,25 @@ public final class Chats {
 
     /** Ese jugador escribe en un chat suyo. @return si el mensaje ha entrado */
     public static boolean enviar(ServerPlayer a, int chat, String texto) {
+        return enviarCon(a, chat, texto, null) != null;
+    }
+
+    /**
+     * Ese jugador manda a un chat suyo un mensaje con algo pegado (una foto...), con las mismas reglas que un mensaje
+     * de texto: estar en el chat, llevar el móvil, que en el chat se pueda escribir (no en gris) y el tope de mensajes
+     * por segundo, y que la app Chats esté activa. Con adjunto, el texto puede ir vacío. Quien lo llama ya ha comprobado que el adjunto es suyo.
+     *
+     * @return el mensaje, o null si no ha entrado
+     */
+    public static Mensaje enviarCon(ServerPlayer a, int chat, String texto, CompoundTag adjunto) {
+        // si la app Chats está apagada, nadie escribe en los chats (tampoco desde otra app, como la galería)
+        if (!Apps.activa(APP.id())) return null;
         Chat c = suyo(a, chat);
-        if (c == null || !Movil.tieneMovil(a) || !sePuedeEscribir(a.server, c, a.getUUID())) return false;
+        if (c == null || !Movil.tieneMovil(a) || !sePuedeEscribir(a.server, c, a.getUUID())) return null;
         String limpio = limpiar(texto);
-        if (limpio.isEmpty() || limpio.length() > Config.SERVIDOR.entero(LARGO)) return false;
-        if (!dentroDelTope(a)) return false;
-        return escribir(a.server, c, a.getUUID(), a.getGameProfile().getName(), limpio, null) != null;
+        if ((limpio.isEmpty() && adjunto == null) || limpio.length() > Config.SERVIDOR.entero(LARGO)) return null;
+        if (!dentroDelTope(a)) return null;
+        return escribir(a.server, c, a.getUUID(), a.getGameProfile().getName(), limpio, adjunto);
     }
 
     /** Cuántos mensajes por segundo se le aceptan a un jugador: cada uno suena y avisa a todos los del chat. */

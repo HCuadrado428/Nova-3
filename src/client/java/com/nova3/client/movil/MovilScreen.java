@@ -39,6 +39,9 @@ public class MovilScreen extends Screen {
     private int pix = 1, xPix, yPix;
     /** Lo mismo en unidades de la interfaz del juego. */
     private float esc = 1, tx, ty;
+    /** Si el ratón está ahora como mira (sin puntero: mueve la cabeza), y dónde estaba en el último movimiento. */
+    private boolean miraPuesta;
+    private double ultimoX = Double.NaN, ultimoY = Double.NaN;
 
     public MovilScreen(int color) {
         super(Component.translatable("item.nova3.movil"));
@@ -97,7 +100,46 @@ public class MovilScreen extends Screen {
 
     @Override
     public void removed() {
+        ponerMira(false);
         while (!pila.isEmpty()) pila.pop().alCerrar();
+    }
+
+    /** Pone o quita el ratón como mira: sin puntero (los movimientos no tienen tope) o con el puntero en el centro. */
+    private void ponerMira(boolean si) {
+        if (si == miraPuesta || minecraft == null) return;
+        miraPuesta = si;
+        Window w = minecraft.getWindow();
+        GLFW.glfwSetCursorPos(w.getWindow(), w.getScreenWidth() / 2.0, w.getScreenHeight() / 2.0);
+        GLFW.glfwSetInputMode(w.getWindow(), GLFW.GLFW_CURSOR, si ? GLFW.GLFW_CURSOR_DISABLED : GLFW.GLFW_CURSOR_NORMAL);
+        ultimoX = Double.NaN;
+    }
+
+    /** Si el HUD del juego no se debe dibujar: con el móvil abierto en una vista con hueco (la cámara). */
+    public static boolean sinHud() {
+        return Minecraft.getInstance().screen instanceof MovilScreen m && m.vista() != null && m.vista().hueco() != null;
+    }
+
+    /**
+     * Dónde está un rectángulo de la pantalla del móvil en la ventana, en píxeles de verdad (los del framebuffer,
+     * contando desde arriba a la izquierda): {@code {x0, y0, x1, y1}}.
+     */
+    public int[] enVentana(int x, int y, int w, int h) {
+        return new int[]{xPix + (SX + x) * pix, yPix + (SY + y) * pix, xPix + (SX + x + w) * pix, yPix + (SY + y + h) * pix};
+    }
+
+    @Override
+    public void mouseMoved(double ratonX, double ratonY) {
+        if (!miraPuesta) return;
+        Vista v = pila.peek();
+        if (v != null && !Double.isNaN(ultimoX)) {
+            // de unidades de la interfaz a píxeles del puntero (no del framebuffer: en pantallas con escala, como las
+            // Retina, son distintos), que es lo que usa el juego para girar
+            Window w = minecraft.getWindow();
+            double escala = w.getScreenWidth() / (double) Math.max(1, w.getGuiScaledWidth());
+            v.mirar((ratonX - ultimoX) * escala, (ratonY - ultimoY) * escala);
+        }
+        ultimoX = ratonX;
+        ultimoY = ratonY;
     }
 
     @Override
@@ -116,9 +158,13 @@ public class MovilScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int ratonX, int ratonY, float parcial) {
-        renderBackground(g);
         Vista v = pila.peek();
+        ponerMira(v != null && v.mira());
         if (v == null) return;
+        if (v.fotogramaPropio(g)) return;
+        int[] hueco = v.hueco();
+        // con hueco se ve el mundo tal cual: sin oscurecer
+        if (hueco == null) renderBackground(g);
         int mx = (int) Math.floor(mx(ratonX)), my = (int) Math.floor(my(ratonY));
 
         g.pose().pushPose();
@@ -128,7 +174,8 @@ public class MovilScreen extends Screen {
         // el aparato, del color del objeto
         RenderSystem.enableBlend();
         g.setColor(((color >> 16) & 0xFF) / 255F, ((color >> 8) & 0xFF) / 255F, (color & 0xFF) / 255F, 1F);
-        g.blit(CARCASA, 0, 0, 0, 0, W, H, 256, 256);
+        if (hueco == null) g.blit(CARCASA, 0, 0, 0, 0, W, H, 256, 256);
+        else carcasaConHueco(g, SX + hueco[0], SY + hueco[1], hueco[2], hueco[3]);
         g.setColor(1, 1, 1, 1);
 
         // la pantalla: nada se sale de su hueco
@@ -160,6 +207,14 @@ public class MovilScreen extends Screen {
         g.pose().popPose();
     }
 
+    /** La carcasa entera menos ese rectángulo (en coordenadas del aparato), que se queda sin pintar. */
+    private static void carcasaConHueco(GuiGraphics g, int hx, int hy, int hw, int hh) {
+        g.blit(CARCASA, 0, 0, 0, 0, W, hy, 256, 256);
+        g.blit(CARCASA, 0, hy + hh, 0, hy + hh, W, H - hy - hh, 256, 256);
+        g.blit(CARCASA, 0, hy, 0, hy, hx, hh, 256, 256);
+        g.blit(CARCASA, hx + hw, hy, hx + hw, hy, W - hx - hw, hh, 256, 256);
+    }
+
     /** Arriba: la hora del juego a la izquierda y la batería (siempre llena: el móvil no se gasta) a la derecha. */
     private void barraDeEstado(GuiGraphics g) {
         ClientLevel l = Minecraft.getInstance().level;
@@ -174,6 +229,14 @@ public class MovilScreen extends Screen {
     public boolean mouseClicked(double ratonX, double ratonY, int boton) {
         Vista v = pila.peek();
         if (v == null) return false;
+        // con la mira puesta no hay puntero: el clic derecho es «atrás» y los demás, de la vista
+        if (miraPuesta) {
+            if (boton == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                atras();
+                return true;
+            }
+            return v.clicMira(boton);
+        }
         double mx = mx(ratonX), my = my(ratonY);
         if (!Ui.dentro(mx, my, 0, 0, SW, SH)) return false;
         // clic derecho: atrás, como en un móvil de verdad con gestos

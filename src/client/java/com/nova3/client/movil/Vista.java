@@ -78,4 +78,38 @@ public abstract class Vista {
     public boolean escribiendo() {
         return false;
     }
+
+    /**
+     * Un hueco en la pantalla del móvil por el que se ve el mundo tal como lo dibuja el juego (el visor de la cámara):
+     * {@code {x, y, ancho, alto}} en coordenadas de la vista, o null si no hay. Con hueco, la pantalla del móvil no
+     * oscurece el fondo ni pinta la carcasa ahí, y el HUD del juego no se dibuja. La vista no debe rellenarlo.
+     */
+    public int[] hueco() {
+        return null;
+    }
+
+    /**
+     * Si el ratón mueve la cabeza del jugador (como una mira: sin puntero) en vez de mover el puntero. Entonces los
+     * movimientos llegan a {@link #mirar} y los clics a {@link #clicMira}; el clic derecho sigue siendo «atrás».
+     */
+    public boolean mira() {
+        return false;
+    }
+
+    /** Con {@link #mira()}: el ratón se ha movido esos píxeles (del puntero, como al girar jugando). */
+    public void mirar(double dx, double dy) {}
+
+    /** Con {@link #mira()}: un clic (de cualquier botón menos el derecho). */
+    public boolean clicMira(int boton) {
+        return false;
+    }
+
+    /**
+     * Se llama al principio de cada fotograma, antes de dibujar el móvil, con el {@code GuiGraphics} sin mover (en
+     * coordenadas de la interfaz del juego). Si devuelve true, en este fotograma no se dibuja el móvil: la vista se
+     * encarga (la cámara, al hacer la foto).
+     */
+    public boolean fotogramaPropio(GuiGraphics g) {
+        return false;
+    }
 }

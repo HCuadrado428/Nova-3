@@ -40,6 +40,7 @@ final class Pasos {
         movil();
         chats();
         banco();
+        camara();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -935,6 +936,227 @@ final class Pasos {
             PruebaCI.comprobar("no ha salido el aviso del Bizum", com.nova3.client.movil.chats.AvisoChat.visible());
             PruebaCI.comprobar("el aviso no deja un Bizum sin ver", com.nova3.client.banco.BancoCliente.sinVer == 1);
             saldoEnServidor(125 - 1000 - 4 - 250 + 480);
+        });
+    }
+
+    // ------------------------------------------------------------------ cámara y galería (capturas 100 a 129)
+
+    /** Las fotos de mentira de la galería (procedurales), la foto que Ana manda al chat y lo que se ha comprobado. */
+    private static volatile String fotoDeAna = "";
+    private static volatile int fotosAntes = -1;
+
+    /** Una imagen de mentira: un degradado con un sol y unas colinas, de colores distintos según {@code i}. */
+    private static byte[] paisaje(int i, int w, int h) {
+        int[][] paletas = {{0xFF7E5F, 0xFEB47B, 0x3A1C71}, {0x56CCF2, 0xE0F7FA, 0x2F9E44}, {0x0F2027, 0x2C5364, 0xF5C84C},
+                {0xC471ED, 0xF64F59, 0x12C2E9}, {0x1D976C, 0x93F9B9, 0x0B486B}, {0xF7971E, 0xFFD200, 0x8E2DE2}, {0x355C7D, 0xC06C84, 0xF8B195}};
+        int[] p = paletas[i % paletas.length];
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                double t = (double) y / h;
+                int c = mezclar(p[0], p[1], t);
+                double dx = x - w * 0.65, dy = y - h * 0.35;
+                if (dx * dx + dy * dy < (w * 0.12) * (w * 0.12)) c = mezclar(0xFFFFFF, p[2], 0.25);
+                double colina = h * (0.68 + 0.06 * Math.sin(x / (double) w * Math.PI * (2 + i)));
+                if (y > colina) c = mezclar(p[2], 0x000000, (y - colina) / (h - colina) * 0.6);
+                px[y * w + x] = c;
+            }
+        return com.nova3.movil.fotos.Imagenes.jpeg(com.nova3.movil.fotos.Imagenes.deEnteros(px, w, h), 0.9F);
+    }
+
+    private static int mezclar(int a, int b, double t) {
+        t = Math.max(0, Math.min(1, t));
+        int r = (int) (((a >> 16) & 0xFF) * (1 - t) + ((b >> 16) & 0xFF) * t), g = (int) (((a >> 8) & 0xFF) * (1 - t) + ((b >> 8) & 0xFF) * t),
+                bl = (int) ((a & 0xFF) * (1 - t) + (b & 0xFF) * t);
+        return (r << 16) | (g << 8) | bl;
+    }
+
+    /** Colores distintos (5 bits por canal) y brillo medio de una imagen: lo que dice si una foto ha salido negra. */
+    private static int[] variedad(java.awt.image.BufferedImage img) {
+        boolean[] visto = new boolean[1 << 15];
+        int distintos = 0;
+        long brillo = 0;
+        int[] px = com.nova3.movil.fotos.Imagenes.enteros(img);
+        for (int c : px) {
+            int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF, k = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+            if (!visto[k]) {
+                visto[k] = true;
+                distintos++;
+            }
+            brillo += (299L * r + 587L * g + 114L * b) / 1000L;
+        }
+        return new int[]{distintos, (int) (brillo / Math.max(1, px.length))};
+    }
+
+    /**
+     * Comprueba en el servidor la última foto guardada (que existe, que no es negra ni lisa) y la deja como PNG entre
+     * las capturas para poder mirarla.
+     */
+    private static void comprobarUltimaFoto(int cuantasDeberia, String captura, int minColores) {
+        java.io.File destino = new java.io.File(Minecraft.getInstance().gameDirectory, "screenshots/" + captura + ".png");
+        enServidor(sp -> {
+            com.nova3.movil.fotos.DatosFotos d = com.nova3.movil.fotos.DatosFotos.de(sp.server);
+            PruebaCI.comprobar("en el servidor debería haber " + cuantasDeberia + " fotos mías y hay " + d.cuantas(sp.getUUID()),
+                    d.cuantas(sp.getUUID()) == cuantasDeberia);
+            com.nova3.movil.fotos.DatosFotos.Foto f = d.pagina(sp.getUUID(), Long.MAX_VALUE, 1).get(0);
+            try {
+                byte[] datos = java.nio.file.Files.readAllBytes(com.nova3.movil.fotos.DatosFotos.carpeta(sp.server).resolve(f.id + ".jpg"));
+                java.awt.image.BufferedImage img = com.nova3.movil.fotos.Imagenes.leerJpeg(datos, com.nova3.movil.fotos.Fotos.MAX_LADO);
+                int[] v = variedad(img);
+                com.nova3.Nova3.LOG.info("[PruebaCI] foto {}: {}x{}, {} KB, {} colores, brillo {}", f.id, img.getWidth(), img.getHeight(), datos.length / 1024, v[0], v[1]);
+                destino.getParentFile().mkdirs();
+                javax.imageio.ImageIO.write(img, "png", destino);
+                PruebaCI.comprobar("la foto ha salido negra o casi lisa: " + v[0] + " colores, brillo " + v[1], v[0] >= minColores && v[1] > 25 && v[1] < 245);
+                PruebaCI.comprobar("la foto es pequeña (" + img.getWidth() + "x" + img.getHeight() + ")", img.getHeight() >= 600);
+                PruebaCI.comprobar("la foto no tiene el formato del visor (3:4): " + img.getWidth() + "x" + img.getHeight(),
+                        Math.abs(img.getWidth() * 4 - img.getHeight() * 3) <= 12);
+            } catch (Exception e) {
+                throw new IllegalStateException("no se puede leer la foto " + f.id + ": " + e);
+            }
+        });
+    }
+
+    private static void camara() {
+        final int w = com.nova3.client.movil.Vista.W, h = com.nova3.client.movil.Vista.H;
+
+        // delante, columnas de colores; detrás, el cielo. En la galería, 7 fotos de antes; Ana manda una al chat
+        sin("camara_preparar", 60, () -> {
+            Minecraft.getInstance().setScreen(null);
+            enServidor(sp -> {
+                ServerLevel l = sp.serverLevel();
+                BlockPos o = origen(sp);
+                for (int x = -8; x <= 8; x++)
+                    for (int z = -12; z <= -1; z++)
+                        for (int y = 0; y < 6; y++) l.setBlockAndUpdate(o.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                net.minecraft.world.level.block.Block[] lanas = {Blocks.RED_WOOL, Blocks.ORANGE_WOOL, Blocks.YELLOW_WOOL, Blocks.LIME_WOOL,
+                        Blocks.CYAN_WOOL, Blocks.LIGHT_BLUE_WOOL, Blocks.BLUE_WOOL, Blocks.PURPLE_WOOL, Blocks.MAGENTA_WOOL};
+                for (int i = 0; i < lanas.length; i++)
+                    for (int y = 0; y < 1 + (i * 7) % 5; y++) l.setBlockAndUpdate(o.offset(i - 4, y, -6), lanas[i].defaultBlockState());
+                for (int x = -3; x <= 3; x++) l.setBlockAndUpdate(o.offset(x, 0, -4), Blocks.GRASS_BLOCK.defaultBlockState());
+                l.setBlockAndUpdate(o.offset(-1, 1, -4), Blocks.POPPY.defaultBlockState());
+                l.setBlockAndUpdate(o.offset(1, 1, -4), Blocks.DANDELION.defaultBlockState());
+                l.setBlockAndUpdate(o.offset(2, 1, -4), Blocks.BLUE_ORCHID.defaultBlockState());
+                l.setDayTime(6000L);
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                sp.getInventory().setItem(1, new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
+                sp.getInventory().selected = 1;
+                com.nova3.movil.chats.Agenda.revisar(sp);
+                mirar(sp, 8.0F);
+
+                net.minecraft.server.MinecraftServer s = sp.server;
+                try {
+                    for (int i = 0; i < 7; i++) com.nova3.movil.fotos.Fotos.guardarYa(s, sp.getUUID(), paisaje(i, 300, 400));
+                    ServerPlayer ana = net.fabricmc.fabric.api.entity.FakePlayer.get(sp.serverLevel(), new com.mojang.authlib.GameProfile(persona("Ana"), "Ana"));
+                    ana.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+                    com.nova3.movil.chats.Agenda.revisar(ana);
+                    com.nova3.movil.fotos.DatosFotos.Foto suya = com.nova3.movil.fotos.Fotos.guardarYa(s, ana.getUUID(), paisaje(3, 400, 300));
+                    com.nova3.movil.chats.Chats.reiniciarTopes();
+                    int conmigo = com.nova3.movil.chats.DatosChats.de(s).privado(sp.getUUID(), ana.getUUID()).id;
+                    PruebaCI.comprobar("Ana no ha podido mandar su foto al chat", com.nova3.movil.fotos.Fotos.mandar(ana, suya.id, conmigo));
+                    fotoDeAna = suya.id;
+                } catch (Exception e) {
+                    throw new IllegalStateException("no se han podido preparar las fotos: " + e);
+                }
+                fotosAntes = com.nova3.movil.fotos.DatosFotos.de(s).cuantas(sp.getUUID());
+                com.nova3.movil.fotos.Fotos.enviarEstado(sp, com.nova3.movil.fotos.Fotos.CAMARA.id());
+                com.nova3.movil.fotos.Fotos.enviarEstado(sp, com.nova3.movil.fotos.Fotos.APP.id());
+            });
+        });
+
+        // el visor: por el hueco se ve el mundo, sin HUD ni la espada en la mano
+        paso("100_camara_visor", 30, () -> {
+            PruebaCI.comprobar("no han llegado las fotos preparadas", fotosAntes == 7 && !fotoDeAna.isEmpty());
+            abrirApp("camara");
+        });
+        paso("101_camara_foto", 12, () -> {
+            PruebaCI.comprobar("la cámara no ha puesto el juego en modo cámara", com.nova3.client.movil.fotos.CamaraCliente.enUso());
+            PruebaCI.comprobar("con la cámara abierta se sigue dibujando el HUD", com.nova3.client.movil.MovilScreen.sinHud() && Minecraft.getInstance().options.hideGui);
+            // un clic con la mira puesta dispara
+            pantallaMovil().mouseClicked(0, 0, 0);
+        });
+        sin("camara_foto_guardada", 80, () -> PruebaCI.comprobar("se puede disparar otra vez nada más hacer una foto",
+                !com.nova3.client.movil.fotos.CamaraCliente.listo()));
+        paso("102_camara_tras_la_foto", 5, () -> {
+            var c = com.nova3.client.movil.fotos.CamaraCliente.ultima;
+            PruebaCI.comprobar("no se ha hecho la foto", c != null && com.nova3.client.movil.fotos.CamaraCliente.hechas == 1);
+            com.nova3.Nova3.LOG.info("[PruebaCI] foto en el cliente: {}x{}, {} KB, {} colores, brillo {}", c.ancho(), c.alto(), c.jpeg().length / 1024, c.colores(), c.brillo());
+            PruebaCI.comprobar("la foto ha salido negra o casi lisa en el cliente: " + c.colores() + " colores, brillo " + c.brillo(),
+                    c.colores() >= 100 && c.brillo() > 25 && c.brillo() < 245);
+            PruebaCI.comprobar("el servidor no ha guardado la foto", com.nova3.client.movil.fotos.CamaraCliente.guardadas == 1);
+            comprobarUltimaFoto(8, "103_foto_hecha", 100);
+        });
+        // blanco y negro y selfie (vista frontal en tercera persona)
+        paso("104_camara_selfie", 20, () -> {
+            // con el puntero suelto (Alt) los botones dibujados se pulsan: la flecha derecha del filtro y el del selfie
+            int barra = com.nova3.client.movil.fotos.VistaCamara.BARRA_Y;
+            pantallaMovil().vista().clic(w / 2.0 + 30, barra - 12, 0);
+            pantallaMovil().vista().clic(w - 24, barra + 15, 0);
+            PruebaCI.comprobar("el filtro no ha cambiado a blanco y negro", com.nova3.client.movil.fotos.CamaraCliente.filtro == com.nova3.client.movil.fotos.Filtro.BYN);
+        });
+        paso("105_camara_selfie_foto", 6, () -> {
+            PruebaCI.comprobar("el selfie no pone la vista frontal", Minecraft.getInstance().options.getCameraType() == CameraType.THIRD_PERSON_FRONT);
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE, 0, 0);
+        });
+        sin("camara_selfie_guardada", 80, () -> {
+        });
+        sin("camara_selfie_comprobar", 5, () -> {
+            PruebaCI.comprobar("el servidor no ha guardado el selfie", com.nova3.client.movil.fotos.CamaraCliente.guardadas == 2);
+            comprobarUltimaFoto(9, "106_foto_selfie", 10);
+            // al salir de la cámara, todo como estaba
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0);
+        });
+        paso("107_galeria", 60, () -> {
+            PruebaCI.comprobar("al salir de la cámara no vuelve la vista de antes", Minecraft.getInstance().options.getCameraType() == CameraType.FIRST_PERSON
+                    && !Minecraft.getInstance().options.hideGui && !com.nova3.client.movil.fotos.CamaraCliente.enUso());
+            com.nova3.client.movil.fotos.CamaraCliente.filtro = com.nova3.client.movil.fotos.Filtro.NORMAL;
+            com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
+            abrirApp("fotos");
+        });
+        // la segunda más nueva es la primera foto (la más nueva es el selfie)
+        paso("108_galeria_foto", 30, () -> {
+            PruebaCI.comprobar("la galería debería tener 9 fotos y tiene " + com.nova3.client.movil.fotos.FotosCliente.GALERIA.size(),
+                    com.nova3.client.movil.fotos.FotosCliente.GALERIA.size() == 9);
+            PruebaCI.comprobar("no se han hecho las miniaturas de la galería", com.nova3.client.movil.fotos.FotosCliente.texturas(com.nova3.client.movil.fotos.FotosCliente.Forma.CUADRADO) == 9);
+            pantallaMovil().vista().clic(w / 2.0, com.nova3.client.movil.Vista.ARRIBA + 12 + 20, 0);
+        });
+        paso("109_galeria_borrar", 10, () -> {
+            PruebaCI.comprobar("tocar una foto no la abre", pantallaMovil().vista() instanceof com.nova3.client.movil.fotos.VistaFoto);
+            pantallaMovil().vista().clicCabecera();
+        });
+        paso("110_mandar_a_chat", 15, () -> {
+            var v = (com.nova3.client.movil.fotos.VistaFoto) pantallaMovil().vista();
+            PruebaCI.comprobar("no pregunta antes de borrar", v.confirmando());
+            // «Cancelar»
+            v.clic(14 + 10, 70 + 76 - 22 + 8, 0);
+            PruebaCI.comprobar("«Cancelar» no cierra la pregunta", !v.confirmando());
+            v.clic(w / 2.0, h - com.nova3.client.movil.Vista.ABAJO - 10, 0);
+        });
+        paso("111_chat_con_foto", 40, () -> {
+            PruebaCI.comprobar("no se abre la lista de chats para mandar la foto", pantallaMovil().vista() instanceof com.nova3.client.movil.fotos.VistaElegirChat);
+            ((com.nova3.client.movil.fotos.VistaElegirChat) pantallaMovil().vista()).mandar(chatLlamado("Ana"));
+        });
+        paso("112_chat_foto_grande", 30, () -> {
+            PruebaCI.comprobar("al mandar la foto no se abre el chat", pantallaMovil().vista() instanceof com.nova3.client.movil.chats.VistaChat v
+                    && v.chat == chatLlamado("Ana"));
+            var conv = com.nova3.client.movil.chats.ChatsCliente.conversacion(chatLlamado("Ana"));
+            PruebaCI.comprobar("en el chat no está mi foto", conv.mensajes.lastEntry().getValue().tipoAdjunto().equals("foto")
+                    && conv.mensajes.lastEntry().getValue().autor().equals(com.nova3.client.movil.chats.ChatsCliente.yo()));
+            PruebaCI.comprobar("no ha llegado la miniatura de la foto de Ana", com.nova3.client.movil.fotos.FotosCliente.imagen(fotoDeAna,
+                    com.nova3.client.movil.fotos.FotosCliente.Forma.MINI) != null);
+            // tocar la foto de mi burbuja (abajo a la derecha)
+            pantallaMovil().vista().clic(w - 50, h - com.nova3.client.movil.Vista.ABAJO - 70, 0);
+        });
+        paso("113_chats_lista_foto", 10, () -> {
+            PruebaCI.comprobar("tocar la foto de un chat no la abre", pantallaMovil().vista() instanceof com.nova3.client.movil.fotos.VistaFoto);
+            abrirApp("chats");
+        });
+        // la foto de Ana, abierta desde su burbuja como la vería quien la recibe
+        paso("114_foto_de_ana", 40, () -> abrirVista(new com.nova3.client.movil.fotos.VistaFoto(fotoDeAna, 400, 300, System.currentTimeMillis(), false, "Ana")));
+        sin("camara_fin", 5, () -> {
+            PruebaCI.comprobar("no ha llegado la foto entera de Ana", com.nova3.client.movil.fotos.FotosCliente.imagen(fotoDeAna,
+                    com.nova3.client.movil.fotos.FotosCliente.Forma.GRANDE) != null);
+            Minecraft.getInstance().setScreen(null);
         });
     }
 }
