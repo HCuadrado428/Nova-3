@@ -1,7 +1,10 @@
 package com.nova3.movil;
 
 import com.nova3.Nova3;
+import com.nova3.movil.apps.Ajustes;
+import com.nova3.movil.apps.Reloj;
 import com.nova3.movil.datos.DatosMovil;
+import com.nova3.movil.linterna.Linterna;
 import com.nova3.movil.red.MovilRed;
 import com.nova3.registro.Pestanas;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
@@ -41,6 +44,11 @@ public final class Movil {
         MovilRed.llevaMovil = Movil::tieneMovil;
         MovilRed.registrar();
         ServerPlayConnectionEvents.JOIN.register((conexion, envio, servidor) -> sincronizar(conexion.player));
+
+        // las apps que vienen con el móvil; las demás se registran igual desde su propio sistema
+        Reloj.registrar();
+        Linterna.registrar();
+        Ajustes.registrar();
     }
 
     /** Si el jugador lleva un móvil encima: en el inventario o en la mano secundaria. */

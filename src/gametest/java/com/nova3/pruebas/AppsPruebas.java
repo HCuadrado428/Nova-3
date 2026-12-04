@@ -46,6 +46,12 @@ public class AppsPruebas implements FabricGameTest {
         return b;
     }
 
+    private static FriendlyByteBuf booleano(boolean v) {
+        FriendlyByteBuf b = new FriendlyByteBuf(Unpooled.buffer());
+        b.writeBoolean(v);
+        return b;
+    }
+
     // ---- reloj ----
 
     @GameTest(template = EMPTY_STRUCTURE)
@@ -128,7 +134,7 @@ public class AppsPruebas implements FabricGameTest {
         ServerPlayer j = frenteAlMuro(h, "linterna", 1);
         BlockPos haz = new BlockPos(5, 3, 1), cerca = new BlockPos(1, 3, 1);
         try {
-            comprobar(MovilRed.despachar(j, "linterna", "poner", new FriendlyByteBuf(Unpooled.buffer()).writeBoolean(true)), "no acepta encender");
+            comprobar(MovilRed.despachar(j, "linterna", "poner", booleano(true)), "no acepta encender");
             comprobar(Linterna.encendida(j.getUUID()), "no queda encendida");
             comprobar(luz(h, haz) == 15, "no hay luz fuerte delante del muro (hay " + h.getBlockState(haz) + ")");
             comprobar(luz(h, cerca) > 0, "no hay luz junto al jugador");

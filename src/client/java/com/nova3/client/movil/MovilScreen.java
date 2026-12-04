@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.nova3.Nova3;
 import com.nova3.client.movil.ui.Ui;
+import com.nova3.movil.apps.Reloj;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -154,23 +155,11 @@ public class MovilScreen extends Screen {
     /** Arriba: la hora del juego a la izquierda y la batería (siempre llena: el móvil no se gasta) a la derecha. */
     private void barraDeEstado(GuiGraphics g) {
         ClientLevel l = Minecraft.getInstance().level;
-        if (l != null) Ui.mini(g, hora(l.getDayTime()), 6, 3, Ui.BLANCO);
+        if (l != null) Ui.mini(g, Reloj.hora(Reloj.minutoDelDia(l.getDayTime())), 6, 3, Ui.BLANCO);
         int x = SW - 17, y = 3;
         Ui.rect(g, x, y, 10, 5, Ui.BLANCO);
         Ui.rect(g, x + 10, y + 1, 1, 3, Ui.BLANCO);
         Ui.rect(g, x + 1, y + 1, 8, 3, Ui.ACENTO);
-    }
-
-    /** La hora del juego como "07:30" (el día de Minecraft empieza a las 6:00). */
-    public static String hora(long tiempoDelDia) {
-        int minuto = minutoDelDia(tiempoDelDia);
-        return String.format("%02d:%02d", minuto / 60, minuto % 60);
-    }
-
-    /** El minuto del día (0..1439) para ese tiempo del juego. */
-    public static int minutoDelDia(long tiempoDelDia) {
-        long t = Math.floorMod(tiempoDelDia + 6000L, 24000L);
-        return (int) (t * 1440L / 24000L);
     }
 
     @Override

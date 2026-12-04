@@ -2,6 +2,8 @@ package com.nova3.client.movil;
 
 import com.nova3.Nova3;
 import com.nova3.client.movil.ui.Ui;
+import com.nova3.movil.apps.Ajustes;
+import com.nova3.movil.apps.Reloj;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -18,7 +20,7 @@ import java.util.List;
 public class VistaInicio extends Vista {
 
     /** Cuántos fondos de pantalla hay ({@code textures/gui/movil/fondo_<n>.png}). */
-    public static final int FONDOS = 4;
+    public static final int FONDOS = Ajustes.FONDOS;
     private static final ResourceLocation[] FONDO = new ResourceLocation[FONDOS];
 
     static {
@@ -29,7 +31,7 @@ public class VistaInicio extends Vista {
 
     /** El fondo que tiene puesto el jugador (lo guarda el servidor, en los datos de Ajustes). */
     public static int fondoElegido() {
-        return Mth.clamp(MovilCliente.datos("ajustes").getInt("fondo"), 0, FONDOS - 1);
+        return Mth.clamp(MovilCliente.datos(Ajustes.APP.id()).getInt("fondo"), 0, FONDOS - 1);
     }
 
     public static void dibujarFondo(GuiGraphics g, int cual, int x, int y, int w, int h) {
@@ -42,7 +44,7 @@ public class VistaInicio extends Vista {
 
         ClientLevel l = Minecraft.getInstance().level;
         if (l != null) {
-            String hora = MovilScreen.hora(l.getDayTime());
+            String hora = Reloj.hora(Reloj.minutoDelDia(l.getDayTime()));
             Ui.grande(g, hora, W / 2 + 1, 33, 3, 0x60000000);
             Ui.grande(g, hora, W / 2, 32, 3, Ui.BLANCO);
             String dia = I18n.get("movil.nova3.dia", l.getDayTime() / 24000L + 1) + " · " + I18n.get("movil.nova3.luna" + l.getMoonPhase());
