@@ -86,6 +86,7 @@ final class PasosReportes {
     private static volatile long deAna = -1;
     private static long mio = -1;
     private static String esperaAntes = "60";
+    private static int escalaAntes;
 
     static void definir() {
         Minecraft mc = Minecraft.getInstance();
@@ -189,8 +190,18 @@ final class PasosReportes {
             mc.player.connection.sendCommand("ayuda Se me ha caído el móvil a la lava, ¿me echáis una mano?");
             mc.setScreen(new ChatScreen(""));
         });
+        // con más sitio (escala 2): el mío, cerrado, con la foto y la respuesta
+        paso("414_escala2_cerrado", 30, () -> {
+            escalaAntes = mc.options.guiScale().get();
+            mc.options.guiScale().set(2);
+            mc.resizeDisplay();
+            PruebaCI.comprobar("no se abre el panel en mi reporte", ReportesCliente.abrir(mio));
+            reportes().filtro(Reportes.CERRADOS);
+        });
         sin("reportes_fin", 10, () -> {
             mc.setScreen(null);
+            mc.options.guiScale().set(escalaAntes);
+            mc.resizeDisplay();
             Config.SERVIDOR.fijar(Reportes.SEGUNDOS_ENTRE, esperaAntes);
             enServidor(sp -> PruebaCI.comprobar("/ayuda no ha creado el reporte", DatosReportes.de(sp.server)
                     .cuantos(r -> r.autor.equals(sp.getUUID()) && r.texto.startsWith("Se me ha caído")) == 1));

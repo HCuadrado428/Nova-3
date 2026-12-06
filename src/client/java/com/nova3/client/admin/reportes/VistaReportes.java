@@ -310,22 +310,35 @@ public class VistaReportes extends VistaPanel {
         }
         ty += 4;
 
-        // el texto y, si está cerrado, la respuesta
-        ty = parrafo(g, Component.literal(d.texto()), dx, ty, tw, abajo, PanelUi.BLANCO);
+        // el texto y, si está cerrado, la respuesta (por debajo de la foto, a todo lo ancho)
+        int finFoto = f == null ? y : f[1] + f[3] + 2 + BOTON + 2;
+        ty = parrafo(g, d.texto(), dx, ty, tw, finFoto, dw, abajo, PanelUi.BLANCO);
         if (d.estado() == Reporte.CERRADO && !d.respuesta().isEmpty()) {
             ty += 5;
-            if (ty + 9 <= abajo) PanelUi.texto(g, I18n.get("panel.nova3.reportes.respuesta_dada"), dx, ty, tw, PanelUi.VERDE);
-            parrafo(g, Component.literal(d.respuesta()), dx, ty + 11, tw, abajo, PanelUi.GRIS);
+            if (ty + 9 <= abajo) PanelUi.texto(g, I18n.get("panel.nova3.reportes.respuesta_dada"), dx, ty, ty < finFoto ? tw : dw, PanelUi.VERDE);
+            parrafo(g, d.respuesta(), dx, ty + 11, tw, finFoto, dw, abajo, PanelUi.GRIS);
         }
     }
 
-    /** Un texto partido en renglones de ese ancho, sin pasar de {@code abajo}. @return dónde acaba */
-    private static int parrafo(GuiGraphics g, Component texto, int px, int py, int ancho, int abajo, int color) {
-        List<FormattedCharSequence> renglones = PanelUi.letra().split(texto, Math.max(20, ancho));
-        for (FormattedCharSequence r : renglones) {
-            if (py + 9 > abajo) break;
-            g.drawString(PanelUi.letra(), r, px, py, color);
+    /**
+     * Un texto partido en renglones, sin pasar de {@code abajo}: de ancho {@code ancho} mientras está al lado de la foto
+     * (hasta {@code finFoto}) y de {@code anchoLibre} por debajo de ella. @return dónde acaba
+     */
+    private static int parrafo(GuiGraphics g, String texto, int px, int py, int ancho, int finFoto, int anchoLibre, int abajo, int color) {
+        String resto = texto;
+        while (!resto.isEmpty() && py + 9 <= abajo) {
+            int w = py < finFoto ? ancho : anchoLibre;
+            List<FormattedCharSequence> rs = PanelUi.letra().split(Component.literal(resto), Math.max(20, w));
+            if (rs.isEmpty()) break;
+            StringBuilder linea = new StringBuilder();
+            rs.get(0).accept((k, estilo, letra) -> {
+                linea.appendCodePoint(letra);
+                return true;
+            });
+            g.drawString(PanelUi.letra(), rs.get(0), px, py, color);
             py += 10;
+            if (linea.length() == 0 || linea.length() >= resto.length()) break;
+            resto = resto.substring(linea.length()).stripLeading();
         }
         return py;
     }
