@@ -111,7 +111,7 @@ public final class SelfiesCliente {
         double p = Math.toRadians(-EncuadreSelfie.inclinacionDelMovil(pitchCabeza, d));
         double delante = d * Math.cos(p);
         double arriba = d * Math.sin(p) + EncuadreSelfie.HOMBRO - 0.2D;
-        double fuera = EncuadreSelfie.lado(d) - EncuadreSelfie.HOMBRO_LADO + 0.4D;
+        double fuera = EncuadreSelfie.lado(d) - EncuadreSelfie.HOMBRO_LADO + 0.4D + 0.5D * EncuadreSelfie.mezcla(d);
         double sube = Math.atan2(arriba, Math.sqrt(delante * delante + fuera * fuera));
         // con el palo, el brazo bien alto (el palo sigue hacia arriba)
         if (modo == Selfies.PALO) sube = Math.max(sube, Math.toRadians(55.0D));

@@ -1760,27 +1760,26 @@ final class Pasos {
         sin("selfie_palo_comprobar", 5, () -> {
             PruebaCI.comprobar("el servidor no ha guardado el selfie con palo", com.nova3.client.movil.fotos.CamaraCliente.guardadas == 3);
             comprobarUltimaFoto(10, "203_foto_selfie_palo", 10);
-            // una pared detrás de donde iría el palo
-            enServidor(sp -> {
-                BlockPos o = origenSelfie;
-                for (int x = -3; x <= 3; x++)
-                    for (int y = 0; y < 5; y++) sp.serverLevel().setBlockAndUpdate(o.offset(x, y, 0), Blocks.BRICKS.defaultBlockState());
-            });
         });
-        // pegado a una pared (a un bloque de la cara): la cámara se acerca y no se mete en los ladrillos
-        paso("204_selfie_pared", 30, () -> {
+        // con el palo y una pared a un bloque y medio de la cara: la cámara se acerca y no se mete en los ladrillos
+        paso("204_selfie_pared", 30, () -> enServidor(sp -> {
+            BlockPos o = origenSelfie;
+            for (int x = -3; x <= 3; x++)
+                for (int y = 0; y < 5; y++) sp.serverLevel().setBlockAndUpdate(o.offset(x, y, 0), Blocks.BRICKS.defaultBlockState());
+        }));
+        // con la mano y la cara a medio bloque de la pared
+        paso("205_selfie_pared_mano", 30, () -> {
             var c = camaraDelJuego();
             double pared = Math.floor(mc.player.getZ()) + 2.0D;
             PruebaCI.comprobar("la cámara del selfie se mete en la pared: z " + c.z + ", la pared empieza en " + pared, c.z < pared - 0.05D);
             PruebaCI.comprobar("con la pared delante la cámara no se acerca: z " + c.z, c.z < mc.player.getZ() + 1.45D);
-            // con la mano y la cara a medio bloque de la pared
             pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0);
             enServidor(sp -> {
                 BlockPos o = origenSelfie;
                 sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() - 0.55D, 0.0F, 0.0F);
             });
         });
-        paso("205_selfie_pared_mano", 30, () -> {
+        sin("selfie_pared_mano_comprobar", 2, () -> {
             var c = camaraDelJuego();
             double pared = Math.floor(mc.player.getZ()) + 1.0D;
             PruebaCI.comprobar("con la mano la cámara se mete en la pared: z " + c.z + ", la pared empieza en " + pared, c.z < pared - 0.05D);
