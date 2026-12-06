@@ -106,15 +106,25 @@ public class VistaReportes extends VistaPanel {
         if (caja != null) caja.setValue(texto);
     }
 
-    /** Dónde empieza el texto del reporte (debajo de la cabecera, que tiene un renglón más si alguien lo atiende). */
-    private int arribaTexto(ReportesCliente.Detalle d) {
-        boolean renglon = d.estado() == Reporte.CERRADO || !d.atiende().isEmpty();
-        return y + 1 + 12 + 11 + 11 + (renglon ? 11 : 0) + 4;
+    /** Hasta dónde llega el texto (debajo queda un renglón para los avisos y, si está abierto, la fila de la respuesta). */
+    private int abajoTexto(ReportesCliente.Detalle d) {
+        return y + h - (d.estado() == Reporte.CERRADO ? 0 : BOTON + HUECO) - 11;
     }
 
-    /** El ancho de la foto pequeña (su alto, 3/4). */
-    private int anchoFoto() {
-        return Math.min(140, dw() * 2 / 5);
+    /**
+     * Dónde va la foto pequeña, arriba a la derecha (con su botón «Ampliar» debajo): x, y, ancho, alto; o null si no
+     * lleva. Lo demás del reporte se escribe a su izquierda.
+     */
+    private int[] cajaFoto(ReportesCliente.Detalle d) {
+        if (d.foto().isEmpty()) return null;
+        int fw = Math.min(140, dw() * 2 / 5), fh = Math.min(fw * 3 / 4, abajoTexto(d) - y - BOTON - 2);
+        return new int[]{dx() + dw() - fw, y, fw, Math.max(0, fh)};
+    }
+
+    /** El ancho de lo que se escribe del reporte (a la izquierda de la foto, si la hay). */
+    private int anchoTexto(ReportesCliente.Detalle d) {
+        int[] f = cajaFoto(d);
+        return f == null ? dw() : dw() - f[2] - 8;
     }
 
     // ------------------------------------------------------------------ widgets
@@ -173,14 +183,16 @@ public class VistaReportes extends VistaPanel {
         if (moderar) {
             UUID quien = hay ? (d.contra() != null ? d.contra() : d.autor()) : null;
             String nombre = hay ? (d.contra() != null ? d.contraNombre() : d.autorNombre()) : "";
-            botonPie(3, 4, Component.translatable("panel.nova3.reportes.moderar", nombre), b -> moderarA(quien)).active = hay;
+            Button m = botonPie(3, 4, Component.translatable("panel.nova3.reportes.moderar"), b -> moderarA(quien));
+            m.active = hay;
+            if (hay) m.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("panel.nova3.reportes.moderar_a", nombre)));
         }
 
         // la foto: un botón debajo para verla en grande, y otro para volver
         if (hay && !d.foto().isEmpty()) {
-            int fw = anchoFoto();
+            int[] f = cajaFoto(d);
             if (fotoGrande) boton(dx() + (dw() - 120) / 2, y + h - BOTON, 120, Component.translatable("panel.nova3.reportes.foto_volver"), null, b -> fotoGrande(false));
-            else boton(dx() + dw() - fw, arribaTexto(d) + fw * 3 / 4 + 2, fw, Component.translatable("panel.nova3.reportes.foto_ampliar"), null, b -> fotoGrande(true));
+            else boton(f[0], f[1] + f[3] + 2, f[2], Component.translatable("panel.nova3.reportes.foto_ampliar"), null, b -> fotoGrande(true));
         }
 
         // la respuesta: una caja y su botón, abajo a la derecha (si no está cerrado)
@@ -262,47 +274,47 @@ public class VistaReportes extends VistaPanel {
             return;
         }
 
-        // la cabecera: número, tipo y estado; de quién y sobre quién; cuándo y dónde; quién lo atiende
+        // la foto, arriba a la derecha; todo lo demás, a su izquierda
+        int[] f = cajaFoto(d);
+        if (f != null && f[3] > 8) {
+            FotosCliente.Imagen im = FotosCliente.imagen(d.foto(), FotosCliente.Forma.CUADRADO);
+            if (im != null) im.caber(g, f[0], f[1], f[2], f[3]);
+            else PanelUi.centrado(g, I18n.get(FotosCliente.noHay(d.foto()) ? "panel.nova3.moviles.foto_no_hay" : "panel.nova3.moderar.cargando"),
+                    f[0] + f[2] / 2, f[1] + f[3] / 2 - 4, f[2] - 4, PanelUi.APAGADO);
+        }
+        int tw = anchoTexto(d), abajo = abajoTexto(d);
+
+        // la cabecera: número, tipo y estado; de quién y sobre quién; cuándo; dónde; quién lo atiende o lo cerró
         int ty = y + 1;
         String estado = I18n.get("reportes.nova3.estado." + d.estado());
-        String titulo = "#" + d.n() + " · " + I18n.get("reportes.nova3.tipo." + d.tipo());
         int ae = PanelUi.letra().width(estado);
-        PanelUi.texto(g, titulo, dx, ty, dw - ae - 8, PanelUi.BLANCO);
-        PanelUi.derecha(g, estado, dx + dw, ty, colorEstado(d.estado()));
+        PanelUi.texto(g, "#" + d.n() + " · " + I18n.get("reportes.nova3.tipo." + d.tipo()), dx, ty, tw - ae - 8, PanelUi.BLANCO);
+        PanelUi.derecha(g, estado, dx + tw, ty, colorEstado(d.estado()));
         ty += 12;
-        String de = I18n.get("panel.nova3.reportes.de", d.autorNombre()) + (d.autorAqui() ? " ●" : "");
-        if (d.contra() != null) de += "   " + I18n.get("panel.nova3.reportes.sobre", d.contraNombre()) + (d.contraAqui() ? " ●" : "");
-        PanelUi.texto(g, de, dx, ty, dw, PanelUi.GRIS);
+        String de = I18n.get("panel.nova3.reportes.de", d.autorNombre());
+        if (d.contra() != null) de += " · " + I18n.get("panel.nova3.reportes.sobre", d.contraNombre());
+        PanelUi.texto(g, de, dx, ty, tw, PanelUi.GRIS);
+        ty += 11;
+        PanelUi.texto(g, cuando(d.cuando()), dx, ty, tw, PanelUi.GRIS);
         ty += 11;
         String dim = d.dimension().startsWith("minecraft:") ? d.dimension().substring(10) : d.dimension();
-        PanelUi.texto(g, cuando(d.cuando()) + "   " + I18n.get("panel.nova3.reportes.donde", dim, d.x(), d.y(), d.z()), dx, ty, dw, PanelUi.GRIS);
+        PanelUi.texto(g, I18n.get("panel.nova3.reportes.donde", dim, d.x(), d.y(), d.z()), dx, ty, tw, PanelUi.GRIS);
         ty += 11;
         if (d.estado() == Reporte.CERRADO) {
             String por = d.cerradoPor() + (d.enVanish() ? " (" + I18n.get("panel.nova3.reportes.en_vanish") + ")" : "");
-            PanelUi.texto(g, I18n.get("panel.nova3.reportes.cerrado_por", por, cuando(d.cerrado())), dx, ty, dw, PanelUi.VERDE);
+            PanelUi.texto(g, I18n.get("panel.nova3.reportes.cerrado_por", por, cuando(d.cerrado())), dx, ty, tw, PanelUi.VERDE);
             ty += 11;
         } else if (!d.atiende().isEmpty()) {
-            PanelUi.texto(g, I18n.get("panel.nova3.reportes.lo_atiende", d.atiende()), dx, ty, dw, 0x55FFFF);
+            PanelUi.texto(g, I18n.get("panel.nova3.reportes.lo_atiende", d.atiende()), dx, ty, tw, 0x55FFFF);
             ty += 11;
         }
-        ty = arribaTexto(d);
+        ty += 4;
 
-        // el texto (y la respuesta), con la foto a la derecha si la hay
-        boolean conFoto = !d.foto().isEmpty();
-        int fw = conFoto ? anchoFoto() : 0, fh = conFoto ? fw * 3 / 4 : 0;
-        int abajo = y + h - (d.estado() == Reporte.CERRADO ? 0 : BOTON + HUECO);
-        int tw = dw - (conFoto ? fw + 8 : 0);
-        if (conFoto) {
-            int fx = dx + dw - fw, fy = ty;
-            FotosCliente.Imagen im = FotosCliente.imagen(d.foto(), FotosCliente.Forma.CUADRADO);
-            if (im != null) im.caber(g, fx, fy, fw, fh);
-            else PanelUi.centrado(g, I18n.get(FotosCliente.noHay(d.foto()) ? "panel.nova3.moviles.foto_no_hay" : "panel.nova3.moderar.cargando"),
-                    fx + fw / 2, fy + fh / 2 - 4, fw - 4, PanelUi.APAGADO);
-        }
+        // el texto y, si está cerrado, la respuesta
         ty = parrafo(g, Component.literal(d.texto()), dx, ty, tw, abajo, PanelUi.BLANCO);
         if (d.estado() == Reporte.CERRADO && !d.respuesta().isEmpty()) {
-            ty += 6;
-            if (ty + 10 < abajo) PanelUi.texto(g, I18n.get("panel.nova3.reportes.respuesta_dada"), dx, ty, tw, PanelUi.VERDE);
+            ty += 5;
+            if (ty + 9 <= abajo) PanelUi.texto(g, I18n.get("panel.nova3.reportes.respuesta_dada"), dx, ty, tw, PanelUi.VERDE);
             parrafo(g, Component.literal(d.respuesta()), dx, ty + 11, tw, abajo, PanelUi.GRIS);
         }
     }
@@ -323,7 +335,8 @@ public class VistaReportes extends VistaPanel {
         if (!ReportesCliente.hayAviso() || elegido < 0) return;
         String clave = ReportesCliente.aviso;
         boolean bien = clave.endsWith(".cerrado");
-        int yAviso = y + h - (detalle() != null && detalle().estado() != Reporte.CERRADO ? BOTON + HUECO + 11 : 10);
+        ReportesCliente.Detalle d = detalle();
+        int yAviso = d != null ? abajoTexto(d) + 2 : y + h - 10;
         PanelUi.centrado(g, I18n.get(clave), dx() + dw() / 2, yAviso, dw(), bien ? PanelUi.VERDE : PanelUi.ROJO);
     }
 }

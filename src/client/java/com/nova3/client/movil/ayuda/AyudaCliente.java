@@ -56,8 +56,8 @@ public final class AyudaCliente {
         MovilCliente.alRecibir(a, "respuesta", b -> {
             long n = b.readVarLong();
             String por = b.readUtf(), texto = b.readUtf();
-            String quien = por.isEmpty() ? I18n.get("reportes.nova3.el_staff") : por;
-            AvisoChat.mostrar(Ui.APP_AYUDA, I18n.get("movil.nova3.ayuda.respondido", n, quien), texto);
+            String titulo = por.isEmpty() ? I18n.get("movil.nova3.ayuda.respondido_staff") : I18n.get("movil.nova3.ayuda.respondido", por);
+            AvisoChat.mostrar(Ui.APP_AYUDA, titulo, "#" + n + " · " + texto);
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(Sonidos.MOVIL_MENSAJE, 1.0F));
         });
         ClientPlayConnectionEvents.DISCONNECT.register((conexion, mc) -> mc.execute(() -> {

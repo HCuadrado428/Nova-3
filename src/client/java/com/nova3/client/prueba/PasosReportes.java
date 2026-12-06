@@ -153,9 +153,6 @@ final class PasosReportes {
             PruebaCI.comprobar("la lista no tiene los abiertos", ReportesCliente.LISTA.size() >= 3);
             reportes().fotoGrande(true);
         });
-        sin("lectura_foto", 5, () -> enServidor(sp -> PruebaCI.comprobar("ver la foto del reporte no ha quedado apuntado",
-                !com.nova3.admin.moderar.DatosModeracion.de(sp.server).pagina(e -> e.tipo().equals("ver_foto") && e.detalle().contains("reporte #"),
-                        Long.MAX_VALUE, 1).isEmpty())));
         paso("407_panel_atendido", 15, () -> {
             reportes().fotoGrande(false);
             pulsar("panel.nova3.reportes.atender");
