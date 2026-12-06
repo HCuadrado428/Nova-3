@@ -203,24 +203,36 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
 - **Dónde se guarda:** `data/nova3_rangos.dat`, dentro del mundo (rangos, quién tiene cuál y quién está en vanish).
 - **Moderar y Móvil:** lo decide todo el servidor en el momento de cada acción. Quien no es op no puede ver el
   inventario de un op, ni ir a él, ni traerlo; nadie congela, silencia ni quita el móvil a un op, ni se quita a sí mismo
-  un castigo. Los castigos se guardan (si sales castigado, vuelves castigado) y el silencio y el móvil caducan solos.
+  un castigo. **Un castigo que puso un op solo lo quita (o lo cambia) un op**; lo que puso un moderador de rango lo puede
+  quitar otro. Solo se castiga (o se ajusta el saldo) a gente que el servidor conoce, y nadie se ajusta su propio saldo.
+  Un admin congelado no puede hacer nada desde el panel salvo mirar. Los botones que no se pueden usar dicen por qué.
+  Los castigos se guardan (si sales castigado, vuelves castigado) y el silencio y el móvil caducan solos.
   - **Congelado:** el servidor tira lo que mande su cliente: si se mueve, vuelve a su sitio; no rompe, no pone, no usa
     objetos ni entidades, no abre contenedores, no suelta ni mueve objetos y no le echan por «volar». De los comandos
     solo puede `/msg`, `/tell`, `/w`, `/me`, `/teammsg`, `/list` y `/help` (así tampoco valen los de teletransporte de
-    otros mods). Lo que sí puede pasarle: un portal en el que ya estuviera, o una perla de ender lanzada antes.
+    otros mods). Al congelarle se le baja de la montura y deja de usar lo que tuviera en la mano (comer, tensar el
+    arco...). Tampoco escribe en carteles ni libros, no coge bloques con la rueda y los portales no le cambian de
+    dimensión. Lo que sí puede pasarle: una perla de ender lanzada antes.
   - **Silenciado:** ni chat del juego ni `/msg`, `/tell`, `/w`, `/me`, `/teammsg`, `/say`; ni chats del móvil (tampoco
-    mandar fotos o ubicaciones) ni comentarios de Minegram. Se le dice cuánto le queda.
+    mandar fotos o ubicaciones, ni crear grupos), ni comentarios, pie de foto ni presentación en Minegram (sí publicar
+    una foto sin pie o quitar la presentación), ni carteles ni libros. Se le dice cuánto le queda.
+  - **Sin móvil:** se le apaga lo que tuviera encendido (la linterna, el selfie, las ubicaciones que compartía y las
+    fotos que estuviera subiendo o bajando) y no se vuelve a encender hasta que se lo devuelvan. Los mensajes que le
+    lleguen se guardan sin avisarle; al devolvérselo le llegan sus chats con lo que no ha leído. El cajero sigue
+    funcionando (no es del móvil).
   - **Inventario:** se ve en un cofre del juego que no se puede tocar (el servidor ignora cualquier clic en él). «Quitar»
-    (solo op) es aparte: comprueba que el objeto siga ahí, lo pasa al inventario del op (si no cabe, a sus pies) y queda
-    apuntado.
+    (solo op) es aparte: comprueba que el objeto siga ahí, lo pasa al inventario del op (lo que no cabe, a sus pies,
+    también en creativo) y queda apuntado con sus datos resumidos y dónde ha acabado.
   - **Banco:** ajustar pide motivo (40 letras como mucho) y tiene un tope por ajuste (`moderacion.ajuste_maximo`,
     100.000); sale en el historial de la cuenta como «Ajuste del banco» con el motivo, y en `[Banco]` con quién lo hizo.
   - **Fotos y Minegram:** borrar una foto la quita de la galería y de Minegram, y deja de verse en los chats donde se
     mandó (el mensaje se queda, sin la foto).
   - **Registro:** cada acción va al registro del servidor (`[Moderación] …`) y a `data/nova3_moderacion.dat` (guarda
-    las últimas `moderacion.registro_maximo` líneas, 5.000). Las lecturas de chats, fotos privadas, galerías y bancos
-    de otros se apuntan siempre, también las de los op, y el jugador no se entera; los op las ven en Móvil → «Lecturas»
-    y en el historial de cada jugador (quien no es op no ve las lecturas).
+    las últimas `moderacion.registro_maximo` líneas, 5.000). Las lecturas de la lista de chats, de chats, fotos privadas,
+    galerías y bancos de otros se apuntan siempre, **cada página**, también las de los op, y el jugador no se entera;
+    van en su propia cola (las últimas `moderacion.lecturas_maximo`, 5.000), así que por muchas acciones que se hagan
+    nunca se borra una lectura. Los op las ven en Móvil → «Lecturas» y en el historial de cada jugador; quien no es op
+    solo ve en el historial lo de la sección Moderar.
 
 ## Configuración
 
