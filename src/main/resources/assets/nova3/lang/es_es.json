@@ -645,5 +645,12 @@
   "evento.nova3.carrera.sin_ruta_aun": "Ve a cada sitio y pulsa Salida, Punto o Meta",
   "evento.nova3.carrera.ayuda": "«A la salida»: lleva a todos a la salida al empezar",
   "evento.nova3.carrera.falta": "Falta la salida o la meta",
-  "evento.nova3.carrera.llegados": "En la meta: %s"
+  "evento.nova3.carrera.llegados": "En la meta: %s",
+  "panel.nova3.registro.ver_chats": "Miró su lista de chats",
+  "panel.nova3.moderar.porque.tu": "No puedes castigarte ni quitarte castigos a ti mismo",
+  "panel.nova3.moderar.porque.op": "A un op no se le puede castigar",
+  "panel.nova3.moderar.porque.de_op": "Se lo puso un op: solo un op puede quitarlo",
+  "panel.nova3.moderar.porque.ya_silenciado": "Ya está silenciado: quítale el silencio para ponerle otro",
+  "panel.nova3.moviles.porque.ya_sin_movil": "Ya no tiene el móvil: devuélveselo para quitárselo otro tiempo",
+  "movil.nova3.minegram.error.silencio": "Estás silenciado: puedes publicar la foto, pero sin pie."
 }

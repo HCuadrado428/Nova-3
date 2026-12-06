@@ -391,20 +391,22 @@ public class VistaMoviles extends VistaModeracion {
     private void iniciarMovil(int dx, int dy, int dw) {
         ModeracionCliente.Estado e = estado();
         boolean sinMovil = e != null && e.sinMovilHasta() != 0;
-        boolean castigable = e != null && !e.op() && !elegido.equals(Minecraft.getInstance().player.getUUID());
+        String no = porQueNo(e, sinMovil, sinMovil && e.sinMovilPorOp(), true);
         int mitad = (dw - HUECO) / 2, fila = dy + 12;
         List<Integer> valores = new ArrayList<>();
         for (int i = 0; i < Moderacion.DURACIONES.length; i++) valores.add(i);
         CycleButton<Integer> dur = anadir(CycleButton.<Integer>builder(VistaModeracion::duracion).withValues(valores).withInitialValue(duracion)
                 .displayOnlyValue().create(dx, fila, mitad, BOTON, Component.translatable("panel.nova3.moderar.duracion"), (b, v) -> duracion = v));
-        dur.active = !sinMovil && castigable;
+        dur.active = e != null;
+        explicar(dur, sinMovil ? "panel.nova3.moviles.porque.ya_sin_movil" : no);
         Button quitar = boton(dx + mitad + HUECO, fila, dw - mitad - HUECO,
                 Component.translatable(sinMovil ? "panel.nova3.moviles.devolver" : "panel.nova3.moviles.quitar_movil"),
                 "panel.nova3.moviles.quitar_movil.ayuda", b -> ModeracionCliente.accion(seccion, "quitar_movil", x -> {
                     x.writeUUID(elegido);
                     x.writeVarInt(sinMovil ? -1 : duracion);
                 }));
-        quitar.active = e != null && (sinMovil || castigable);
+        quitar.active = e != null;
+        explicar(quitar, no);
     }
 
     private void iniciarLecturas(int dx, int dy, int dw, int dh, PanelUi.Lista antes) {
@@ -464,6 +466,8 @@ public class VistaMoviles extends VistaModeracion {
                     boolean sin = e.sinMovilHasta() != 0;
                     PanelUi.texto(g, sin ? I18n.get("panel.nova3.moviles.sin_movil", queda(e.sinMovilHasta())) : I18n.get("panel.nova3.moviles.con_movil"),
                             dx, dy, dw, sin ? PanelUi.AMARILLO : PanelUi.VERDE);
+                    String no = porQueNo(e, sin, sin && e.sinMovilPorOp(), true);
+                    if (no != null) PanelUi.texto(g, I18n.get(no), dx, dy + 12 + BOTON + HUECO + 4, dw, PanelUi.GRIS);
                 }
             }
             default -> vacio = ModeracionCliente.LECTURAS.isEmpty() ? "panel.nova3.moviles.sin_lecturas" : null;

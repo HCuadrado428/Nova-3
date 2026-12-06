@@ -113,7 +113,7 @@ public final class Ubicacion {
 
     /** Si a los demás se les puede enseñar dónde está (y por tanto apuntar su última posición). */
     private static boolean publico(ServerPlayer j) {
-        return j != null && Movil.tieneMovil(j) && !Agenda.comoDesconectado.test(j.getUUID());
+        return j != null && Movil.tieneMovil(j) && !MovilRed.retenido.test(j) && !Agenda.comoDesconectado.test(j.getUUID());
     }
 
     // ------------------------------------------------------------------ lo que se puede pedir
@@ -126,7 +126,7 @@ public final class Ubicacion {
      * @return si se ha hecho
      */
     public static boolean compartir(ServerPlayer j, UUID a, int minutos) {
-        if (!enMarcha() || !duracionValida(minutos)) return false;
+        if (!enMarcha() || !duracionValida(minutos) || MovilRed.retenido.test(j)) return false;
         if (a == null || a.equals(j.getUUID()) || TODOS.equals(a) || !Agenda.conMovil(j.server, a)) return false;
         DatosMapa d = DatosMapa.de(j.server);
         boolean nueva = d.compartida(j.getUUID(), a) == null;
@@ -174,6 +174,18 @@ public final class Ubicacion {
         return algo;
     }
 
+    /**
+     * Termina todas las ubicaciones que comparte esa persona (conectada o no), como si las parara ella: a cada receptor
+     * le llega {@code fin}. Lo usa la moderación al quitarle el móvil. @return si había alguna
+     */
+    public static boolean pararTodas(MinecraftServer s, UUID de) {
+        boolean algo = false;
+        for (UUID a : new ArrayList<>(DatosMapa.de(s).de(de).keySet())) algo |= terminar(s, de, a);
+        ServerPlayer e = Agenda.conectado(de);
+        if (algo && e != null) enviarMias(e);
+        return algo;
+    }
+
     /** Quita una compartida y se lo dice a quien la recibía. */
     private static boolean terminar(MinecraftServer s, UUID de, UUID a) {
         if (!DatosMapa.de(s).dejar(de, a)) return false;
@@ -204,7 +216,7 @@ public final class Ubicacion {
      */
     private static byte[] paquete(MinecraftServer s, ServerPlayer r, DatosMapa.Compartida c, long ahora) {
         ServerPlayer e = Agenda.conectado(c.de);
-        boolean directo = e != null && Movil.tieneMovil(e) && Agenda.seVeConectado(r, c.de);
+        boolean directo = e != null && Movil.tieneMovil(e) && !MovilRed.retenido.test(e) && Agenda.seVeConectado(r, c.de);
         DatosMapa.Posicion p = directo ? posicionDe(e, ahora) : DatosMapa.de(s).posicion(c.de);
         FriendlyByteBuf b = new FriendlyByteBuf(Unpooled.buffer());
         b.writeUUID(c.de);
@@ -267,6 +279,11 @@ public final class Ubicacion {
         DatosMapa d = DatosMapa.de(s);
         for (UUID de : d.quienesComparten()) {
             ServerPlayer e = Agenda.conectado(de);
+            // con el móvil retenido no se comparte nada (y no se vuelve a empezar hasta que se lo devuelvan)
+            if (e != null && MovilRed.retenido.test(e)) {
+                pararTodas(s, de);
+                continue;
+            }
             if (publico(e)) d.posicion(de, posicionDe(e, ahora));
             for (DatosMapa.Compartida c : new ArrayList<>(d.de(de).values())) {
                 ServerPlayer r = Agenda.conectado(c.a);

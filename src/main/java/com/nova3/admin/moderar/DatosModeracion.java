@@ -44,7 +44,7 @@ public class DatosModeracion extends SavedData {
 
     public static final int VERSION = 1;
     private static final String ARCHIVO = "nova3_moderacion";
-    private static final String[] CONOCIDAS_CASTIGO = {"nombre", "congelado", "silencio", "sin_movil"};
+    private static final String[] CONOCIDAS_CASTIGO = {"nombre", "congelado", "silencio", "sin_movil", "congelado_op", "silencio_op", "sin_movil_op"};
     private static final String[] CONOCIDAS_ENTRADA = {"n", "cuando", "autor", "autor_nombre", "tipo", "objetivo", "objetivo_nombre", "detalle"};
     /** Cada cuánto se escribe, como mucho, el archivo al disco mientras cambia. */
     public static final long CADA_MS = 5_000L;
@@ -65,6 +65,11 @@ public class DatosModeracion extends SavedData {
         public long silencioHasta;
         /** Hasta cuándo no puede usar el móvil (igual que el silencio). */
         public long sinMovilHasta;
+        /**
+         * Si cada castigo lo puso un op: entonces solo otro op lo puede quitar (un moderador de rango, no). Lo que puso un
+         * moderador de rango lo puede quitar otro.
+         */
+        public boolean congeladoPorOp, silencioPorOp, sinMovilPorOp;
         private CompoundTag otros;
 
         Castigo(UUID id) {
@@ -113,8 +118,13 @@ public class DatosModeracion extends SavedData {
 
     private CompoundTag original = new CompoundTag();
     private final Map<UUID, Castigo> castigos = new HashMap<>();
-    /** El registro, de la más vieja a la más nueva. */
+    /** El registro, de la más vieja a la más nueva. Sin las lecturas, que van aparte. */
     private final Deque<Entrada> registro = new ArrayDeque<>();
+    /**
+     * Las lecturas de algo privado ({@link Moderacion#LECTURAS}), de la más vieja a la más nueva, en su propia cola y con
+     * su propio tope: por muchas acciones que se hagan, nunca echan a una lectura.
+     */
+    private final Deque<Entrada> lecturas = new ArrayDeque<>();
     private final List<Tag> entradasIlegibles = new ArrayList<>();
     private long siguiente = 1;
 
@@ -175,36 +185,74 @@ public class DatosModeracion extends SavedData {
 
     // ------------------------------------------------------------------ registro
 
-    /** Apunta una línea nueva; si se pasa del tope, se van las más viejas. */
+    /** Apunta una línea nueva, con el mismo tope para las acciones y para las lecturas. */
     public Entrada apuntar(long cuando, UUID autor, String autorNombre, String tipo, UUID objetivo, String objetivoNombre, String detalle, int tope) {
+        return apuntar(cuando, autor, autorNombre, tipo, objetivo, objetivoNombre, detalle, tope, tope);
+    }
+
+    /**
+     * Apunta una línea nueva: una lectura ({@link Moderacion#LECTURAS}) en su cola, con tope {@code topeLecturas}, y lo
+     * demás en el registro, con tope {@code tope}. Si una cola se pasa de su tope, se van sus líneas más viejas.
+     */
+    public Entrada apuntar(long cuando, UUID autor, String autorNombre, String tipo, UUID objetivo, String objetivoNombre, String detalle,
+                           int tope, int topeLecturas) {
         Entrada e = new Entrada(siguiente++, cuando, autor, autorNombre, tipo, objetivo, objetivoNombre, detalle, null);
-        registro.addLast(e);
-        while (registro.size() > Math.max(1, tope)) registro.removeFirst();
+        meter(e, Moderacion.LECTURAS.contains(tipo) ? topeLecturas : tope);
         setDirty();
         return e;
     }
 
-    /** Cuántas líneas tiene el registro. */
+    private void meter(Entrada e, int tope) {
+        Deque<Entrada> cola = Moderacion.LECTURAS.contains(e.tipo()) ? lecturas : registro;
+        cola.addLast(e);
+        while (cola.size() > Math.max(1, tope)) cola.removeFirst();
+    }
+
+    /** Cuántas líneas tiene el registro (acciones y lecturas). */
     public int tamano() {
-        return registro.size();
+        return registro.size() + lecturas.size();
+    }
+
+    /** Cuántas lecturas hay guardadas. */
+    public int cuantasLecturas() {
+        return lecturas.size();
     }
 
     /**
-     * Hasta {@code cuantas} líneas anteriores al número {@code antesDe} que cumplan eso, de la más nueva a la más vieja.
+     * Hasta {@code cuantas} líneas anteriores al número {@code antesDe} que cumplan eso, de la más nueva a la más vieja
+     * (de las dos colas, juntas por su número).
      */
     public List<Entrada> pagina(Predicate<Entrada> cuales, long antesDe, int cuantas) {
+        Iterator<Entrada> a = registro.descendingIterator(), b = lecturas.descendingIterator();
+        Entrada ea = siguienteQue(a, cuales, antesDe), eb = siguienteQue(b, cuales, antesDe);
         List<Entrada> l = new ArrayList<>();
-        Iterator<Entrada> it = registro.descendingIterator();
-        while (it.hasNext() && l.size() < cuantas) {
-            Entrada e = it.next();
-            if (e.n() < antesDe && cuales.test(e)) l.add(e);
+        while (l.size() < cuantas && (ea != null || eb != null)) {
+            if (eb == null || (ea != null && ea.n() > eb.n())) {
+                l.add(ea);
+                ea = siguienteQue(a, cuales, antesDe);
+            } else {
+                l.add(eb);
+                eb = siguienteQue(b, cuales, antesDe);
+            }
         }
         return l;
     }
 
+    private static Entrada siguienteQue(Iterator<Entrada> it, Predicate<Entrada> cuales, long antesDe) {
+        while (it.hasNext()) {
+            Entrada e = it.next();
+            if (e.n() < antesDe && cuales.test(e)) return e;
+        }
+        return null;
+    }
+
     /** Si hay alguna línea que cumpla eso anterior al número {@code n}. */
     public boolean hayAntes(Predicate<Entrada> cuales, long n) {
-        for (Entrada e : registro) {
+        return hayAntes(registro, cuales, n) || hayAntes(lecturas, cuales, n);
+    }
+
+    private static boolean hayAntes(Deque<Entrada> cola, Predicate<Entrada> cuales, long n) {
+        for (Entrada e : cola) {
             if (e.n() >= n) return false;
             if (cuales.test(e)) return true;
         }
@@ -301,6 +349,9 @@ public class DatosModeracion extends SavedData {
             c.congelado = t.getBoolean("congelado");
             c.silencioHasta = t.getLong("silencio");
             c.sinMovilHasta = t.getLong("sin_movil");
+            c.congeladoPorOp = t.getBoolean("congelado_op");
+            c.silencioPorOp = t.getBoolean("silencio_op");
+            c.sinMovilPorOp = t.getBoolean("sin_movil_op");
             c.otros = sobrante(t, CONOCIDAS_CASTIGO);
             d.castigos.put(id, c);
         }
@@ -311,7 +362,8 @@ public class DatosModeracion extends SavedData {
                 d.entradasIlegibles.add(t.copy());
                 continue;
             }
-            d.registro.addLast(e);
+            // sin tope al leer: se recorta al apuntar la siguiente (así, bajar el tope no borra nada hasta que haga falta)
+            (Moderacion.LECTURAS.contains(e.tipo()) ? d.lecturas : d.registro).addLast(e);
             mayor = Math.max(mayor, e.n());
         }
         d.siguiente = Math.max(Math.max(1, tag.getLong("siguiente")), mayor + 1);
@@ -339,12 +391,16 @@ public class DatosModeracion extends SavedData {
             t.putBoolean("congelado", c.congelado);
             t.putLong("silencio", c.silencioHasta);
             t.putLong("sin_movil", c.sinMovilHasta);
+            t.putBoolean("congelado_op", c.congeladoPorOp);
+            t.putBoolean("silencio_op", c.silencioPorOp);
+            t.putBoolean("sin_movil_op", c.sinMovilPorOp);
             cs.put(id.toString(), t);
         });
         tag.put("castigos", cs);
         ListTag rs = new ListTag();
         for (Tag raro : entradasIlegibles) rs.add(raro.copy());
         for (Entrada e : registro) rs.add(e.guardar());
+        for (Entrada e : lecturas) rs.add(e.guardar());
         tag.put("registro", rs);
         return tag;
     }

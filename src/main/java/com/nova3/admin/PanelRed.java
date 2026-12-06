@@ -52,6 +52,13 @@ public final class PanelRed {
     /** A quién se le ha apuntado ya un fallo en el registro en este segundo, para no llenarlo. */
     private static final Set<UUID> AVISADOS = new HashSet<>();
 
+    /**
+     * A quién no se le atiende ninguna acción del panel que haga algo (sí las de pedir, que solo leen): un admin
+     * congelado no se escapa con «Ir a su lado» ni modera mientras tanto. Por defecto, a nadie. Quien lo cambie debe
+     * encadenar con el que hubiera: {@code PanelRed.bloqueado = PanelRed.bloqueado.or(...)}.
+     */
+    public static java.util.function.Predicate<ServerPlayer> bloqueado = j -> false;
+
     private static final Map<String, BiConsumer<ServerPlayer, FriendlyByteBuf>> MANEJADORES = new HashMap<>();
     private static final Map<String, Consumer<ServerPlayer>> DEMASIADO_GRANDES = new HashMap<>();
 
@@ -118,6 +125,7 @@ public final class PanelRed {
         if (manejador == null) return false;
         // aquí está el permiso: op, o un rango que dé esta sección (y la sección activa en la configuración)
         if (!Panel.puede(jugador, seccion)) return false;
+        if (!accion.startsWith("pedir") && bloqueado.test(jugador)) return false;
         try {
             manejador.accept(jugador, datos);
             // queda constancia de quién hace qué desde el panel (pedir listas no cuenta)

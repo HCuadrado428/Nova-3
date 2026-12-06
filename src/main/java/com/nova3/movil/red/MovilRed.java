@@ -63,6 +63,13 @@ public final class MovilRed {
      */
     public static Predicate<ServerPlayer> bloqueado = j -> false;
 
+    /**
+     * Si ese jugador tiene ahora el móvil retenido por un admin, solo la pregunta (sin avisarle de nada): lo miran las
+     * apps que funcionan solas, sin que el jugador pida nada (la linterna, el selfie, los avisos de mensajes nuevos), para
+     * no encenderse ni avisar mientras dure. Por defecto, a nadie. Quien lo cambie debe encadenar con el que hubiera.
+     */
+    public static Predicate<ServerPlayer> retenido = j -> false;
+
     private static final Map<String, BiConsumer<ServerPlayer, FriendlyByteBuf>> MANEJADORES = new HashMap<>();
 
     /** Lo que hace el servidor cuando un jugador pide esa acción de esa app. Se ejecuta en el hilo del servidor. */

@@ -216,6 +216,8 @@ public final class Chats {
         DatosChats d = DatosChats.de(a.server);
         String limpio = limpiar(nombre);
         if (limpio.isEmpty() || limpio.length() > MAX_NOMBRE_GRUPO) return null;
+        // el nombre del grupo lo ven los demás: un silenciado no crea grupos
+        if (!puedeEscribir.test(a)) return null;
         int maxGrupos = Config.SERVIDOR.entero(GRUPOS);
         if (!Movil.tieneMovil(a) || d.grupos(a.getUUID()) >= maxGrupos) return null;
         Set<UUID> pedidos = new LinkedHashSet<>(gente);
@@ -295,7 +297,8 @@ public final class Chats {
         d.cambiado();
         for (UUID quien : c.miembros.keySet()) {
             ServerPlayer j = Agenda.conectado(quien);
-            if (j == null) continue;
+            // con el móvil retenido no le llega nada: queda guardado y lo recibe al devolvérselo (Movil.sincronizar)
+            if (j == null || MovilRed.retenido.test(j)) continue;
             enviarResumen(j, c, "chat");
             // solo se avisa (sonido y cartel) a los demás, y solo si llevan el móvil encima
             boolean avisar = !quien.equals(autor) && Movil.tieneMovil(j);

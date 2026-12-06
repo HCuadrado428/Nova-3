@@ -121,6 +121,7 @@ public final class Moderar {
         boolean congelado = c != null && c.congelado;
         long silencio = Moderacion.restanteSilencio(s, id), movil = Moderacion.restanteSinMovil(s, id);
         boolean conectado = seVeConectado(j, id), op = Moderacion.esOp(s, id);
+        boolean congeladoOp = c != null && c.congeladoPorOp, silencioOp = c != null && c.silencioPorOp, movilOp = c != null && c.sinMovilPorOp;
         String nombre = Moderacion.nombre(s, id);
         PanelRed.enviar(j, seccion, "estado", b -> {
             b.writeUUID(id);
@@ -130,6 +131,10 @@ public final class Moderar {
             b.writeBoolean(congelado);
             b.writeLong(silencio == Long.MAX_VALUE ? -1 : silencio);
             b.writeLong(movil == Long.MAX_VALUE ? -1 : movil);
+            // quién puso cada castigo (si fue un op, quien no es op no lo puede quitar)
+            b.writeBoolean(congeladoOp);
+            b.writeBoolean(silencioOp);
+            b.writeBoolean(movilOp);
         });
     }
 
@@ -144,24 +149,27 @@ public final class Moderar {
     /** Congela o descongela a alguien (conectado o no). @return si se ha hecho */
     public static boolean congelar(ServerPlayer j, UUID id, boolean poner) {
         MinecraftServer s = j.server;
-        if (poner ? !Moderacion.puedeCastigar(j, id) : !Moderacion.puedePerdonar(j, id)) {
+        DatosModeracion d = DatosModeracion.de(s);
+        DatosModeracion.Castigo antes = d.castigo(id);
+        if (poner ? !Moderacion.puedeCastigar(j, id) : !Moderacion.puedePerdonarYExiste(j, id, antes != null && antes.congeladoPorOp)) {
             Moderacion.aviso(j, Moderacion.MODERAR, "panel.nova3.moderar.no_puedes");
             return false;
         }
-        DatosModeracion d = DatosModeracion.de(s);
         DatosModeracion.Castigo c = d.castigoDe(id);
         if (c.congelado == poner) {
             enviarEstado(j, Moderacion.MODERAR, id);
             return false;
         }
         c.congelado = poner;
+        c.congeladoPorOp = poner && Panel.esOp.test(j);
         c.nombre = Moderacion.nombre(s, id);
         d.cambiado();
         ServerPlayer otro = Agenda.conectado(id);
         if (otro != null) {
             if (poner) {
-                // quieto de verdad: sin montura y sin contenedores abiertos
+                // quieto de verdad: sin montura, sin usar nada (comer, tensar el arco...) y sin contenedores abiertos
                 otro.stopRiding();
+                otro.stopUsingItem();
                 otro.closeContainer();
                 otro.sendSystemMessage(Component.translatable("moderar.nova3.congelado.puesto").withStyle(ChatFormatting.AQUA));
             } else {
@@ -181,13 +189,20 @@ public final class Moderar {
         Rangos.exigir(duracion >= -1 && duracion < Moderacion.DURACIONES.length, "duración fuera de rango");
         MinecraftServer s = j.server;
         boolean poner = duracion >= 0;
-        if (poner ? !Moderacion.puedeCastigar(j, id) : !Moderacion.puedePerdonar(j, id)) {
+        DatosModeracion d = DatosModeracion.de(s);
+        DatosModeracion.Castigo antes = d.castigo(id);
+        if (poner ? !Moderacion.puedeCastigar(j, id) : !Moderacion.puedePerdonarYExiste(j, id, antes != null && antes.silencioPorOp)) {
             Moderacion.aviso(j, Moderacion.MODERAR, "panel.nova3.moderar.no_puedes");
             return false;
         }
-        DatosModeracion d = DatosModeracion.de(s);
         DatosModeracion.Castigo c = d.castigoDe(id);
+        // cambiar un silencio que ya hay es quitarlo y poner otro: si lo puso un op, tampoco
+        if (poner && c.silencioHasta != 0 && Moderacion.restanteSilencio(s, id) != 0 && c.silencioPorOp && !Panel.esOp.test(j)) {
+            Moderacion.aviso(j, Moderacion.MODERAR, "panel.nova3.moderar.no_puedes");
+            return false;
+        }
         c.silencioHasta = poner ? Moderacion.hasta(duracion) : 0;
+        c.silencioPorOp = poner && Panel.esOp.test(j);
         c.nombre = Moderacion.nombre(s, id);
         d.cambiado();
         ServerPlayer otro = Agenda.conectado(id);
@@ -247,8 +262,9 @@ public final class Moderar {
 
     /**
      * Un op le quita a alguien conectado lo que hay en un hueco de su inventario o de su cofre de ender, siempre que
-     * siga ahí lo que el op vio (el mismo objeto y la misma cantidad). Lo quitado va al inventario del op (si no cabe, a
-     * sus pies): no se pierde nada. Queda en el registro.
+     * siga ahí lo que el op vio (el mismo objeto y la misma cantidad). Lo quitado va al inventario del op y lo que no
+     * cabe, a sus pies, en cualquier modo de juego (en creativo el juego tiraría lo que no cabe): no se pierde nada. Queda
+     * en el registro con sus datos (resumidos) y dónde ha acabado.
      *
      * @return si se ha quitado
      */
@@ -270,12 +286,48 @@ public final class Moderar {
         }
         ItemStack quitado = c.removeItemNoUpdate(hueco);
         c.setChanged();
-        String que = quitado.getCount() + " x " + objeto + (zona == ENDER ? " (cofre de ender)" : "");
-        if (!j.getInventory().add(quitado) && !quitado.isEmpty()) j.drop(quitado, false);
-        Moderacion.apuntar(j.server, j, "quitar_objeto", id, que);
+        String que = quitado.getCount() + " x " + objeto + datos(quitado) + (zona == ENDER ? " (cofre de ender)" : "");
+        int alSuelo = guardar(j, quitado);
+        String donde = alSuelo == 0 ? "a su inventario" : alSuelo == cuantos ? "a sus pies" : (cuantos - alSuelo) + " a su inventario y " + alSuelo + " a sus pies";
+        Moderacion.apuntar(j.server, j, "quitar_objeto", id, que + " → " + donde);
         Moderacion.aviso(j, Moderacion.MODERAR, "panel.nova3.moderar.quitado");
         enviarInventario(j, id);
         return true;
+    }
+
+    /** Lo más largo que se apunta de los datos de un objeto quitado. */
+    static final int MAX_DATOS = 160;
+
+    /** Los datos del objeto (nombre puesto, encantamientos, contenido...), resumidos, para el registro; vacío si no tiene. */
+    static String datos(ItemStack pila) {
+        if (!pila.hasTag()) return "";
+        String t = pila.getTag().toString();
+        return " " + (t.length() > MAX_DATOS ? t.substring(0, MAX_DATOS) + "…" : t);
+    }
+
+    /**
+     * Mete esa pila en el inventario de ese jugador hueco a hueco (primero donde ya hay de lo mismo) y tira a sus pies lo
+     * que no quepa. No usa {@code Inventory.add}, que en creativo da por guardado lo que no cabe y lo borra.
+     *
+     * @return cuántos han ido al suelo
+     */
+    static int guardar(ServerPlayer j, ItemStack pila) {
+        net.minecraft.world.entity.player.Inventory inv = j.getInventory();
+        while (!pila.isEmpty()) {
+            int i = inv.getSlotWithRemainingSpace(pila);
+            if (i == -1) i = inv.getFreeSlot();
+            if (i == -1) break;
+            ItemStack hay = inv.getItem(i);
+            int cabe = Math.min(pila.getMaxStackSize(), inv.getMaxStackSize()) - hay.getCount();
+            if (cabe <= 0) break;
+            ItemStack trozo = pila.split(cabe);
+            if (hay.isEmpty()) inv.setItem(i, trozo);
+            else hay.grow(trozo.getCount());
+        }
+        inv.setChanged();
+        int suelo = pila.getCount();
+        if (suelo > 0) j.drop(pila, false);
+        return suelo;
     }
 
     // ------------------------------------------------------------------ ir y traer
@@ -283,7 +335,8 @@ public final class Moderar {
     /** Lleva al admin hasta alguien conectado, o trae a ese alguien hasta el admin. @return si se ha hecho */
     public static boolean ir(ServerPlayer j, UUID id, boolean traer) {
         ServerPlayer otro = conectado(j, id);
-        if (otro == null || otro == j || !Moderacion.puedeTocar(j, id)) {
+        // un admin congelado no se escapa yendo a otro ni trayéndose a nadie (el panel ya no se lo atiende: por si acaso)
+        if (otro == null || otro == j || !Moderacion.puedeTocar(j, id) || Moderacion.congelado(j)) {
             Moderacion.aviso(j, Moderacion.MODERAR, otro == null ? "panel.nova3.moderar.no_conectado" : "panel.nova3.moderar.no_puedes");
             return false;
         }
@@ -297,12 +350,13 @@ public final class Moderar {
     // ------------------------------------------------------------------ historial
 
     /**
-     * Una página del historial de moderación de ese jugador (lo que se le ha hecho). Quien no es op no ve las lecturas
-     * (qué chats o fotos suyos ha mirado un op).
+     * Una página del historial de moderación de ese jugador (lo que se le ha hecho). Quien no es op solo ve lo de la
+     * sección Moderar ({@link Moderacion#TIPOS_MODERAR}): nada de lo que hacen los op desde la sección Móvil (lecturas,
+     * saldos ajustados y sus motivos, fotos o comentarios borrados).
      */
     static void enviarHistorial(ServerPlayer j, UUID id, long antesDe) {
         boolean op = Panel.esOp.test(j);
-        Predicate<DatosModeracion.Entrada> suyas = e -> id.equals(e.objetivo()) && (op || !Moderacion.LECTURAS.contains(e.tipo()));
+        Predicate<DatosModeracion.Entrada> suyas = e -> id.equals(e.objetivo()) && (op || Moderacion.TIPOS_MODERAR.contains(e.tipo()));
         DatosModeracion d = DatosModeracion.de(j.server);
         List<DatosModeracion.Entrada> pagina = d.pagina(suyas, antesDe, HISTORIAL_POR_PAGINA);
         boolean hayMas = !pagina.isEmpty() && d.hayAntes(suyas, pagina.get(pagina.size() - 1).n());

@@ -2,6 +2,13 @@ package com.nova3.mixin;
 
 import com.nova3.admin.moderar.Moderacion;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ServerboundPickItemPacket;
+import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
+import net.minecraft.server.network.FilteredText;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import java.util.List;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
@@ -28,10 +35,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *   <li>moverse: se le devuelve a su sitio (el que tiene en el servidor);</li>
  *   <li>romper, soltar o cambiar objetos de mano, poner bloques y usar objetos: no pasa nada y su cliente vuelve a ver
  *       el bloque y su inventario como están de verdad;</li>
- *   <li>pegar o usar entidades, mover objetos en un inventario, moverse en una montura o saltar a otro en espectador.</li>
+ *   <li>pegar o usar entidades, mover objetos en un inventario, moverse en una montura o saltar a otro en espectador;</li>
+ *   <li>escribir en un cartel o en un libro, y coger un bloque con la rueda (en creativo).</li>
  * </ul>
- * Los comandos los corta {@code ComandosMixin}. Como el servidor ya no atiende sus movimientos, tampoco se le echa por
- * «volar» si se quedó en el aire.
+ * Los carteles y los libros tampoco los escribe uno silenciado ({@link Moderacion#silenciadoConAviso}): los leen los demás.
+ * Los comandos los corta {@code ComandosMixin} y los portales, {@code CongelarJugadorMixin}. Como el servidor ya no
+ * atiende sus movimientos, tampoco se le echa por «volar» si se quedó en el aire (ni él ni su montura).
  *
  * <p>Cada paquete llega primero en el hilo de red y el juego lo vuelve a mandar al hilo del servidor: se mira en el
  * segundo.
@@ -44,6 +53,9 @@ public abstract class CongelarMixin {
 
     @Shadow
     private boolean clientIsFloating;
+
+    @Shadow
+    private boolean clientVehicleIsFloating;
 
     @Unique
     private boolean nova3$congelado() {
@@ -71,7 +83,44 @@ public abstract class CongelarMixin {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void nova3$noVuelaSiEstaCongelado(CallbackInfo ci) {
-        if (Moderacion.congelado(player)) clientIsFloating = false;
+        if (Moderacion.congelado(player)) {
+            clientIsFloating = false;
+            clientVehicleIsFloating = false;
+        }
+    }
+
+    /** Ni congelado ni silenciado escribe en un cartel: su cliente vuelve a ver el cartel como está. */
+    @Inject(method = "updateSignText", at = @At("HEAD"), cancellable = true)
+    private void nova3$noEscribeCarteles(ServerboundSignUpdatePacket paquete, List<FilteredText> lineas, CallbackInfo ci) {
+        if (!nova3$congelado() && !(player.server.isSameThread() && Moderacion.silenciadoConAviso(player))) return;
+        ci.cancel();
+        BlockEntity cartel = player.level().getBlockEntity(paquete.getPos());
+        if (cartel != null) {
+            Packet<ClientGamePacketListener> como = cartel.getUpdatePacket();
+            if (como != null) ((ServerGamePacketListenerImpl) (Object) this).send(como);
+        }
+    }
+
+    /** Ni congelado ni silenciado escribe (ni firma) un libro. */
+    @Inject(method = "updateBookContents", at = @At("HEAD"), cancellable = true)
+    private void nova3$noEscribeLibros(List<FilteredText> paginas, int hueco, CallbackInfo ci) {
+        if (!nova3$congelado() && !(player.server.isSameThread() && Moderacion.silenciadoConAviso(player))) return;
+        ci.cancel();
+        nova3$inventarioComoEstaba();
+    }
+
+    @Inject(method = "signBook", at = @At("HEAD"), cancellable = true)
+    private void nova3$noFirmaLibros(FilteredText titulo, List<FilteredText> paginas, int hueco, CallbackInfo ci) {
+        if (!nova3$congelado() && !(player.server.isSameThread() && Moderacion.silenciadoConAviso(player))) return;
+        ci.cancel();
+        nova3$inventarioComoEstaba();
+    }
+
+    @Inject(method = "handlePickItem", at = @At("HEAD"), cancellable = true)
+    private void nova3$noCogeConLaRueda(ServerboundPickItemPacket paquete, CallbackInfo ci) {
+        if (!nova3$congelado()) return;
+        ci.cancel();
+        nova3$inventarioComoEstaba();
     }
 
     @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
