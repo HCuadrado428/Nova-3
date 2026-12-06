@@ -333,7 +333,7 @@ public class LlamadasPruebas implements FabricGameTest {
             Llamadas.apunte = antes;
             Llamadas.reloj = relojAntes;
         }
-        comprobar(apuntado.equals(List.of("ttap_ana>tap_beto:false:65000")), "no se apunta quién llamó a quién y cuánto duró: " + apuntado);
+        comprobar(apuntado.equals(List.of("tap_ana>tap_beto:false:65000")), "no se apunta quién llamó a quién y cuánto duró: " + apuntado);
         comprobar(ultimaDelHistorial(h, a).getLong("d") == 65_000L, "el historial no tiene lo que duró");
         h.succeed();
     }

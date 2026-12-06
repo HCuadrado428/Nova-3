@@ -48,6 +48,7 @@ final class Pasos {
         mapa();
         mapaRevision();
         videos();
+        PasosLlamadas.definir();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */

@@ -172,18 +172,34 @@ public class VistaChat extends Vista {
     private static final java.util.List<BotonCabecera> BOTONES_PRIVADOS = new java.util.ArrayList<>();
 
     /**
-     * Una app pone su botón en la cabecera de los chats entre dos. La cabecera tiene sitio para uno: sale el primero
-     * (en orden de registro) que diga que es visible en ese chat.
+     * Una app pone su botón en la cabecera de los chats entre dos. La cabecera tiene sitio para dos: salen los dos
+     * primeros (en orden de registro) que digan que son visibles en ese chat.
      */
     public static void registrarBotonPrivado(BotonCabecera b) {
         BOTONES_PRIVADOS.add(b);
     }
 
-    private BotonCabecera boton(Resumen r) {
-        if (r == null || r.grupo()) return null;
-        for (BotonCabecera b : BOTONES_PRIVADOS)
-            if (b.visible().test(r)) return b;
+    /** Los botones que han puesto las apps para los chats de grupo (al lado del de la gente del grupo). */
+    private static final java.util.List<BotonCabecera> BOTONES_GRUPO = new java.util.ArrayList<>();
+
+    /** Una app pone su botón en la cabecera de los chats de grupo, al lado del de su gente: sale el primero visible. */
+    public static void registrarBotonGrupo(BotonCabecera b) {
+        BOTONES_GRUPO.add(b);
+    }
+
+    /** El botón de las apps que sale en ese chat en el sitio {@code n} (0: el de la derecha; 1: el de al lado), o null. */
+    private BotonCabecera boton(Resumen r, int n) {
+        if (r == null) return null;
+        // en un grupo, el de la derecha es siempre el de su gente
+        if (r.grupo()) n--;
+        if (n < 0) return null;
+        for (BotonCabecera b : r.grupo() ? BOTONES_GRUPO : BOTONES_PRIVADOS)
+            if (b.visible().test(r) && n-- == 0) return b;
         return null;
+    }
+
+    private BotonCabecera boton(Resumen r) {
+        return boton(r, 0);
     }
 
     @Override
@@ -192,6 +208,19 @@ public class VistaChat extends Vista {
         if (r != null && r.grupo()) return Ui.G_GRUPO;
         BotonCabecera b = boton(r);
         return b != null ? b.glifo() : -1;
+    }
+
+    @Override
+    public int glifoCabecera2() {
+        BotonCabecera b = boton(resumen(), 1);
+        return b != null ? b.glifo() : -1;
+    }
+
+    @Override
+    public void clicCabecera2() {
+        Resumen r = resumen();
+        BotonCabecera b = boton(r, 1);
+        if (b != null) b.alTocar().accept(movil, r);
     }
 
     @Override

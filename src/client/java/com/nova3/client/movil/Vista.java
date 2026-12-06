@@ -38,6 +38,14 @@ public abstract class Vista {
     /** Han tocado el botón de la cabecera. */
     public void clicCabecera() {}
 
+    /** Un segundo botón en la cabecera, a la izquierda del primero (solo si hay primero): su glifo, o -1. */
+    public int glifoCabecera2() {
+        return -1;
+    }
+
+    /** Han tocado el segundo botón de la cabecera. */
+    public void clicCabecera2() {}
+
     public void alAbrir() {}
 
     public void alCerrar() {}
