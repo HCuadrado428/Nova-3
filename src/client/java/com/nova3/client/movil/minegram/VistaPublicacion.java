@@ -90,7 +90,7 @@ public class VistaPublicacion extends Vista {
         Info.Publicacion p = pub();
         if (p != null && espera > Tarjetas.DOBLE_MS) {
             tarjetas.olvidarClic();
-            movil.abrir(new VistaFoto(p.foto(), p.ancho(), p.alto(), p.cuando(), false, p.nombre()));
+            movil.abrir(new VistaFoto(p.foto(), p.ancho(), p.alto(), p.cuando(), false, p.nombre(), p.duracion()));
             return;
         }
         MinegramCliente.Comentarios c = MinegramCliente.comentarios(n);

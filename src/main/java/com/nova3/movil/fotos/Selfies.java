@@ -20,7 +20,8 @@ import java.util.function.Function;
  * «Se está haciendo un selfie»: para que los demás vean levantado el brazo de quien se hace un selfie con la cámara del
  * móvil (con la mano o con el palo). El cliente avisa al abrir y cerrar el selfie (acción {@code camara/selfie}, un
  * byte: {@link #NADA}, {@link #MANO} o {@link #PALO}) y el servidor se lo reparte a quien está cerca
- * ({@code camara/selfie}: el UUID y el modo).
+ * ({@code camara/selfie}: el UUID y el modo). Con palo solo si lleva un {@link PaloSelfie}: si no, o si lo suelta, se
+ * reparte con la mano.
  *
  * <p><b>Sin abusos.</b> Solo vale un modo de los tres y solo si lleva móvil (eso ya lo mira {@link MovilRed}). Lo que
  * pide se apunta; repartir, como mucho una vez cada {@link #TICS_ENTRE_ENVIOS} ticks por jugador (con lo último que
@@ -79,6 +80,8 @@ public final class Selfies {
             e = nuevo;
             ESTADOS.put(j.getUUID(), e);
         }
+        // sin palo selfie encima, con la mano
+        if (modo == PALO && !PaloSelfie.lleva(j)) modo = MANO;
         if (e.modo != modo) {
             e.modo = modo;
             e.pendiente = true;
@@ -98,6 +101,10 @@ public final class Selfies {
             }
             if (e.modo != NADA && !puede(j)) {
                 e.modo = NADA;
+                e.pendiente = true;
+            }
+            if (e.modo == PALO && !PaloSelfie.lleva(j)) {
+                e.modo = MANO;
                 e.pendiente = true;
             }
             if (e.pendiente) {

@@ -46,7 +46,7 @@ public class DatosFotos extends SavedData {
 
     public static final int VERSION = 1;
     private static final String ARCHIVO = "nova3_fotos";
-    private static final String[] CONOCIDAS = {"id", "dueno", "n", "cuando", "bytes", "ancho", "alto", "chats"};
+    private static final String[] CONOCIDAS = {"id", "dueno", "n", "cuando", "bytes", "ancho", "alto", "chats", "duracion"};
     /** Cada cuánto se escribe, como mucho, el índice al disco mientras cambia. */
     public static final long CADA_MS = 5_000L;
     private static MinecraftServer revisado;
@@ -65,11 +65,18 @@ public class DatosFotos extends SavedData {
         public final UUID dueno;
         public final long n, cuando;
         public final int bytes, ancho, alto;
+        /** Si es un vídeo, lo que dura (ms); 0 si es una foto. */
+        public final int duracion;
         /** Los chats a los que se ha mandado: su gente también puede verla. */
         public final Set<Integer> chats = new LinkedHashSet<>();
         private CompoundTag otros;
 
         public Foto(String id, UUID dueno, long n, long cuando, int bytes, int ancho, int alto) {
+            this(id, dueno, n, cuando, bytes, ancho, alto, 0);
+        }
+
+        public Foto(String id, UUID dueno, long n, long cuando, int bytes, int ancho, int alto, int duracion) {
+            this.duracion = Math.max(0, duracion);
             this.id = id;
             this.dueno = dueno;
             this.n = n;
@@ -80,7 +87,12 @@ public class DatosFotos extends SavedData {
         }
 
         public FotoInfo info() {
-            return new FotoInfo(id, n, cuando, ancho, alto);
+            return new FotoInfo(id, n, cuando, ancho, alto, duracion);
+        }
+
+        /** Si es un vídeo (y no una foto). */
+        public boolean video() {
+            return duracion > 0;
         }
     }
 
@@ -92,6 +104,8 @@ public class DatosFotos extends SavedData {
     private final Map<UUID, TreeMap<Long, Foto>> deCadaUno = new HashMap<>();
     /** Lo que ocupan entre todas (no se guarda: sale de las fotos). */
     private long totalBytes;
+    /** Cuántos vídeos tiene cada uno (no se guarda: sale de las fotos). */
+    private final Map<UUID, Integer> videos = new HashMap<>();
 
     public static Path archivo(MinecraftServer servidor) {
         return servidor.getWorldPath(LevelResource.ROOT).resolve("data").resolve(ARCHIVO + ".dat");
@@ -224,6 +238,16 @@ public class DatosFotos extends SavedData {
         return suyas == null ? 0 : suyas.size();
     }
 
+    /** Cuántos de sus elementos de la galería son vídeos. */
+    public int videos(UUID quien) {
+        return videos.getOrDefault(quien, 0);
+    }
+
+    /** Cuántas fotos (sin contar los vídeos) tiene esa persona. */
+    public int soloFotos(UUID quien) {
+        return cuantas(quien) - videos(quien);
+    }
+
     /** Hasta {@code cuantas} fotos de esa persona con número menor que {@code antesDe}, de la más nueva a la más vieja. */
     public List<Foto> pagina(UUID quien, long antesDe, int cuantas) {
         List<Foto> l = new ArrayList<>();
@@ -244,7 +268,12 @@ public class DatosFotos extends SavedData {
 
     /** Apunta una foto nueva (su archivo ya tiene que estar escrito). No comprueba límites: eso es cosa de {@link Fotos}. */
     public Foto nueva(String id, UUID dueno, long cuando, int bytes, int ancho, int alto) {
-        Foto f = new Foto(id, dueno, siguiente++, cuando, bytes, ancho, alto);
+        return nueva(id, dueno, cuando, bytes, ancho, alto, 0);
+    }
+
+    /** Lo mismo, para un vídeo de esa duración (ms; 0 = una foto). */
+    public Foto nueva(String id, UUID dueno, long cuando, int bytes, int ancho, int alto, int duracion) {
+        Foto f = new Foto(id, dueno, siguiente++, cuando, bytes, ancho, alto, duracion);
         meter(f);
         setDirty();
         return f;
@@ -254,11 +283,15 @@ public class DatosFotos extends SavedData {
         fotos.put(f.id, f);
         totalBytes += Math.max(0, f.bytes);
         deCadaUno.computeIfAbsent(f.dueno, u -> new TreeMap<>()).put(f.n, f);
+        if (f.video()) videos.merge(f.dueno, 1, Integer::sum);
     }
 
     /** Quita una foto del índice (su archivo lo borra {@link Fotos}). */
     public void quitar(Foto f) {
-        if (fotos.remove(f.id) != null) totalBytes -= Math.max(0, f.bytes);
+        if (fotos.remove(f.id) != null) {
+            totalBytes -= Math.max(0, f.bytes);
+            if (f.video()) videos.computeIfPresent(f.dueno, (u, n) -> n <= 1 ? null : n - 1);
+        }
         TreeMap<Long, Foto> suyas = deCadaUno.get(f.dueno);
         if (suyas != null) {
             suyas.remove(f.n);
@@ -284,7 +317,8 @@ public class DatosFotos extends SavedData {
                 d.ilegibles.add(t.copy());
                 continue;
             }
-            Foto f = new Foto(id, c.getUUID("dueno"), c.getLong("n"), c.getLong("cuando"), c.getInt("bytes"), c.getInt("ancho"), c.getInt("alto"));
+            Foto f = new Foto(id, c.getUUID("dueno"), c.getLong("n"), c.getLong("cuando"), c.getInt("bytes"), c.getInt("ancho"), c.getInt("alto"),
+                    c.getInt("duracion"));
             for (int chat : c.getIntArray("chats")) f.chats.add(chat);
             CompoundTag resto = c.copy();
             for (String clave : CONOCIDAS) resto.remove(clave);
@@ -311,6 +345,7 @@ public class DatosFotos extends SavedData {
             c.putInt("bytes", f.bytes);
             c.putInt("ancho", f.ancho);
             c.putInt("alto", f.alto);
+            if (f.video()) c.putInt("duracion", f.duracion);
             c.put("chats", new IntArrayTag(f.chats.stream().mapToInt(Integer::intValue).toArray()));
             l.add(c);
         }

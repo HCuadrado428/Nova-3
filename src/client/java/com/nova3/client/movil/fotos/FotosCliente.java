@@ -103,6 +103,8 @@ public final class FotosCliente {
 
     // lo que ha contado el servidor
     public static int cuantas, tope = 200, maxBytes = 600 * 1024;
+    /** Los vídeos: cuántos tengo, cuántos puedo tener, lo que puede ocupar cada uno y lo que puede durar (s). */
+    public static int videos, topeVideos = 30, maxVideoBytes = 4096 * 1024, maxSegundosVideo = 15;
     public static boolean estadoRecibido;
     /** Mis fotos que se tienen, de la más nueva a la más vieja (por número). */
     public static final TreeMap<Long, FotoInfo> GALERIA = new TreeMap<>(Comparator.reverseOrder());
@@ -125,9 +127,16 @@ public final class FotosCliente {
     private static final LinkedHashMap<String, byte[]> MINIS = new LinkedHashMap<>(16, 0.75F, true);
     private static final LinkedHashMap<String, byte[]> ENTERAS = new LinkedHashMap<>(16, 0.75F, true);
     private static int bytesEnteras;
+    /** Los vídeos bajados (enteros: se reproducen de aquí), con su tope. */
+    private static final int MAX_VIDEOS = 24 * 1024 * 1024;
+    private static final LinkedHashMap<String, byte[]> VIDEOS = new LinkedHashMap<>(16, 0.75F, true);
+    private static int bytesVideos;
     private static final Map<String, Imagen> IMAGENES = new HashMap<>();
     private static final Set<String> HACIENDO = new HashSet<>();
     private static final Set<String> NO_HAY = new HashSet<>();
+    /** Los vídeos que el servidor ha dicho que no puede mandar, y cuándo: no se piden otra vez hasta {@link #SIN_VIDEO_MS} después. */
+    private static final Map<String, Long> SIN_VIDEO = new HashMap<>();
+    private static final long SIN_VIDEO_MS = 15_000L;
     private static final Map<String, Long> PEDIDAS = new HashMap<>();
     private static final java.util.concurrent.atomic.AtomicInteger LOCALES = new java.util.concurrent.atomic.AtomicInteger();
     /** Sube al salir del servidor: una textura que se termina de preparar después ya no vale y se tira. */
@@ -137,6 +146,7 @@ public final class FotosCliente {
         AppsCliente.registrar(new AppCliente(Fotos.CAMARA, Ui.APP_CAMARA, VistaCamara::new));
         AppsCliente.registrar(new AppCliente(Fotos.APP, Ui.APP_FOTOS, VistaGaleria::new));
         CamaraCliente.registrar();
+        VideosCliente.registrar();
 
         String app = Fotos.APP.id();
         MovilCliente.alRecibir(app, "estado", FotosCliente::estado);
@@ -155,9 +165,11 @@ public final class FotosCliente {
         MovilCliente.alRecibir(app, "nueva", b -> {
             FotoInfo f = FotoInfo.leer(b);
             if (galeriaRecibida) GALERIA.put(f.n(), f);
-            // la foto que acabo de hacer ya la tengo: no hace falta bajarla
-            byte[] mia = CamaraCliente.recienSubida();
-            if (mia != null) guardarEntera(f.id(), mia);
+            // la foto que acabo de hacer ya la tengo: no hace falta bajarla (un vídeo, sí: el servidor lo vuelve a armar)
+            if (!f.video()) {
+                byte[] mia = CamaraCliente.recienSubida();
+                if (mia != null) guardarEntera(f.id(), mia);
+            }
         });
         MovilCliente.alRecibir(app, "borrada", b -> olvidar(b.readUtf(Fotos.LARGO_ID)));
         MovilCliente.alRecibir(app, "no_hay", b -> {
@@ -165,6 +177,13 @@ public final class FotosCliente {
             NO_HAY.add(id);
             PEDIDAS.remove("m:" + id);
             PEDIDAS.remove("f:" + id);
+            PEDIDAS.remove(com.nova3.movil.fotos.Videos.CLAVE + id);
+        });
+        // el servidor no puede mandar ese vídeo ahora: se dice «no se puede ver» y no se vuelve a pedir en un rato
+        MovilCliente.alRecibir(app, "sin_video", b -> {
+            String id = b.readUtf(Fotos.LARGO_ID);
+            SIN_VIDEO.put(id, Util.getMillis());
+            PEDIDAS.remove(com.nova3.movil.fotos.Videos.CLAVE + id);
         });
         MovilCliente.alRecibir(app, "mandada", b -> {
             mandadaId = b.readUtf(Fotos.LARGO_ID);
@@ -178,6 +197,7 @@ public final class FotosCliente {
                 MINIS.put(clave.substring(2), datos);
                 while (MINIS.size() > MAX_MINIS) MINIS.remove(MINIS.keySet().iterator().next());
             } else if (clave.startsWith("f:")) guardarEntera(clave.substring(2), datos);
+            else if (clave.startsWith(com.nova3.movil.fotos.Videos.CLAVE)) guardarVideo(clave.substring(2), datos);
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
@@ -190,6 +210,10 @@ public final class FotosCliente {
         cuantas = b.readVarInt();
         tope = b.readVarInt();
         maxBytes = b.readVarInt();
+        videos = b.readVarInt();
+        topeVideos = b.readVarInt();
+        maxVideoBytes = b.readVarInt();
+        maxSegundosVideo = b.readVarInt();
         estadoRecibido = true;
     }
 
@@ -206,12 +230,46 @@ public final class FotosCliente {
         }
     }
 
+    private static void guardarVideo(String id, byte[] datos) {
+        byte[] antes = VIDEOS.put(id, datos);
+        if (antes != null) bytesVideos -= antes.length;
+        bytesVideos += datos.length;
+        Iterator<Map.Entry<String, byte[]>> it = VIDEOS.entrySet().iterator();
+        while (bytesVideos > MAX_VIDEOS && it.hasNext()) {
+            Map.Entry<String, byte[]> e = it.next();
+            if (e.getKey().equals(id)) continue;
+            bytesVideos -= e.getValue().length;
+            it.remove();
+        }
+    }
+
+    /**
+     * Los bytes de un vídeo ({@link com.nova3.movil.fotos.VideoArchivo}), o null si aún no se tienen (entonces se
+     * piden y estarán en un rato).
+     */
+    public static byte[] video(String id) {
+        byte[] v = VIDEOS.get(id);
+        if (v == null && !sinVideo(id)) pedirVideo(id);
+        return v;
+    }
+
+    /** Si el servidor ha dicho hace poco que no puede mandar ese vídeo (entonces se enseña «no se puede ver»). */
+    public static boolean sinVideo(String id) {
+        Long cuando = SIN_VIDEO.get(id);
+        if (cuando == null) return false;
+        if (Util.getMillis() - cuando < SIN_VIDEO_MS) return true;
+        SIN_VIDEO.remove(id);
+        return false;
+    }
+
     /** Una foto borrada: fuera de la galería y de la caché. */
     private static void olvidar(String id) {
         GALERIA.values().removeIf(f -> f.id().equals(id));
         MINIS.remove(id);
         byte[] e = ENTERAS.remove(id);
         if (e != null) bytesEnteras -= e.length;
+        byte[] v = VIDEOS.remove(id);
+        if (v != null) bytesVideos -= v.length;
         NO_HAY.add(id);
         for (Forma f : Forma.values()) liberar(clave(id, f));
     }
@@ -225,7 +283,10 @@ public final class FotosCliente {
         MINIS.clear();
         ENTERAS.clear();
         bytesEnteras = 0;
+        VIDEOS.clear();
+        bytesVideos = 0;
         NO_HAY.clear();
+        SIN_VIDEO.clear();
         PEDIDAS.clear();
         HACIENDO.clear();
         generacion++;
@@ -280,8 +341,18 @@ public final class FotosCliente {
     public static java.util.function.BiPredicate<String, Boolean> pedirAparte = (id, entera) -> false;
 
     private static void pedir(String id, boolean entera) {
+        pedir(id, entera ? "f:" : "m:");
+    }
+
+    private static void pedirVideo(String id) {
+        pedir(id, com.nova3.movil.fotos.Videos.CLAVE);
+    }
+
+    /** Pide algo de una foto: {@code m:} la miniatura, {@code f:} la entera, {@code v:} el vídeo. */
+    private static void pedir(String id, String tipo) {
         if (!Fotos.idValido(id) || NO_HAY.contains(id)) return;
-        String clave = (entera ? "f:" : "m:") + id;
+        boolean entera = tipo.equals("f:"), video = tipo.equals(com.nova3.movil.fotos.Videos.CLAVE);
+        String clave = tipo + id;
         long ahora = Util.getMillis();
         Long cuando = PEDIDAS.get(clave);
         if (cuando != null && ahora - cuando < PEDIDA_MS) return;
@@ -291,7 +362,7 @@ public final class FotosCliente {
         if (pedirAparte.test(id, entera)) return;
         String app = appParaPedir();
         // Minegram tiene sus propios nombres para esto («ver» es ver una publicación)
-        String accion = app.equals(MINEGRAM) ? (entera ? "foto_entera" : "foto_mini") : entera ? "ver" : "mini";
+        String accion = app.equals(MINEGRAM) ? (video ? "foto_video" : entera ? "foto_entera" : "foto_mini") : video ? "video" : entera ? "ver" : "mini";
         MovilCliente.accion(app, accion, b -> b.writeUtf(id, Fotos.LARGO_ID));
     }
 

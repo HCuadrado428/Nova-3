@@ -91,6 +91,7 @@ public class VistaPublicar extends Vista {
                 FotosCliente.Imagen im = FotosCliente.imagen(orden.get(i).id(), FotosCliente.Forma.CUADRADO);
                 if (im != null) im.llenar(g, x, y, CELDA, CELDA);
                 else Ui.rect(g, x, y, CELDA, CELDA, Ui.TARJETA);
+                if (orden.get(i).video()) com.nova3.client.movil.fotos.VideosCliente.insignia(g, x, y, CELDA, CELDA, orden.get(i).duracion());
                 if (dentro && Ui.dentro(mx, my, x, y, CELDA, CELDA)) Ui.rect(g, x, y, CELDA, CELDA, 0x30FFFFFF);
             }
         });
@@ -99,7 +100,8 @@ public class VistaPublicar extends Vista {
     private void escribir(GuiGraphics g, int mx, int my) {
         Ui.rect(g, 0, ARRIBA, W, FOTO_H, 0xFF000000);
         FotosCliente.Imagen im = FotosCliente.imagen(elegida.id(), FotosCliente.Forma.PUBLICACION);
-        if (im != null) im.caber(g, 0, ARRIBA, W, FOTO_H);
+        int[] d = im != null ? im.caber(g, 0, ARRIBA, W, FOTO_H) : null;
+        if (d != null && elegida.video()) com.nova3.client.movil.fotos.VideosCliente.insignia(g, d[0], d[1], d[2], d[3], elegida.duracion());
         caja.dibujar(g, 6, CAJA_Y, W - 12, CAJA_H);
         boolean listo = esperando < 0;
         boolean encima = listo && Ui.dentro(mx, my, 6, BOTON_Y, W - 12, BOTON_H);

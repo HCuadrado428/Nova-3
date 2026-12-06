@@ -56,6 +56,7 @@ public final class SelfiesCliente {
             OTROS.clear();
             enviado = Selfies.NADA;
         }));
+        PaloSelfieCliente.registrar();
     }
 
     /** Lo que avisa el servidor (también lo usa la prueba en el juego para simular a otro jugador). */
@@ -82,18 +83,22 @@ public final class SelfiesCliente {
     }
 
     /** El móvil que se le dibuja en la mano a otro: el que tiene en ella (de su color) o, si no se ve, uno de fábrica. */
-    private static ItemStack movil(Player j) {
+    static ItemStack movil(Player j) {
         if (j.getMainHandItem().is(Movil.MOVIL)) return j.getMainHandItem();
         if (j.getOffhandItem().is(Movil.MOVIL)) return j.getOffhandItem();
         if (deFabrica == null) deFabrica = new ItemStack(Movil.MOVIL);
         return deFabrica;
     }
 
-    /** Lo que se dibuja en una mano: durante el selfie, en la del móvil, el móvil (a los demás). */
+    /**
+     * Lo que se dibuja en una mano: durante el selfie, en la del móvil, el móvil (a los demás). Con el palo, nada: el
+     * palo y el móvil de su punta los dibuja {@link PaloSelfieCliente}.
+     */
     public static ItemStack enLaMano(Player j, boolean principal, ItemStack lo) {
-        if (modo(j) == Selfies.NADA || principal != conLaPrincipal(j)) return lo;
+        int modo = modo(j);
+        if (modo == Selfies.NADA || principal != conLaPrincipal(j)) return lo;
         // en mi propio selfie el móvil es la cámara: no se ve en la mano (taparía la foto)
-        if (j == Minecraft.getInstance().player) return ItemStack.EMPTY;
+        if (j == Minecraft.getInstance().player || modo == Selfies.PALO) return ItemStack.EMPTY;
         return movil(j);
     }
 
@@ -101,10 +106,12 @@ public final class SelfiesCliente {
      * Levanta el brazo del móvil hacia donde está el móvil (la cámara del selfie), apuntando un poco por fuera y por
      * debajo de él: así, visto desde el propio móvil, el brazo sale del encuadre por el lado en vez de taparte la cara.
      * {@code yawCabeza} y {@code pitchCabeza} son los de la cabeza respecto al cuerpo, en grados, como los recibe el
-     * modelo.
+     * modelo, y {@code parcial} la fracción del tic que se dibuja. Con el palo, el brazo apunta a la punta del palo
+     * ({@link PaloSelfieCliente#posar}).
      */
-    public static void posar(Player j, ModelPart brazo, boolean derecho, float yawCabeza, float pitchCabeza) {
+    public static void posar(Player j, ModelPart brazo, boolean derecho, float yawCabeza, float pitchCabeza, float parcial) {
         int modo = modo(j);
+        if (modo == Selfies.PALO && PaloSelfieCliente.posar(j, brazo, derecho, parcial)) return;
         double d = j == Minecraft.getInstance().player ? CamaraCliente.distancia
                 : modo == Selfies.PALO ? CamaraCliente.DIST_PALO : CamaraCliente.DIST_MANO;
         // dónde está el móvil visto desde el hombro (que está más bajo que los ojos y más hacia fuera)

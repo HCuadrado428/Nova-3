@@ -93,13 +93,21 @@ public final class Tarjetas {
         Ui.mini(g, hace, W - MARGEN - anchoHace, y + 8, Ui.TEXTO2);
         // la foto
         int fy = y + CABEZA, fh = altoFoto(p, entera);
-        FotosCliente.Imagen im = FotosCliente.imagen(p.foto(), FotosCliente.Forma.PUBLICACION);
-        if (im != null) im.llenar(g, 0, fy, W, fh);
+        FotosCliente.Imagen im = null;
+        int[] video = null;
+        // un vídeo, abierto, se reproduce en bucle; en la lista, su miniatura con la duración
+        if (p.video() && entera && !FotosCliente.noHay(p.foto()))
+            video = com.nova3.client.movil.fotos.VideosCliente.reproductor("pub:" + p.n(), p.foto(), true).dibujar(g, 0, fy, W, fh, true);
+        if (video == null) im = FotosCliente.imagen(p.foto(), FotosCliente.Forma.PUBLICACION);
+        if (video != null) {
+            // ya está
+        } else if (im != null) im.llenar(g, 0, fy, W, fh);
         else {
             Ui.rect(g, 0, fy, W, fh, 0xFF141A20);
             if (FotosCliente.noHay(p.foto())) Ui.centrado(g, I18n.get("movil.nova3.minegram.ya_no_esta"), W / 2, fy + fh / 2 - 4, Ui.TEXTO2);
             else Ui.glifo(g, MinegramUi.G_FOTO, W / 2 - 4, fy + fh / 2 - 4, 0xFF2C3641);
         }
+        if (p.video() && video == null && im != null) com.nova3.client.movil.fotos.VideosCliente.insignia(g, 0, fy, W, fh, p.duracion());
         MinegramUi.corazonAnimado(g, W / 2F, fy + fh / 2F, segundos(grandes, p.n()));
         // el corazón y el bocadillo
         int ay = fy + fh + 4;

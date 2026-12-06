@@ -233,7 +233,7 @@ public class MovilPruebas implements FabricGameTest {
         return mesa;
     }
 
-    private static ItemStack fabricar(GameTestHelper h, ItemStack... cosas) {
+    static ItemStack fabricar(GameTestHelper h, ItemStack... cosas) {
         CraftingContainer mesa = mesa(cosas);
         return h.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, mesa, h.getLevel())
                 .map(r -> r.assemble(mesa, h.getLevel().registryAccess())).orElse(ItemStack.EMPTY);

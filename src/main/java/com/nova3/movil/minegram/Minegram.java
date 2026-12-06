@@ -30,14 +30,14 @@ import java.util.concurrent.Executor;
 import java.util.function.LongSupplier;
 
 /**
- * Minegram, la red social del servidor: publicar fotos de tu galería con un pie, el inicio («Siguiendo» y «Todo»),
+ * Minegram, la red social del servidor: publicar fotos (y vídeos) de tu galería con un pie, el inicio («Siguiendo» y «Todo»),
  * me gusta, comentarios, perfiles, seguir, buscar y avisos. Todo se decide aquí; el cliente solo pide y enseña.
  *
  * <p><b>Lo que puede pedir un cliente</b> (app {@code minegram}): {@code hola} (al abrir la app: crea su perfil),
  * {@code inicio}, {@code publicar}, {@code borrar}, {@code megusta}, {@code comentarios}, {@code comentar},
  * {@code borrar_comentario}, {@code ver}, {@code perfil}, {@code perfil_pagina}, {@code seguir}, {@code bio},
- * {@code buscar}, {@code avisos}, {@code vistos}, y las fotos ({@code foto_mini}, {@code foto_entera}, que contesta
- * {@link Fotos} como siempre). Todo va por páginas y con contadores: nunca listas enteras.
+ * {@code buscar}, {@code avisos}, {@code vistos}, y las fotos ({@code foto_mini}, {@code foto_entera} y {@code foto_video}, que
+ * contestan {@link Fotos} y {@link com.nova3.movil.fotos.Videos} como siempre). Todo va por páginas y con contadores: nunca listas enteras.
  *
  * <p><b>Las fotos publicadas son públicas.</b> Mientras una foto está publicada, cualquiera con móvil la puede bajar
  * ({@link Fotos#verTambien}); al borrar la publicación vuelve a ser privada, y al borrar la foto de la galería se
@@ -161,6 +161,7 @@ public final class Minegram {
         // las fotos se piden por aquí si la galería y los chats están apagados; contesta Fotos (con su permiso)
         MovilRed.alRecibir(app, "foto_mini", (j, b) -> Fotos.pedir(j, b.readUtf(Fotos.LARGO_ID), false));
         MovilRed.alRecibir(app, "foto_entera", (j, b) -> Fotos.pedir(j, b.readUtf(Fotos.LARGO_ID), true));
+        MovilRed.alRecibir(app, "foto_video", (j, b) -> com.nova3.movil.fotos.Videos.pedir(j, b.readUtf(Fotos.LARGO_ID)));
 
         // una foto publicada la puede bajar cualquiera (con móvil: eso ya lo mira la red), mientras siga publicada
         Fotos.verTambien = Fotos.verTambien.or((j, f) -> publica(j.server, f.id));
@@ -209,7 +210,9 @@ public final class Minegram {
     // ------------------------------------------------------------------ lo que se manda
 
     public static Info.Publicacion info(MinecraftServer s, DatosMinegram.Publicacion p, UUID para) {
-        return new Info.Publicacion(p.n, p.autor, DatosMinegram.de(s).nombre(p.autor), p.foto, p.ancho, p.alto, p.pie, p.cuando,
+        DatosFotos.Foto f = DatosFotos.de(s).foto(p.foto);
+        int duracion = f == null ? 0 : f.duracion;
+        return new Info.Publicacion(p.n, p.autor, DatosMinegram.de(s).nombre(p.autor), p.foto, p.ancho, p.alto, duracion, p.pie, p.cuando,
                 p.megusta.size(), p.comentarios.size(), p.megusta.contains(para));
     }
 

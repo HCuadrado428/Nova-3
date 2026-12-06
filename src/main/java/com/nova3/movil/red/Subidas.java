@@ -46,6 +46,11 @@ import java.util.function.LongSupplier;
  * tenga más de {@link #A_MEDIAS} subidas a la vez ni mande más de {@link #TROZOS_POR_SEGUNDO} trozos por segundo, y que
  * una subida abandonada se tire a los {@link #CADUCA_MS} ms sin trozos nuevos (y cualquiera, a los {@link #VIDA_MAX_MS}). Los trozos pueden llegar desordenados;
  * uno repetido no cuenta dos veces. Lo que llega entero se entrega al receptor del tipo, que valida el contenido.
+ *
+ * <p><b>La memoria del servidor.</b> Lo que está a medias (o validándose) entre todos los jugadores no puede pasar de
+ * {@code movil.subidas.max_mb_a_medias}: una subida que no cabe se rechaza al empezar ({@link #OCUPADO}), antes de
+ * mandar un solo trozo. Y cada tipo puede decir al empezar si la admite ({@link Admite}: topes del jugador, disco,
+ * validaciones en marcha), en vez de recibirla entera para rechazarla al final.
  */
 public final class Subidas {
 
@@ -69,7 +74,17 @@ public final class Subidas {
 
     /** Los motivos de fallo de la propia subida (el receptor puede dar los suyos). */
     public static final String NO_VALE = "no_vale", GRANDE = "grande", MUCHAS = "muchas", RAPIDO = "rapido", TAMANO = "tamano",
-            CADUCADA = "caducada", ESPERA = "espera";
+            CADUCADA = "caducada", ESPERA = "espera", OCUPADO = "ocupado";
+
+    /** La opción con lo que puede haber a medias entre todos, en MB. */
+    public static final String MAX_MB_A_MEDIAS = "movil.subidas.max_mb_a_medias";
+
+    /** Lo que mira un tipo al empezar una subida, antes de que llegue nada. */
+    @FunctionalInterface
+    public interface Admite {
+        /** @return null si la admite, o el motivo (una palabra) si no */
+        String admite(ServerPlayer jugador, int total);
+    }
 
     /** Lo que hace un tipo con lo que llega entero. Se llama en el hilo del servidor. */
     @FunctionalInterface
@@ -81,7 +96,7 @@ public final class Subidas {
         void recibir(ServerPlayer jugador, byte[] datos, Consumer<String> fin);
     }
 
-    private record Tipo(IntSupplier maxBytes, long msEntreSubidas, Receptor receptor) {}
+    private record Tipo(IntSupplier maxBytes, long msEntreSubidas, Admite admite, Receptor receptor) {}
 
     private static final class Subida {
         final ServerPlayer j;
@@ -128,8 +143,16 @@ public final class Subidas {
      * ms (si empieza antes, se le contesta {@link #ESPERA}).
      */
     public static void registrar(String app, String tipo, IntSupplier maxBytes, long msEntreSubidas, Receptor receptor) {
+        registrar(app, tipo, maxBytes, msEntreSubidas, (j, total) -> null, receptor);
+    }
+
+    /**
+     * Lo mismo, y además el tipo dice al empezar cada subida si la admite ({@code admite}, en el hilo del servidor): si
+     * no, se contesta su motivo y no se recibe nada.
+     */
+    public static void registrar(String app, String tipo, IntSupplier maxBytes, long msEntreSubidas, Admite admite, Receptor receptor) {
         if (tipo.length() > MAX_TIPO) throw new IllegalArgumentException("Tipo de subida demasiado largo: " + tipo);
-        if (TIPOS.putIfAbsent(app + "/" + tipo, new Tipo(maxBytes, msEntreSubidas, receptor)) != null)
+        if (TIPOS.putIfAbsent(app + "/" + tipo, new Tipo(maxBytes, msEntreSubidas, admite, receptor)) != null)
             throw new IllegalStateException("Ya hay un tipo de subida " + app + "/" + tipo);
         if (APPS.add(app)) {
             MovilRed.alRecibir(app, "subir", (j, b) -> empezar(j, app, b.readUtf(MAX_TIPO), b.readVarInt(), b.readVarInt(), b.readVarInt()));
@@ -138,6 +161,8 @@ public final class Subidas {
         }
         if (!iniciado) {
             iniciado = true;
+            com.nova3.config.Config.SERVIDOR.definirEntero(MAX_MB_A_MEDIAS, 64, 1, 4096,
+                    "Subidas (fotos y vídeos): lo que puede haber a medias entre todos los jugadores, en MB (está en la memoria del servidor). Lo que no quepa se rechaza al empezar.");
             ServerTickEvents.END_SERVER_TICK.register(s -> {
                 if (s.getTickCount() % 20 == 0) revisar(s);
             });
@@ -191,6 +216,35 @@ public final class Subidas {
         return SUBIDAS.getOrDefault(quien, List.of()).size();
     }
 
+    /** Cuántos tiene ese jugador a medias (o validándose) de esa app y ese tipo. */
+    public static int aMedias(UUID quien, String app, String tipo) {
+        int n = 0;
+        for (Subida s : SUBIDAS.getOrDefault(quien, List.of()))
+            if (s.app.equals(app) && s.tipo.equals(tipo)) n++;
+        return n;
+    }
+
+    /** Cuántas hay a medias (o validándose) de esa app y ese tipo entre todos. */
+    public static int aMediasTotal(String app, String tipo) {
+        int n = 0;
+        for (List<Subida> l : SUBIDAS.values())
+            for (Subida s : l)
+                if (s.app.equals(app) && s.tipo.equals(tipo)) n++;
+        return n;
+    }
+
+    /** Los bytes que hay a medias (o validándose) entre todos: lo que ocupan en memoria, como mucho. */
+    public static long bytesAMedias() {
+        long n = 0;
+        for (List<Subida> l : SUBIDAS.values())
+            for (Subida s : l) n += s.total;
+        return n;
+    }
+
+    public static long maxBytesAMedias() {
+        return com.nova3.config.Config.SERVIDOR.entero(MAX_MB_A_MEDIAS) * 1024L * 1024L;
+    }
+
     private static void empezar(ServerPlayer j, String app, String tipo, int ref, int total, int n) {
         Tipo ti = TIPOS.get(app + "/" + tipo);
         UUID quien = j.getUUID();
@@ -211,6 +265,16 @@ public final class Subidas {
         Long antes = EMPEZADAS.get(clave);
         if (ti.msEntreSubidas() > 0 && antes != null && t - antes < ti.msEntreSubidas()) {
             fallo(j, app, ref, ESPERA);
+            return;
+        }
+        // lo que ya hay a medias entre todos está en memoria: si no cabe, ni se empieza
+        if (bytesAMedias() + total > maxBytesAMedias()) {
+            fallo(j, app, ref, OCUPADO);
+            return;
+        }
+        String noAdmite = ti.admite().admite(j, total);
+        if (noAdmite != null) {
+            fallo(j, app, ref, noAdmite);
             return;
         }
         EMPEZADAS.put(clave, t);

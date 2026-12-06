@@ -142,7 +142,13 @@ public final class Chats {
         String texto = u == null ? "" : u.texto().length() > RESUMEN_TEXTO ? u.texto().substring(0, RESUMEN_TEXTO) + "…" : u.texto();
         return new Resumen(c.id, c.grupo, nombre, quien, c.miembros.size(), sePuedeEscribir(servidor, c, para), c.sinLeer(para),
                 u == null ? c.creado : u.cuando(), u == null ? null : u.autor(), u == null ? "" : u.nombre(), texto,
-                u == null ? "" : u.tipoAdjunto());
+                u == null ? "" : tipoEnResumen(u));
+    }
+
+    /** Lo que lleva pegado un mensaje, como sale en la lista de chats: una foto que dura algo es un vídeo ({@code "video"}). */
+    private static String tipoEnResumen(Mensaje m) {
+        String tipo = m.tipoAdjunto();
+        return tipo.equals("foto") && m.adjunto().getInt("duracion") > 0 ? "video" : tipo;
     }
 
     private static void enviarResumen(ServerPlayer j, Chat c, String tipo) {
