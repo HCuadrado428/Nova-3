@@ -13,7 +13,14 @@
 		"PoseSelfieMixin",
 		"SelfieCamaraMixin",
 		"SugerenciasMixin",
-		"ZoomCamaraMixin"
+		"ZoomCamaraMixin",
+		"AlcanceEntidadMixin",
+		"AlcanceTamanoMixin",
+		"CamaraTamanoMixin",
+		"EspejismoNombreMixin",
+		"EspejismoPielMixin",
+		"SombraTamanoMixin",
+		"TamanoDibujoMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

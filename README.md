@@ -208,6 +208,54 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
   jugadores. Entre una piñata y la siguiente hay una espera de 2 minutos, y quien no es op no puede elegirse a sí mismo.
 - **Dónde se guarda:** `data/nova3_rangos.dat`, dentro del mundo (rangos, quién tiene cuál y quién está en vanish).
 
+## Pociones
+
+Pociones nuevas con su efecto, su icono y su color. Todas tienen versión normal y larga (y fuerte, nivel II, las que
+lo dicen), y salen solas en arrojadiza, persistente y flecha, como las del juego. **Lo decide todo el servidor**: el
+cliente solo dibuja lo que el servidor le cuenta de quien tiene cerca. La leche y morir lo quitan todo.
+
+- **Gigante** (×2; fuerte ×3) y **enano** (×½; fuerte ×⅓): cambian la caja, los ojos, la cámara, el alcance, el paso y
+  el salto, y se ven así para todos. El gigante empuja el triple y, al caer de 3 bloques o más, da un **pisotón** (daño
+  alrededor sin romper bloques); el enano recibe ×1,5 de daño y cabe por huecos pequeños. **Nunca te quedas atascado**:
+  si al crecer no cabes, te lleva a un sitio libre cercano o espera (y te avisa) hasta que quepas.
+- **Espejismo** (solo admins): los demás te ven con la piel y el nombre de otro jugador conectado al azar (el chat y el
+  tabulador no cambian). Nadie se disfraza de un admin en vanish.
+- **Ecolocalización**: lo ves todo negro; cada sonido cercano lanza una onda que dibuja un momento las aristas de los
+  bloques y las siluetas de lo que toca. **Agáchate para dar una palmada** que lo ilumina todo alrededor. La visión
+  nocturna no lo anula.
+- **Sed de sangre** (solo admins): a puño limpio pegas muy fuerte y empujas muchísimo; con algo en la mano no pegas.
+  Rompes bloques más rápido. Quien muere así revienta en una nube (sin sangre).
+- **Niebla viviente**: niebla a tu alrededor y los monstruos no te fijan como objetivo a más de 3 bloques.
+- **Cupido**: dos criaturas con cupido a 32 bloques o menos se atraen hasta juntarse (corazones). **Enemigo**: dos con
+  enemigo se hacen daño cada segundo al estar a 5 bloques o menos, el doble si están pegados.
+- **Rebote**: al caer rebotas como en un bloque de slime, sin daño (agachado no rebotas). **Luna**: un cuarto de la
+  gravedad, saltos altísimos y caída lenta. **Pies de hielo**: hielas el agua al andar, como Paso helado (el hielo se
+  derrite solo). **Burbuja**: flotas en una pompa que sube despacio hasta unos bloques del suelo (agachado bajas); un
+  golpe la revienta y caes sin daño.
+- Un admin en vanish no se ve afectado por el cupido ni el enemigo de otros.
+- **Comando** (solo op): `/nova3 pocion dar <objetivos> <poción> [segundos] [nivel]` y
+  `/nova3 pocion quitar <objetivos> [poción]`. `/effect` también vale.
+
+**Recetas** (soporte de pociones). Redstone alarga, polvo de piedra luminosa potencia (si tiene fuerte), pólvora y
+aliento de dragón como siempre. Ninguna choca con las del juego.
+
+| Poción | Se hace con | Fuerte |
+|---|---|---|
+| Gigante | Poción rara + champiñón rojo | sí |
+| Enano | Poción rara + champiñón marrón (o gigante + ojo de araña fermentado) | sí |
+| Ecolocalización | Poción rara + fragmento de eco | no |
+| Niebla viviente | Poción rara + saco de tinta | no |
+| Cupido | Poción rara + pétalos rosas | sí |
+| Enemigo | Cupido + ojo de araña fermentado | sí |
+| Rebote | Poción rara + bola de slime | no |
+| Luna | Poción rara + calcita | no |
+| Pies de hielo | Poción rara + hielo compacto | sí |
+| Burbuja | Poción rara + pepino de mar | no |
+| Espejismo, sed de sangre | **sin receta**: solo admins (creativo de op y comando) | no |
+
+Las de admin no salen por ningún camino de supervivencia (sin receta, los aldeanos tampoco las venden) ni en el creativo
+con límite de un rango, aunque el rango tenga las pociones en su lista.
+
 ## Configuración
 
 Todo está en **`config/nova3-servidor.toml`**, en la carpeta del servidor. Cada opción lleva encima un comentario en
@@ -233,6 +281,10 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).
+- Las pociones: un interruptor por poción (`pociones.<poción>.activa`; apagada, nadie puede tener su efecto) y los
+  topes contra jugadores: daño por puñetazo de la sed de sangre (`pociones.sed_de_sangre.tope_jugadores`, 10), daño por
+  segundo del enemigo (`pociones.enemigo.tope_jugadores`, 2) y daño del pisotón (`pociones.pisoton.tope_jugadores`, 4),
+  en medios corazones.
 
 ## Compilar desde el código
 
