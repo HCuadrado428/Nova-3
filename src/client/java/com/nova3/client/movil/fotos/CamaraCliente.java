@@ -71,11 +71,11 @@ public final class CamaraCliente {
     public static boolean selfie;
     public static float zoom = 1F;
     /** Distancias del selfie: la más corta, con la mano, desde la que cuenta como palo, con el palo y la más larga. */
-    public static final double DIST_MIN = 0.55D, DIST_MANO = 0.75D, DIST_CAMBIO = 1.3D, DIST_PALO = 2.0D, DIST_MAX = 2.45D;
+    public static final double DIST_MIN = 0.7D, DIST_MANO = 1.0D, DIST_CAMBIO = 1.45D, DIST_PALO = 2.1D, DIST_MAX = 2.65D;
     /** Lo que se acerca o aleja el móvil con cada paso de la rueda. */
     public static final double PASO_DISTANCIA = 0.15D;
     /** Lo que se ve de alto por el visor en el selfie (grados): la cámara de delante es un gran angular. */
-    public static final double FOV_SELFIE = 64.0D;
+    public static final double FOV_SELFIE = 70.0D;
 
     /** En el selfie: lo lejos que está el móvil de los ojos (bloques). */
     public static double distancia = DIST_MANO;

@@ -1698,6 +1698,22 @@ final class Pasos {
         return Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
     }
 
+    /** Dónde se monta lo del selfie (el origen del escenario al empezar). */
+    private static volatile BlockPos origenSelfie = BlockPos.ZERO;
+
+    /** Pone a otro jugador de mentira (solo en este cliente) tres bloques al sur del jugador, mirándole. */
+    private static net.minecraft.client.player.RemotePlayer delante(int id, java.util.UUID uuid, String nombre, double dx) {
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.client.player.RemotePlayer otro = new net.minecraft.client.player.RemotePlayer(mc.level,
+                new com.mojang.authlib.GameProfile(uuid, nombre));
+        otro.setId(id);
+        otro.absMoveTo(mc.player.getX() + dx, mc.player.getY(), mc.player.getZ() + 3.0D, 180.0F, 0.0F);
+        otro.setYHeadRot(180.0F);
+        otro.setYBodyRot(180.0F);
+        mc.level.addPlayer(id, otro);
+        return otro;
+    }
+
     private static void selfie() {
         Minecraft mc = Minecraft.getInstance();
         final java.util.UUID ana = persona("Ana"), beto = persona("Beto");
@@ -1707,6 +1723,7 @@ final class Pasos {
             com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
             enServidor(sp -> {
                 BlockPos o = origen(sp);
+                origenSelfie = o;
                 sp.getInventory().setItem(0, movilRosa());
                 sp.getInventory().selected = 0;
                 sp.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
@@ -1745,7 +1762,7 @@ final class Pasos {
             comprobarUltimaFoto(10, "203_foto_selfie_palo", 10);
             // una pared detrás de donde iría el palo
             enServidor(sp -> {
-                BlockPos o = origen(sp);
+                BlockPos o = origenSelfie;
                 for (int x = -3; x <= 3; x++)
                     for (int y = 0; y < 5; y++) sp.serverLevel().setBlockAndUpdate(o.offset(x, y, 0), Blocks.BRICKS.defaultBlockState());
             });
@@ -1759,7 +1776,7 @@ final class Pasos {
             // con la mano y la cara a medio bloque de la pared
             pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0);
             enServidor(sp -> {
-                BlockPos o = origen(sp);
+                BlockPos o = origenSelfie;
                 sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() - 0.55D, 0.0F, 0.0F);
             });
         });
@@ -1777,38 +1794,41 @@ final class Pasos {
             com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
             mc.setScreen(null);
             enServidor(sp -> {
-                BlockPos o = origen(sp);
+                BlockPos o = origenSelfie;
                 for (int x = -3; x <= 3; x++)
                     for (int y = 0; y < 5; y++) sp.serverLevel().setBlockAndUpdate(o.offset(x, y, 0), Blocks.AIR.defaultBlockState());
                 // la foto del palo, fuera (las pruebas de después cuentan con las fotos de antes)
                 var d = com.nova3.movil.fotos.DatosFotos.de(sp.server);
                 com.nova3.movil.fotos.Fotos.borrar(sp, d.pagina(sp.getUUID(), Long.MAX_VALUE, 1).get(0).id);
                 sp.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
-                mirar(sp, 5.0F);
+                // mirando al sur, a la parte vacía de la plataforma
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 0.0F, 8.0F);
             });
         });
         // vistos por otro: Ana con su móvil rosa en la mano, Beto (con una espada) con el palo; así se les ve cuando el
         // servidor avisa de que se están haciendo un selfie
         paso("206_selfie_visto_por_otros", 30, () -> {
-            vecino(900007, ana, "Ana", -1.0D);
-            vecino(900008, beto, "Beto", 1.0D);
-            ((net.minecraft.world.entity.player.Player) mc.level.getEntity(900007)).setItemSlot(EquipmentSlot.MAINHAND, movilRosa());
-            ((net.minecraft.world.entity.player.Player) mc.level.getEntity(900008)).setItemSlot(EquipmentSlot.MAINHAND,
-                    new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
+            mc.options.hideGui = true;
+            delante(900007, ana, "Ana", -0.9D).setItemSlot(EquipmentSlot.MAINHAND, movilRosa());
+            delante(900008, beto, "Beto", 0.9D).setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
             com.nova3.client.movil.fotos.SelfiesCliente.recibir(ana, com.nova3.movil.fotos.Selfies.MANO);
             com.nova3.client.movil.fotos.SelfiesCliente.recibir(beto, com.nova3.movil.fotos.Selfies.PALO);
         });
         // de lado
         paso("207_selfie_visto_de_lado", 30, () -> enServidor(sp -> {
-            BlockPos o = origen(sp);
-            sp.teleportTo(sp.serverLevel(), o.getX() + 3.5D, ALTURA, o.getZ() - 0.5D, 130.0F, 10.0F);
+            BlockPos o = origenSelfie;
+            sp.teleportTo(sp.serverLevel(), o.getX() + 4.0D, ALTURA, o.getZ() + 1.0D, 55.0F, 10.0F);
         }));
         sin("selfie_fin", 5, () -> {
             com.nova3.client.movil.fotos.SelfiesCliente.recibir(ana, com.nova3.movil.fotos.Selfies.NADA);
             com.nova3.client.movil.fotos.SelfiesCliente.recibir(beto, com.nova3.movil.fotos.Selfies.NADA);
             mc.level.removeEntity(900007, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
             mc.level.removeEntity(900008, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
-            enServidor(sp -> mirar(sp, 8.0F));
+            mc.options.hideGui = false;
+            enServidor(sp -> {
+                BlockPos o = origenSelfie;
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 180.0F, 8.0F);
+            });
         });
     }
 }

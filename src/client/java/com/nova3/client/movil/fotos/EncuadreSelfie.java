@@ -24,8 +24,8 @@ public final class EncuadreSelfie {
     /** Dónde se pone la cámara y hacia dónde mira (grados, como los del jugador). */
     public record Encuadre(Vec3 posicion, float yaw, float pitch) {}
 
-    /** Lo que baja la vista desde los hombros a los ojos (bloques): para apuntar el brazo al móvil. */
-    public static final double HOMBRO = 0.25D;
+    /** Lo que hay de los ojos a los hombros: hacia abajo y hacia el lado (bloques). Para apuntar el brazo al móvil. */
+    public static final double HOMBRO = 0.25D, HOMBRO_LADO = 0.31D;
 
     /** De 0 (con la mano) a 1 (con el palo), según la distancia. */
     public static double mezcla(double distancia) {
@@ -47,6 +47,11 @@ public final class EncuadreSelfie {
         return Math.max(-70.0D, Math.min(55.0D, pitch - elevacion(distancia)));
     }
 
+    /** Lo que se aparta el móvil hacia el lado de la mano que lo sujeta (bloques). */
+    public static double lado(double distancia) {
+        return entre(mezcla(distancia), 0.2D, 0.12D);
+    }
+
     public static Encuadre calcular(BlockGetter nivel, Entity jugador, float parcial, double distancia, boolean derecha) {
         Vec3 ojos = jugador.getEyePosition(parcial);
         float yaw = jugador.getViewYRot(parcial), pitch = jugador.getViewXRot(parcial);
@@ -54,10 +59,10 @@ public final class EncuadreSelfie {
         double y = Math.toRadians(yaw), p = Math.toRadians(inclinacionDelMovil(pitch, distancia));
         Vec3 delante = new Vec3(-Math.sin(y) * Math.cos(p), -Math.sin(p), Math.cos(y) * Math.cos(p));
         Vec3 aSuDerecha = new Vec3(-Math.cos(y), 0.0D, -Math.sin(y));
-        double lado = entre(t, 0.2D, 0.12D) * (derecha ? 1 : -1);
+        double lado = lado(distancia) * (derecha ? 1 : -1);
         Vec3 deseada = ojos.add(delante.scale(distancia)).add(aSuDerecha.scale(lado));
         // la cara (con la mano) o el pecho (con el palo), en medio del cuerpo
-        Vec3 objetivo = ojos.add(0.0D, -entre(t, 0.12D, 0.6D), 0.0D);
+        Vec3 objetivo = ojos.add(0.0D, -entre(t, 0.18D, 0.6D), 0.0D);
         Vec3 v = objetivo.subtract(deseada);
         float camYaw = (float) Math.toDegrees(Math.atan2(-v.x, v.z));
         float camPitch = (float) Math.toDegrees(Math.atan2(-v.y, Math.sqrt(v.x * v.x + v.z * v.z)));

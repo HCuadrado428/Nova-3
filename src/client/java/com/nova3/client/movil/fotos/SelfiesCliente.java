@@ -81,39 +81,44 @@ public final class SelfiesCliente {
         return conLaPrincipal(j) ? j.getMainArm() : j.getMainArm().getOpposite();
     }
 
-    /** El móvil que se le dibuja en la mano: el que tiene en ella o, si no, el suyo (de su color) o uno de fábrica. */
+    /** El móvil que se le dibuja en la mano a otro: el que tiene en ella (de su color) o, si no se ve, uno de fábrica. */
     private static ItemStack movil(Player j) {
         if (j.getMainHandItem().is(Movil.MOVIL)) return j.getMainHandItem();
         if (j.getOffhandItem().is(Movil.MOVIL)) return j.getOffhandItem();
-        // del propio jugador se conoce el inventario; de los demás, no
-        if (j == Minecraft.getInstance().player)
-            for (ItemStack s : j.getInventory().items)
-                if (s.is(Movil.MOVIL)) return s;
         if (deFabrica == null) deFabrica = new ItemStack(Movil.MOVIL);
         return deFabrica;
     }
 
-    /** Lo que se dibuja en una mano: durante el selfie, en la del móvil, el móvil. */
+    /** Lo que se dibuja en una mano: durante el selfie, en la del móvil, el móvil (a los demás). */
     public static ItemStack enLaMano(Player j, boolean principal, ItemStack lo) {
         if (modo(j) == Selfies.NADA || principal != conLaPrincipal(j)) return lo;
+        // en mi propio selfie el móvil es la cámara: no se ve en la mano (taparía la foto)
+        if (j == Minecraft.getInstance().player) return ItemStack.EMPTY;
         return movil(j);
     }
 
     /**
-     * Levanta el brazo del móvil hacia donde está el móvil (la cámara del selfie). {@code yawCabeza} y
-     * {@code pitchCabeza} son los de la cabeza respecto al cuerpo, en grados, como los recibe el modelo.
+     * Levanta el brazo del móvil hacia donde está el móvil (la cámara del selfie), apuntando un poco por fuera y por
+     * debajo de él: así, visto desde el propio móvil, el brazo sale del encuadre por el lado en vez de taparte la cara.
+     * {@code yawCabeza} y {@code pitchCabeza} son los de la cabeza respecto al cuerpo, en grados, como los recibe el
+     * modelo.
      */
     public static void posar(Player j, ModelPart brazo, boolean derecho, float yawCabeza, float pitchCabeza) {
         int modo = modo(j);
         double d = j == Minecraft.getInstance().player ? CamaraCliente.distancia
                 : modo == Selfies.PALO ? CamaraCliente.DIST_PALO : CamaraCliente.DIST_MANO;
-        // hacia dónde está el móvil visto desde el hombro (que está más bajo que los ojos)
+        // dónde está el móvil visto desde el hombro (que está más bajo que los ojos y más hacia fuera)
         double p = Math.toRadians(-EncuadreSelfie.inclinacionDelMovil(pitchCabeza, d));
-        double sube = Math.atan2(d * Math.sin(p) + EncuadreSelfie.HOMBRO, d * Math.cos(p));
+        double delante = d * Math.cos(p);
+        double arriba = d * Math.sin(p) + EncuadreSelfie.HOMBRO - 0.2D;
+        double fuera = EncuadreSelfie.lado(d) - EncuadreSelfie.HOMBRO_LADO + 0.4D;
+        double sube = Math.atan2(arriba, Math.sqrt(delante * delante + fuera * fuera));
         // con el palo, el brazo bien alto (el palo sigue hacia arriba)
         if (modo == Selfies.PALO) sube = Math.max(sube, Math.toRadians(55.0D));
+        double gira = Math.atan2(fuera, delante);
         brazo.xRot = (float) (-Math.PI / 2.0D - sube);
-        brazo.yRot = (float) Math.toRadians(yawCabeza) + (derecho ? -0.12F : 0.12F);
+        // hacia fuera es hacia su derecha con el brazo derecho (y al revés con el izquierdo)
+        brazo.yRot = (float) (Math.toRadians(yawCabeza) + (derecho ? gira : -gira));
         brazo.zRot = 0.0F;
     }
 }
