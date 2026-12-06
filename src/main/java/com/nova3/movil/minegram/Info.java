@@ -17,8 +17,13 @@ public final class Info {
     public static final int MAX_NOMBRE = 40;
 
     /** Una publicación tal como la ve quien la recibe ({@code meGusta}: si él le ha dado me gusta). */
-    public record Publicacion(long n, UUID autor, String nombre, String foto, int ancho, int alto, String pie, long cuando,
+    public record Publicacion(long n, UUID autor, String nombre, String foto, int ancho, int alto, int duracion, String pie, long cuando,
                               int megusta, int comentarios, boolean meGusta) {
+
+        /** Si lo publicado es un vídeo ({@code duracion}, en ms). */
+        public boolean video() {
+            return duracion > 0;
+        }
 
         public void escribir(FriendlyByteBuf b) {
             b.writeVarLong(n);
@@ -27,6 +32,7 @@ public final class Info {
             b.writeUtf(foto, Fotos.LARGO_ID);
             b.writeVarInt(ancho);
             b.writeVarInt(alto);
+            b.writeVarInt(duracion);
             b.writeUtf(pie, Minegram.MAX_PIE);
             b.writeLong(cuando);
             b.writeVarInt(megusta);
@@ -36,13 +42,13 @@ public final class Info {
 
         public static Publicacion leer(FriendlyByteBuf b) {
             return new Publicacion(b.readVarLong(), b.readUUID(), b.readUtf(MAX_NOMBRE), b.readUtf(Fotos.LARGO_ID), b.readVarInt(),
-                    b.readVarInt(), b.readUtf(Minegram.MAX_PIE), b.readLong(), b.readVarInt(), b.readVarInt(), b.readBoolean());
+                    b.readVarInt(), b.readVarInt(), b.readUtf(Minegram.MAX_PIE), b.readLong(), b.readVarInt(), b.readVarInt(), b.readBoolean());
         }
 
         /** La misma con el me gusta puesto o quitado (lo que se ve mientras contesta el servidor). */
         public Publicacion conMeGusta(boolean si) {
             if (si == meGusta) return this;
-            return new Publicacion(n, autor, nombre, foto, ancho, alto, pie, cuando, Math.max(0, megusta + (si ? 1 : -1)), comentarios, si);
+            return new Publicacion(n, autor, nombre, foto, ancho, alto, duracion, pie, cuando, Math.max(0, megusta + (si ? 1 : -1)), comentarios, si);
         }
     }
 

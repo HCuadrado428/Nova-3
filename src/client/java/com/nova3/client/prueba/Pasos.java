@@ -47,6 +47,7 @@ final class Pasos {
         minegram();
         mapa();
         mapaRevision();
+        videos();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
@@ -1964,5 +1965,223 @@ final class Pasos {
                 sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 180.0F, 8.0F);
             });
         });
+    }
+
+    // ------------------------------------------------------------------ vídeos cortos (capturas 270–299)
+
+    private static volatile String videoId = "";
+    private static volatile long videoInicio, videoFin, videoPub = -1;
+    private static int videoPos0;
+    private static long videoT0;
+
+    /** Prepara delante del jugador columnas de colores (lo que se graba) y deja a Ana con móvil. */
+    private static void escenarioVideo(ServerPlayer sp) {
+        ServerLevel l = sp.serverLevel();
+        BlockPos o = origen(sp);
+        for (int x = -10; x <= 10; x++)
+            for (int z = -12; z <= -1; z++)
+                for (int y = 0; y < 7; y++) l.setBlockAndUpdate(o.offset(x, y, z), Blocks.AIR.defaultBlockState());
+        net.minecraft.world.level.block.Block[] lanas = {Blocks.RED_WOOL, Blocks.ORANGE_WOOL, Blocks.YELLOW_WOOL, Blocks.LIME_WOOL,
+                Blocks.CYAN_WOOL, Blocks.LIGHT_BLUE_WOOL, Blocks.BLUE_WOOL, Blocks.PURPLE_WOOL, Blocks.MAGENTA_WOOL, Blocks.PINK_WOOL,
+                Blocks.WHITE_WOOL, Blocks.BLACK_WOOL, Blocks.GREEN_WOOL, Blocks.BROWN_WOOL};
+        for (int i = 0; i < lanas.length; i++)
+            for (int y = 0; y < 1 + (i * 7) % 5; y++) l.setBlockAndUpdate(o.offset(i - 7, y, -6), lanas[i].defaultBlockState());
+        for (int x = -3; x <= 3; x++) l.setBlockAndUpdate(o.offset(x, 0, -4), Blocks.GRASS_BLOCK.defaultBlockState());
+        l.setBlockAndUpdate(o.offset(-1, 1, -4), Blocks.POPPY.defaultBlockState());
+        l.setBlockAndUpdate(o.offset(1, 1, -4), Blocks.DANDELION.defaultBlockState());
+        l.setDayTime(6000L);
+        sp.getInventory().clearContent();
+        sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+        com.nova3.movil.chats.Agenda.revisar(sp);
+        deMentira(sp, "Ana");
+        mirar(sp, 8.0F);
+        com.nova3.movil.fotos.Fotos.enviarEstado(sp, com.nova3.movil.fotos.Fotos.CAMARA.id());
+        com.nova3.movil.fotos.Fotos.enviarEstado(sp, com.nova3.movil.fotos.Fotos.APP.id());
+    }
+
+    /**
+     * Comprueba en el servidor el último vídeo guardado: que es un vídeo, que dura lo que se grabó, que sus fotogramas
+     * no son negros ni lisos y que cambian (el jugador gira mientras graba). Deja entre las capturas una tira con
+     * fotogramas repartidos por todo el vídeo, y el primero y el último a tamaño real.
+     */
+    private static void comprobarVideo(int duracionCliente) {
+        java.io.File carpeta = new java.io.File(Minecraft.getInstance().gameDirectory, "screenshots");
+        enServidor(sp -> {
+            com.nova3.movil.fotos.DatosFotos d = com.nova3.movil.fotos.DatosFotos.de(sp.server);
+            com.nova3.movil.fotos.DatosFotos.Foto f = d.pagina(sp.getUUID(), Long.MAX_VALUE, 1).get(0);
+            PruebaCI.comprobar("lo último de la galería no es un vídeo", f.video());
+            videoId = f.id;
+            try {
+                byte[] datos = java.nio.file.Files.readAllBytes(com.nova3.movil.fotos.Fotos.archivoVideo(sp.server, f.id));
+                com.nova3.movil.fotos.VideoArchivo.Indice ix = com.nova3.movil.fotos.VideoArchivo.leer(datos, com.nova3.movil.fotos.Videos.limites());
+                PruebaCI.comprobar("el vídeo guardado dura " + ix.duracion + " ms y se grabaron " + duracionCliente, ix.duracion == duracionCliente && f.duracion == ix.duracion);
+                int n = ix.n();
+                java.awt.image.BufferedImage primero = null, ultimo = null;
+                int tiras = Math.min(8, n), minColores = Integer.MAX_VALUE;
+                java.awt.image.BufferedImage tira = new java.awt.image.BufferedImage(tiras * (ix.ancho + 4), ix.alto + 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                for (int k = 0; k < tiras; k++) {
+                    int i = tiras == 1 ? 0 : k * (n - 1) / (tiras - 1);
+                    java.awt.image.BufferedImage img = com.nova3.movil.fotos.Imagenes.leerJpeg(ix.fotograma(datos, i), com.nova3.movil.fotos.Videos.MAX_LADO);
+                    int[] v = variedad(img);
+                    minColores = Math.min(minColores, v[0]);
+                    com.nova3.Nova3.LOG.info("[PruebaCI] vídeo, fotograma {} (a los {} ms): {} colores, brillo {}", i, ix.tiempos[i], v[0], v[1]);
+                    PruebaCI.comprobar("el fotograma " + i + " del vídeo ha salido negro o casi liso: " + v[0] + " colores, brillo " + v[1],
+                            v[0] >= 60 && v[1] > 25 && v[1] < 245);
+                    tira.getGraphics().drawImage(img, 2 + k * (ix.ancho + 4), 2, null);
+                    if (k == 0) primero = img;
+                    ultimo = img;
+                }
+                // el jugador ha girado mientras grababa: el primero y el último no pueden ser iguales
+                int[] a = com.nova3.movil.fotos.Imagenes.enteros(primero), b = com.nova3.movil.fotos.Imagenes.enteros(ultimo);
+                long dif = 0;
+                for (int i = 0; i < a.length; i++)
+                    dif += Math.abs(((a[i] >> 16) & 0xFF) - ((b[i] >> 16) & 0xFF)) + Math.abs(((a[i] >> 8) & 0xFF) - ((b[i] >> 8) & 0xFF)) + Math.abs((a[i] & 0xFF) - (b[i] & 0xFF));
+                double media = dif / (3.0D * a.length);
+                StringBuilder tiempos = new StringBuilder();
+                for (int i = 0; i < n; i++) tiempos.append(i == 0 ? "" : ",").append(ix.tiempos[i]);
+                com.nova3.Nova3.LOG.info("[PruebaCI] vídeo {}: {}x{}, {} fotogramas en {} ms, {} KB, diferencia primero-último {}; tiempos: {}",
+                        f.id, ix.ancho, ix.alto, n, ix.duracion, datos.length / 1024, String.format("%.1f", media), tiempos);
+                PruebaCI.comprobar("el vídeo tiene muy pocos fotogramas: " + n, n >= 3);
+                PruebaCI.comprobar("el primer y el último fotograma son iguales (¿vídeo congelado?): diferencia " + media, media > 4);
+                PruebaCI.comprobar("el vídeo no tiene el formato del visor (3:4): " + ix.ancho + "x" + ix.alto, Math.abs(ix.ancho * 4 - ix.alto * 3) <= 8);
+                carpeta.mkdirs();
+                javax.imageio.ImageIO.write(tira, "png", new java.io.File(carpeta, "272_video_tira.png"));
+                javax.imageio.ImageIO.write(primero, "png", new java.io.File(carpeta, "273_video_primer_fotograma.png"));
+                javax.imageio.ImageIO.write(ultimo, "png", new java.io.File(carpeta, "274_video_ultimo_fotograma.png"));
+            } catch (Exception e) {
+                throw new IllegalStateException("no se puede leer el vídeo " + f.id + ": " + e);
+            }
+        });
+    }
+
+    private static void videos() {
+        final int w = com.nova3.client.movil.Vista.W, h = com.nova3.client.movil.Vista.H, arriba = com.nova3.client.movil.Vista.ARRIBA;
+        sin("video_preparar", 60, () -> {
+            Minecraft.getInstance().setScreen(null);
+            com.nova3.client.movil.fotos.CamaraCliente.video = false;
+            com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
+            com.nova3.client.movil.fotos.CamaraCliente.filtro = com.nova3.client.movil.fotos.Filtro.NORMAL;
+            enServidor(Pasos::escenarioVideo);
+        });
+        // V cambia la cámara a vídeo: el selector de abajo lo dice y el disparador se pone rojo
+        paso("270_video_modo", 20, () -> {
+            abrirApp("camara");
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_V, 0, 0);
+            PruebaCI.comprobar("V no pasa la cámara a vídeo", com.nova3.client.movil.fotos.CamaraCliente.video);
+        });
+        sin("video_empezar", 2, () -> {
+            PruebaCI.comprobar("no se puede empezar a grabar", com.nova3.client.movil.fotos.GrabadoraCliente.listo());
+            // un clic con la mira puesta empieza a grabar (y no se suelta: se para con otro clic)
+            pantallaMovil().mouseClicked(0, 0, 0);
+            videoInicio = System.currentTimeMillis();
+            PruebaCI.comprobar("el clic no empieza a grabar", com.nova3.client.movil.fotos.GrabadoraCliente.grabando());
+        });
+        // mientras graba, el jugador va girando (para que los fotogramas cambien)
+        for (int i = 0; i < 6; i++) {
+            Runnable girar = () -> {
+                var p = Minecraft.getInstance().player;
+                p.setYRot(p.getYRot() + 9.0F);
+                PruebaCI.comprobar("la grabación se ha parado sola", com.nova3.client.movil.fotos.GrabadoraCliente.grabando());
+            };
+            if (i == 3) paso("271_video_grabando", 8, girar);
+            else sin("video_girar_" + i, 8, girar);
+        }
+        sin("video_parar", 5, () -> {
+            pantallaMovil().mouseClicked(0, 0, 0);
+            videoFin = System.currentTimeMillis();
+            PruebaCI.comprobar("el segundo clic no para de grabar", !com.nova3.client.movil.fotos.GrabadoraCliente.grabando());
+        });
+        sin("video_subiendo", 120, () -> {});
+        sin("video_comprobar", 5, () -> {
+            var r = com.nova3.client.movil.fotos.GrabadoraCliente.ultimo;
+            PruebaCI.comprobar("no se ha grabado el vídeo", r != null);
+            long real = videoFin - videoInicio;
+            com.nova3.Nova3.LOG.info("[PruebaCI] vídeo en el cliente: {}x{}, {} fotogramas, {} ms grabados de {} ms de reloj, {} KB, {} huecos saltados, juego a {} FPS, "
+                            + "colores mín {}, brillo {}, copia {} ms de media ({} máx), lectura {} ms ({} máx)",
+                    r.ancho(), r.alto(), r.fotogramas(), r.duracion(), real, r.bytes() / 1024, r.saltados(), r.fpsJuego(), r.coloresMin(), r.brilloMedio(),
+                    String.format("%.2f", r.msCopiaMedia()), String.format("%.2f", r.msCopiaMax()), String.format("%.2f", r.msLecturaMedia()), String.format("%.2f", r.msLecturaMax()));
+            PruebaCI.comprobar("el servidor no ha guardado el vídeo", com.nova3.client.movil.fotos.GrabadoraCliente.guardados == 1);
+            // empieza en el primer fotograma dibujado tras el clic: puede quedarse corto en lo que tarda uno
+            PruebaCI.comprobar("el vídeo dura " + r.duracion() + " ms y se grabó durante " + real + " ms", r.duracion() <= real + 150 && r.duracion() >= real - 1000);
+            PruebaCI.comprobar("el vídeo ha salido negro o liso en el cliente: " + r.coloresMin() + " colores, brillo " + r.brilloMedio(),
+                    r.coloresMin() >= 60 && r.brilloMedio() > 25 && r.brilloMedio() < 245);
+            comprobarVideo(r.duracion());
+        });
+        // en la galería: con su icono y lo que dura
+        paso("275_galeria_con_video", 60, () -> {
+            Minecraft.getInstance().setScreen(null);
+            abrirApp("fotos");
+        });
+        paso("276_video_reproduciendo", 30, () -> {
+            var primero = com.nova3.client.movil.fotos.FotosCliente.GALERIA.values().iterator().next();
+            PruebaCI.comprobar("lo primero de la galería no es el vídeo", primero.video() && primero.id().equals(videoId));
+            pantallaMovil().vista().clic(20, arriba + 12 + 20, 0);
+            PruebaCI.comprobar("tocar el vídeo no lo abre", pantallaMovil().vista() instanceof com.nova3.client.movil.fotos.VistaFoto v && v.duracion > 0);
+        });
+        // se reproduce a su velocidad: lo que avanza es lo que pasa en el reloj
+        sin("video_medir", 2, () -> {
+            var rep = com.nova3.client.movil.fotos.VideosCliente.hay("vista:" + videoId);
+            PruebaCI.comprobar("el vídeo no ha llegado o no se reproduce", rep != null && rep.listo() && !rep.roto());
+            rep.ir(0);
+            if (!rep.reproduciendo()) rep.alternar();
+            videoPos0 = rep.posicion();
+            videoT0 = net.minecraft.Util.getMillis();
+        });
+        paso("277_video_a_mitad", 16, () -> {});
+        sin("video_medido", 2, () -> {
+            var rep = com.nova3.client.movil.fotos.VideosCliente.hay("vista:" + videoId);
+            long reloj = net.minecraft.Util.getMillis() - videoT0;
+            int avanzado = rep.posicion() - videoPos0;
+            com.nova3.Nova3.LOG.info("[PruebaCI] reproducción: {} ms de vídeo en {} ms de reloj, {} fotogramas distintos enseñados", avanzado, reloj, rep.cambios());
+            if (rep.reproduciendo())
+                PruebaCI.comprobar("el vídeo va a otra velocidad: " + avanzado + " ms de vídeo en " + reloj + " ms", Math.abs(avanzado - reloj) <= 200 + reloj / 8);
+            PruebaCI.comprobar("el vídeo no cambia de fotograma al reproducirse", rep.cambios() >= 3);
+        });
+        // pausa con el botón de abajo a la izquierda
+        paso("278_video_pausa", 10, () -> {
+            var v = (com.nova3.client.movil.fotos.VistaFoto) pantallaMovil().vista();
+            int y = h - com.nova3.client.movil.Vista.ABAJO - 18 - 8 - 16 + 2;
+            v.clic(10, y + 6, 0);
+            PruebaCI.comprobar("el botón de pausa no para el vídeo", !v.reproductor().reproduciendo());
+        });
+        // mandarlo a un chat, como una foto
+        paso("279_chat_con_video", 50, () -> {
+            pantallaMovil().vista().clic(w / 2.0, h - com.nova3.client.movil.Vista.ABAJO - 10, 0);
+            PruebaCI.comprobar("no se abre la lista de chats para mandar el vídeo", pantallaMovil().vista() instanceof com.nova3.client.movil.fotos.VistaElegirChat);
+            ((com.nova3.client.movil.fotos.VistaElegirChat) pantallaMovil().vista()).mandar(chatLlamado("Ana"));
+        });
+        sin("video_en_chat", 2, () -> {
+            var conv = com.nova3.client.movil.chats.ChatsCliente.conversacion(chatLlamado("Ana"));
+            var m = conv.mensajes.lastEntry().getValue();
+            PruebaCI.comprobar("en el chat no está mi vídeo", m.tipoAdjunto().equals("foto") && m.adjunto().getString("id").equals(videoId)
+                    && m.adjunto().getInt("duracion") > 0);
+            enServidor(sp -> {
+                com.nova3.movil.minegram.Minegram.reiniciarTopes();
+                String motivo = com.nova3.movil.minegram.Minegram.publicar(sp, videoId, "Mi primer vídeo en Minegram");
+                PruebaCI.comprobar("no puedo publicar mi vídeo: " + motivo, motivo == null);
+                videoPub = com.nova3.movil.minegram.DatosMinegram.de(sp.server).deFoto(videoId).n;
+            });
+        });
+        // en Minegram, abierto, se ve en bucle
+        paso("280_minegram_video", 60, () -> {
+            PruebaCI.comprobar("no se ha publicado el vídeo", videoPub >= 0);
+            Minecraft.getInstance().setScreen(null);
+            abrirVista(new com.nova3.client.movil.minegram.VistaPublicacion(videoPub));
+        });
+        paso("281_minegram_video_bucle", 110, () -> {
+            var rep = com.nova3.client.movil.fotos.VideosCliente.hay("pub:" + videoPub);
+            PruebaCI.comprobar("en Minegram el vídeo no se reproduce", rep != null && rep.listo() && rep.bucle);
+            // casi al final: en lo que queda de paso tiene que acabar y volver a empezar
+            rep.ir(0.85D);
+        });
+        sin("video_bucle", 2, () -> {
+            var rep = com.nova3.client.movil.fotos.VideosCliente.hay("pub:" + videoPub);
+            PruebaCI.comprobar("en Minegram el vídeo no vuelve a empezar al acabar", rep != null && rep.vueltas() >= 1 && rep.reproduciendo());
+        });
+        paso("282_minegram_inicio_video", 60, () -> {
+            Minecraft.getInstance().setScreen(null);
+            abrirApp("minegram");
+        });
+        sin("videos_fin", 5, () -> Minecraft.getInstance().setScreen(null));
     }
 }

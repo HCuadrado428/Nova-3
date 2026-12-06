@@ -141,6 +141,7 @@ public final class Fotos {
         Config.SERVIDOR.definirEntero(DIAS_SIN_ENTRAR, 0, 0, 3650, "Fotos: al arrancar, se borran las fotos de quien lleve más de estos días sin entrar. 0 = nunca.");
 
         Subidas.registrar(CAMARA.id(), TIPO, Fotos::maxBytes, MS_ENTRE_FOTOS, Fotos::recibir);
+        Videos.registrar();
         Selfies.registrar();
         PaloSelfie.registrar();
         Movil.alEntrar(CAMARA.id(), j -> enviarEstado(j, CAMARA.id()));
@@ -183,11 +184,16 @@ public final class Fotos {
         return id != null && id.length() == LARGO_ID && id.chars().allMatch(c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
     }
 
-    private static Path archivo(MinecraftServer s, String id, boolean mini) {
+    static Path archivo(MinecraftServer s, String id, boolean mini) {
         return DatosFotos.carpeta(s).resolve(id + (mini ? ".min.jpg" : ".jpg"));
     }
 
-    private static void alHilo(MinecraftServer s, Runnable r) {
+    /** El archivo de un vídeo ({@code <id>.vid}; su miniatura es la de siempre). */
+    public static Path archivoVideo(MinecraftServer s, String id) {
+        return DatosFotos.carpeta(s).resolve(id + ".vid");
+    }
+
+    static void alHilo(MinecraftServer s, Runnable r) {
         if (s.isSameThread()) r.run();
         else s.execute(r);
     }
@@ -212,16 +218,16 @@ public final class Fotos {
 
     // ------------------------------------------------------------------ guardar
 
-    private static String nuevoId(MinecraftServer s, DatosFotos d) {
+    static String nuevoId(MinecraftServer s, DatosFotos d) {
         while (true) {
             byte[] b = new byte[LARGO_ID / 2];
             AZAR.nextBytes(b);
             String id = HexFormat.of().formatHex(b);
-            if (d.foto(id) == null && !Files.exists(archivo(s, id, false))) return id;
+            if (d.foto(id) == null && !Files.exists(archivo(s, id, false)) && !Files.exists(archivoVideo(s, id))) return id;
         }
     }
 
-    private static void escribir(Path destino, byte[] datos) throws IOException {
+    static void escribir(Path destino, byte[] datos) throws IOException {
         Path temporal = destino.resolveSibling(destino.getFileName() + ".tmp");
         Files.write(temporal, datos);
         ArchivoSeguro.mover(temporal, destino);
@@ -229,7 +235,7 @@ public final class Fotos {
 
     /** Si cabe una foto más de ese jugador, de ese tamaño: null si sí, o el motivo. */
     private static String cabe(DatosFotos d, UUID dueno, long bytes) {
-        if (d.cuantas(dueno) >= porJugador() || d.totalBytes() + bytes > maxTotal()) return LLENO;
+        if (d.soloFotos(dueno) >= porJugador() || d.totalBytes() + bytes > maxTotal()) return LLENO;
         return null;
     }
 
@@ -333,11 +339,17 @@ public final class Fotos {
         return d.nueva(id, dueno, ahora.getAsLong(), l.foto().length, l.ancho(), l.alto());
     }
 
-    private static void borrarArchivos(MinecraftServer s, String id) {
+    /** Se acuerda de la miniatura recién hecha (se pide mucho). */
+    static void recordarMini(String id, byte[] mini) {
+        MINIS.put(id, mini);
+    }
+
+    static void borrarArchivos(MinecraftServer s, String id) {
         MINIS.remove(id);
         disco.execute(() -> {
             try {
                 Files.deleteIfExists(archivo(s, id, false));
+                Files.deleteIfExists(archivoVideo(s, id));
                 Files.deleteIfExists(archivo(s, id, true));
             } catch (IOException e) {
                 Nova3.LOG.warn("[Fotos] No se ha podido borrar el archivo de la foto {}", id, e);
@@ -382,7 +394,7 @@ public final class Fotos {
                 for (Path p : archivos) {
                     String nombre = p.getFileName().toString();
                     String id = nombre.endsWith(".min.jpg") ? nombre.substring(0, nombre.length() - 8)
-                            : nombre.endsWith(".jpg") ? nombre.substring(0, nombre.length() - 4) : null;
+                            : nombre.endsWith(".jpg") || nombre.endsWith(".vid") ? nombre.substring(0, nombre.length() - 4) : null;
                     if (!Files.isRegularFile(p) || (id != null && conocidas.contains(id))) continue;
                     if (id == null && !nombre.endsWith(".tmp")) continue;
                     Files.deleteIfExists(p);
@@ -414,11 +426,17 @@ public final class Fotos {
     // ------------------------------------------------------------------ lo que se puede pedir
 
     public static void enviarEstado(ServerPlayer j, String app) {
-        int cuantas = DatosFotos.de(j.server).cuantas(j.getUUID()), tope = porJugador(), max = maxBytes();
+        DatosFotos d = DatosFotos.de(j.server);
+        int cuantas = d.soloFotos(j.getUUID()), tope = porJugador(), max = maxBytes();
+        int videos = d.videos(j.getUUID()), topeVideos = Videos.porJugador(), maxVideo = Videos.maxBytes(), segundos = Videos.maxSegundos();
         MovilRed.enviar(j, app, "estado", b -> {
             b.writeVarInt(cuantas);
             b.writeVarInt(tope);
             b.writeVarInt(max);
+            b.writeVarInt(videos);
+            b.writeVarInt(topeVideos);
+            b.writeVarInt(maxVideo);
+            b.writeVarInt(segundos);
         });
     }
 
@@ -435,7 +453,7 @@ public final class Fotos {
         });
     }
 
-    private static void noHay(ServerPlayer j, String id) {
+    static void noHay(ServerPlayer j, String id) {
         MovilRed.enviar(j, APP.id(), "no_hay", b -> b.writeUtf(id, LARGO_ID));
     }
 
@@ -459,12 +477,14 @@ public final class Fotos {
             return;
         }
         // ni se lee del disco lo que no va a caber en su cola, ni más de unas pocas lecturas a la vez por jugador
-        int tamano = entera ? DatosFotos.de(j.server).foto(id).bytes : MINI_BYTES;
+        // de un vídeo, «la entera» es su miniatura (el vídeo se pide aparte: Videos.pedir)
+        boolean video = DatosFotos.de(j.server).foto(id).video();
+        int tamano = entera && !video ? DatosFotos.de(j.server).foto(id).bytes : MINI_BYTES;
         if (Bajadas.enCola(quien) + tamano > Bajadas.MAX_EN_COLA || LEYENDO.getOrDefault(quien, 0) >= LECTURAS_A_LA_VEZ) return;
         LEYENDO.merge(quien, 1, Integer::sum);
         LEYENDO_CLAVES.add(enVuelo);
         MinecraftServer s = j.server;
-        Path ruta = archivo(s, id, !entera);
+        Path ruta = archivo(s, id, !entera || video);
         disco.execute(() -> {
             byte[] datos;
             try {
@@ -519,6 +539,7 @@ public final class Fotos {
             adjunto.putString("id", f.id);
             adjunto.putInt("ancho", f.ancho);
             adjunto.putInt("alto", f.alto);
+            if (f.video()) adjunto.putInt("duracion", f.duracion);
             m = Chats.enviarCon(j, chat, "", adjunto);
             if (m != null && f.chats.add(chat)) d.cambiado();
         }
@@ -534,6 +555,7 @@ public final class Fotos {
     /** Pone a cero lo que se está haciendo (para las pruebas y al parar). */
     public static void reiniciar() {
         validando = 0;
+        Videos.reiniciar();
         LEYENDO.clear();
         LEYENDO_CLAVES.clear();
     }

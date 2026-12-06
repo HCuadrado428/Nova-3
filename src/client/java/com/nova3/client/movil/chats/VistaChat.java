@@ -42,6 +42,8 @@ public class VistaChat extends Vista {
         /** La foto que lleva (su id), o null; y lo que mide dentro de la burbuja. */
         final String foto;
         final int fotoW, fotoH;
+        /** Si la foto es un vídeo, lo que dura (ms). */
+        final int duracion;
         final int ancho, alto;
         /** Dónde se dibujó por última vez (para saber qué se toca). */
         int x, y = -10000;
@@ -51,6 +53,7 @@ public class VistaChat extends Vista {
             mia = m.autor().equals(ChatsCliente.yo());
             conNombre = grupo && !mia;
             foto = m.tipoAdjunto().equals(Fotos.TIPO) ? m.adjunto().getString("id") : null;
+            duracion = foto == null ? 0 : Math.max(0, m.adjunto().getInt("duracion"));
             if (foto != null) {
                 // la foto ocupa lo ancho de la burbuja; de alto, lo que le toque, sin pasarse
                 int fw = m.adjunto().getInt("ancho"), fh = m.adjunto().getInt("alto");
@@ -93,6 +96,7 @@ public class VistaChat extends Vista {
             if (foto != null) {
                 FotosCliente.Imagen im = FotosCliente.imagen(foto, FotosCliente.Forma.MINI);
                 if (im != null) im.llenar(g, x + 3, ty, fotoW, fotoH);
+                if (im != null && duracion > 0) com.nova3.client.movil.fotos.VideosCliente.insignia(g, x + 3, ty, fotoW, fotoH, duracion);
                 else {
                     Ui.rect(g, x + 3, ty, fotoW, fotoH, 0xFF151B21);
                     if (FotosCliente.noHay(foto)) Ui.centrado(g, I18n.get("movil.nova3.fotos.borrada"), x + 3 + fotoW / 2, ty + fotoH / 2 - 4, Ui.TEXTO2);
@@ -299,7 +303,7 @@ public class VistaChat extends Vista {
                 if (!b.tocaFoto(mx, my) || !ChatsCliente.conversacion(chat).mensajes.containsKey(b.m.n())) continue;
                 Ui.clic();
                 int w = b.m.adjunto().getInt("ancho"), h = b.m.adjunto().getInt("alto");
-                movil.abrir(new VistaFoto(b.foto, w, h, b.m.cuando(), false, b.mia ? I18n.get("movil.nova3.chats.tu") : b.m.nombre()));
+                movil.abrir(new VistaFoto(b.foto, w, h, b.m.cuando(), false, b.mia ? I18n.get("movil.nova3.chats.tu") : b.m.nombre(), b.duracion));
                 return true;
             }
             if (ChatsCliente.conversacion(chat).hayMas && Ui.dentro(mx, my, W / 2 - 46, lista.origenY() + HUECO, 92, 12)) {

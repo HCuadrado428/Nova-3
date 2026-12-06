@@ -171,7 +171,8 @@ public final class ChatsCliente {
             Resumen r = CHATS.get(chat);
             boolean grupo = r != null && r.grupo();
             String texto = m.texto().isEmpty() && m.tipoAdjunto().equals(com.nova3.movil.fotos.Fotos.TIPO)
-                    ? net.minecraft.client.resources.language.I18n.get("movil.nova3.fotos.foto") : m.texto();
+                    ? net.minecraft.client.resources.language.I18n.get(m.adjunto().getInt("duracion") > 0 ? "movil.nova3.fotos.video" : "movil.nova3.fotos.foto")
+                    : m.texto();
             AvisoChat.mostrar(grupo ? r.nombre() : m.nombre(), grupo ? m.nombre() + ": " + texto : texto);
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(Sonidos.MOVIL_MENSAJE, 1.0F));
         });

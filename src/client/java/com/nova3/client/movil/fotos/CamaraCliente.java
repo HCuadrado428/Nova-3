@@ -71,6 +71,8 @@ public final class CamaraCliente {
 
     // lo que elige el jugador
     public static boolean selfie;
+    /** Si el disparador graba vídeo (y no hace fotos). */
+    public static boolean video;
     public static float zoom = 1F;
     /** Distancias del selfie: la más corta, con la mano, desde la que cuenta como palo, con el palo y la más larga. */
     public static final double DIST_MIN = 0.7D, DIST_MANO = 1.0D, DIST_CAMBIO = 1.45D, DIST_PALO = 2.1D, DIST_MAX = 2.65D;
@@ -122,6 +124,7 @@ public final class CamaraCliente {
             if (aplicado && !(mc.screen instanceof MovilScreen m && m.vista() instanceof VistaCamara)) restaurar();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((conexion, mc) -> mc.execute(() -> {
+            GrabadoraCliente.cancelar();
             restaurar();
             disparando = false;
             ultimaMiniatura = null;
@@ -149,6 +152,8 @@ public final class CamaraCliente {
 
     /** Deja el juego como estaba antes de abrir la cámara. */
     public static void restaurar() {
+        // si se estaba grabando, se guarda lo grabado
+        GrabadoraCliente.parar();
         // un disparo que no llegó a su fotograma (se cerró el móvil justo entonces) no se queda pendiente
         disparando = false;
         fotogramasQuedan = 0;

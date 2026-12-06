@@ -128,6 +128,7 @@ public final class PanelPerfil {
                 FotosCliente.Imagen im = FotosCliente.imagen(pub.foto(), FotosCliente.Forma.CUADRADO);
                 if (im != null) im.llenar(g, x, y, CELDA, CELDA);
                 else Ui.rect(g, x, y, CELDA, CELDA, Ui.TARJETA);
+                if (pub.video()) com.nova3.client.movil.fotos.VideosCliente.insignia(g, x, y, CELDA, CELDA, pub.duracion());
                 if (dentro && Ui.dentro(mx, my, x, y, CELDA, CELDA)) Ui.rect(g, x, y, CELDA, CELDA, 0x30FFFFFF);
             }
             if (pag.hayMas) Ui.miniCentrado(g, "...", W / 2, gy + ((celdas.size() + COLUMNAS - 1) / COLUMNAS) * (CELDA + HUECO) + 3, Ui.TEXTO2);

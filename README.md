@@ -46,8 +46,8 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Agenda** | Sale sola: todo el que lleva un móvil en el inventario, conectado o no. Tocar a alguien abre su chat |
 | **Chats** | Mensajes entre dos y grupos (crearlos, salirse y, quien lo creó, añadir y quitar gente). Avisa con sonido, un cartel y el número de sin leer en el icono |
 | **Banco** | Tu saldo, tus movimientos y Bizum a cualquiera de tu agenda (mira «Banco, Bizum y cajero») |
-| **Cámara** | Fotos del mundo con filtros, zoom y selfie (mira «Cámara y galería») |
-| **Fotos** | Tus fotos: verlas, borrarlas y mandarlas a un chat |
+| **Cámara** | Fotos y vídeos cortos del mundo con filtros, zoom y selfie (mira «Cámara y galería») |
+| **Fotos** | Tus fotos y vídeos: verlos, borrarlos y mandarlos a un chat |
 | **Minegram** | La red social del servidor: publicar fotos con pie, me gusta, comentarios, perfiles, seguir, buscar y avisos (mira «Minegram») |
 | **Mapa** | Lo que has explorado, tus puntos guardados, compartir tu ubicación y un GPS (mira «Mapa y GPS») |
 
@@ -81,11 +81,21 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   el que el mundo lleva el zoom justo para que el encuadre del visor ocupe toda la altura de la ventana (se mantiene
   unos fotogramas bajo el destello antes de leerla). Sale en 3:4, a la resolución de tu pantalla (hasta 1280 px), con el
   filtro elegido, en JPEG. Con Iris (shaders) no hay ese zoom: se recorta el visor a la resolución que tiene en pantalla.
-- **Galería** (app Fotos): cuadrícula, verla en grande, borrar (con confirmación) y mandar a un chat. En los chats, la
-  foto sale en la burbuja y se abre al tocarla.
+- **Vídeos cortos**: **V** (o tocar «Foto · Vídeo» encima del filtro con Alt) pasa la cámara a vídeo; el disparador
+  se pone rojo. Un clic empieza a grabar y otro para; si se **mantiene** el clic, para al soltarlo. Arriba del visor
+  salen un punto rojo y el tiempo (hasta **15 s**, configurable). Graba lo que ves por el visor (normal o selfie, con
+  mano o palo, con zoom y con el filtro elegido), sin HUD ni móvil y **sin sonido**. Se toma una imagen cada 0,1 s
+  de reloj, cada una con su marca de tiempo: si el juego va a menos FPS, la anterior dura más, así que el vídeo dura
+  siempre lo que duró de verdad (ni a cámara rápida ni lenta). Sale en 3:4, del tamaño del visor en tu pantalla y como
+  mucho 360×480. Copiar la imagen se hace en la tarjeta gráfica y se lee sin esperarla; comprimir, en otro hilo.
+- **Galería** (app Fotos): cuadrícula (los vídeos, con ▶ y lo que duran), verla en grande, borrar (con confirmación) y
+  mandar a un chat. En los chats, la foto o el vídeo sale en la burbuja y se abre al tocarla. Un vídeo se ve con
+  **play/pausa** (o tocando la imagen) y una **barra de tiempo** que se puede tocar para saltar; en Minegram, al abrir
+  la publicación, se ve **en bucle**.
 - **Quién ve qué**: su dueño y quien esté ahora en un chat donde se mandó. A cualquier otro el servidor le contesta lo
   mismo que si la foto no existiera.
-- **Para admins**: cada foto es un archivo, `nova3/fotos/<id>.jpg` (y su miniatura `<id>.min.jpg`), dentro del mundo;
+- **Para admins**: cada foto es un archivo, `nova3/fotos/<id>.jpg` (y su miniatura `<id>.min.jpg`; un vídeo,
+  `<id>.vid` con su índice de tiempos y sus fotogramas JPEG, y la misma miniatura), dentro del mundo;
   el índice (de quién es cada una y a qué chats se mandó) está en `data/nova3_fotos.dat`, se escribe en el disco unos
   segundos después de cada cambio (fuera del hilo del servidor) y tiene su copia `.bien` como los demás. Borrar una
   foto borra sus archivos. Lo que llega se guarda vuelto a comprimir (sin datos pegados). Al arrancar se borran los
@@ -94,8 +104,15 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   que llega (que es un JPEG de verdad, sus medidas y su tamaño) y limita las subidas (a medias, por segundo y
   abandonadas). En el registro sale `[Fotos]` con cada foto guardada. El código deja la puerta para que el panel
   pueda verlas más adelante (`Fotos.verTambien`).
+  Los vídeos tienen sus opciones: `movil.videos.por_jugador` (30, aparte de las fotos; 0 = no se graban),
+  `movil.videos.max_kb` (4096) y `movil.videos.max_segundos` (15), y cuentan en `movil.fotos.max_total_mb`. El servidor
+  comprueba cada vídeo fuera de su hilo (cabecera, índice de tiempos —que empiecen en 0, avancen y no pasen de 12 por
+  segundo—, medidas de cada fotograma por su cabecera antes de descomprimirlo, tamaños) y vuelve a comprimir cada
+  fotograma; como mucho prepara 2 a la vez, y cada jugador sube uno cada 3 s. En el registro sale `[Vídeos]`.
 - **Para programadores**: lo grande viaja por trozos con `Subidas` / `SubidasCliente` (del cliente al servidor) y
   `Bajadas` / `BajadasCliente` (al revés), en `movil/red`. Cualquier app puede usarlo igual (Minegram lo usa para sus fotos).
+  Lo grande que está en el disco (un vídeo) sale con `Bajadas.mandarArchivo`: se lee de trozo en trozo en un hilo propio,
+  sin cargarlo entero (3 archivos en cola por jugador, 48 entre todos, 64 MB cada uno como mucho).
 
 ## Minegram
 

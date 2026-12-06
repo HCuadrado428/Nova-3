@@ -67,8 +67,46 @@ public class VistaCamara extends Vista {
     }
 
     private void disparar() {
+        if (CamaraCliente.video) {
+            grabarOParar();
+            return;
+        }
         if (CamaraCliente.disparar(movil.enVentana(0, VISOR_Y, W, VISOR_H))) return;
         if (CamaraCliente.enUso()) CamaraCliente.avisar("movil.nova3.camara.espera", false);
+    }
+
+    /** En modo vídeo, el disparador empieza a grabar o para. */
+    private void grabarOParar() {
+        long ahora = net.minecraft.Util.getMillis();
+        if (GrabadoraCliente.grabando()) {
+            // una tecla mantenida se repite: lo que llega justo después de empezar no para
+            if (ahora - GrabadoraCliente.pulsadoEn >= 300) GrabadoraCliente.parar();
+            return;
+        }
+        if (GrabadoraCliente.empezar(movil.enVentana(0, VISOR_Y, W, VISOR_H))) {
+            GrabadoraCliente.pulsadoEn = ahora;
+            Ui.clic();
+        } else if (CamaraCliente.enUso() && !(CamaraCliente.avisoTics > 0 && CamaraCliente.avisoMalo))
+            CamaraCliente.avisar("movil.nova3.camara.espera", false);
+    }
+
+    /** Cambia entre foto y vídeo (no mientras se graba). */
+    private void cambiarModo(boolean video) {
+        if (GrabadoraCliente.grabando() || CamaraCliente.video == video) return;
+        Ui.clic();
+        CamaraCliente.video = video;
+        ayuda = AYUDA_TICS;
+    }
+
+    /** Al soltar el disparador después de mantenerlo, se para de grabar. */
+    @Override
+    public boolean soltar(double mx, double my, int boton) {
+        if (boton == GLFW.GLFW_MOUSE_BUTTON_LEFT && CamaraCliente.video && GrabadoraCliente.grabando()
+                && net.minecraft.Util.getMillis() - GrabadoraCliente.pulsadoEn >= GrabadoraCliente.MS_MANTENER) {
+            GrabadoraCliente.parar();
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -103,6 +141,10 @@ public class VistaCamara extends Vista {
             movil.abrir(new VistaGaleria());
             return true;
         }
+        if (!GrabadoraCliente.grabando() && Ui.dentro(mx, my, W / 2 - anchoModos() / 2, yModos(), anchoModos(), 11)) {
+            cambiarModo(mx >= W / 2.0);
+            return true;
+        }
         if (my >= BARRA_Y - 22 && my < BARRA_Y) {
             if (mx < W / 2.0 - 10) filtro(-1);
             else if (mx > W / 2.0 + 10) filtro(1);
@@ -124,6 +166,7 @@ public class VistaCamara extends Vista {
             case GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_LEFT -> filtro(-1);
             case GLFW.GLFW_KEY_D, GLFW.GLFW_KEY_RIGHT -> filtro(1);
             case GLFW.GLFW_KEY_R -> girar();
+            case GLFW.GLFW_KEY_V -> cambiarModo(!CamaraCliente.video);
             case GLFW.GLFW_KEY_P -> {
                 if (!CamaraCliente.selfie) return false;
                 Ui.clic();
@@ -151,16 +194,28 @@ public class VistaCamara extends Vista {
 
     /** Las líneas de la ayuda: en el selfie, con sus controles. */
     private static String[] lineasAyuda() {
+        String v = CamaraCliente.video ? ".video" : "";
         return CamaraCliente.selfie
-                ? new String[]{"movil.nova3.camara.ayuda1.selfie", "movil.nova3.camara.ayuda2.selfie",
+                ? new String[]{"movil.nova3.camara.ayuda1.selfie" + v, "movil.nova3.camara.ayuda2.selfie",
                 CamaraCliente.tienePalo() ? "movil.nova3.camara.ayuda3.selfie" : "movil.nova3.camara.ayuda3.selfie.sin_palo",
-                "movil.nova3.camara.ayuda3", "movil.nova3.camara.ayuda4"}
-                : new String[]{"movil.nova3.camara.ayuda1", "movil.nova3.camara.ayuda2", "movil.nova3.camara.ayuda3", "movil.nova3.camara.ayuda4"};
+                "movil.nova3.camara.ayuda3", "movil.nova3.camara.ayuda4" + v}
+                : new String[]{"movil.nova3.camara.ayuda1" + v, "movil.nova3.camara.ayuda2", "movil.nova3.camara.ayuda3", "movil.nova3.camara.ayuda4" + v};
     }
 
     /** Si se está enseñando la ayuda (arriba del visor). */
     private boolean conAyuda() {
-        return (ayuda > 0 || !mira()) && !(CamaraCliente.avisoTics > 0 && !CamaraCliente.aviso.isEmpty());
+        return (ayuda > 0 || !mira()) && !GrabadoraCliente.grabando() && !(CamaraCliente.avisoTics > 0 && !CamaraCliente.aviso.isEmpty());
+    }
+
+    /** El selector de foto o vídeo, encima del filtro. */
+    private static final String MODO_FOTO = "movil.nova3.camara.modo.foto", MODO_VIDEO = "movil.nova3.camara.modo.video";
+
+    private static int yModos() {
+        return BARRA_Y - 33;
+    }
+
+    private static int anchoModos() {
+        return Math.max(Ui.anchoMini(I18n.get(MODO_FOTO)), Ui.anchoMini(I18n.get(MODO_VIDEO))) * 2 + 18;
     }
 
     /** Dónde va la pastilla de arriba a la derecha (zoom o mano/palo): debajo de la ayuda, si se ve. */
@@ -186,6 +241,11 @@ public class VistaCamara extends Vista {
     /** El fotograma de la foto: se lee la imagen (sin el móvil) y se tapa con el destello. */
     @Override
     public boolean fotogramaPropio(GuiGraphics g) {
+        // grabando: se toma la imagen de este fotograma (si le toca) y el móvil se dibuja como siempre
+        if (GrabadoraCliente.grabando()) {
+            GrabadoraCliente.fotograma(movil.enVentana(0, VISOR_Y, W, VISOR_H));
+            return false;
+        }
         if (!CamaraCliente.disparando()) return false;
         CamaraCliente.fotogramaDeFoto();
         g.fill(0, 0, g.guiWidth(), g.guiHeight(), 0xFFFFFFFF);
@@ -224,8 +284,14 @@ public class VistaCamara extends Vista {
         Ui.rect(g, x1 - l, y1 - 1, l, 1, c);
         Ui.rect(g, x1 - 1, y1 - l, 1, l, c);
 
-        // arriba del visor: el aviso (guardando, guardada...) o, al abrir, cómo se usa
-        if (CamaraCliente.avisoTics > 0 && !CamaraCliente.aviso.isEmpty()) {
+        // arriba del visor: grabando, el punto rojo y el tiempo; si no, el aviso (guardando, guardada...) o, al abrir, cómo se usa
+        if (GrabadoraCliente.grabando()) {
+            String t = VideosCliente.tiempo(GrabadoraCliente.llevado()) + " / " + VideosCliente.tiempo(GrabadoraCliente.maximo());
+            int ancho = Ui.anchoMini(t) + 17, x = W / 2 - ancho / 2;
+            Ui.redondo(g, x, VISOR_Y + 5, ancho, 11, 5, 0xB0000000);
+            if ((net.minecraft.Util.getMillis() / 500) % 2 == 0) Ui.circulo(g, x + 7, VISOR_Y + 10, 3, Ui.ROJO);
+            Ui.mini(g, t, x + 13, VISOR_Y + 8, Ui.BLANCO);
+        } else if (CamaraCliente.avisoTics > 0 && !CamaraCliente.aviso.isEmpty()) {
             String clave = CamaraCliente.aviso;
             String texto = I18n.exists(clave) ? I18n.get(clave) : I18n.get("movil.nova3.camara.error");
             pastilla(g, Ui.cortarMini(texto, W - 24), W / 2, VISOR_Y + 5, CamaraCliente.avisoMalo ? 0xFFFF8080 : Ui.BLANCO);
@@ -265,11 +331,20 @@ public class VistaCamara extends Vista {
             Ui.circulo(g, cx, yF + 15, o == f ? 1 : 1, o == f ? o.muestra : 0x80FFFFFF);
         }
 
+        // encima del filtro: foto o vídeo (mientras se graba, no se cambia)
+        if (!GrabadoraCliente.grabando()) {
+            int am = anchoModos(), xm = W / 2 - am / 2, ym = yModos();
+            Ui.redondo(g, xm, ym, am, 11, 5, 0x99000000);
+            Ui.miniCentrado(g, I18n.get(MODO_FOTO), W / 2 - am / 4, ym + 3, CamaraCliente.video ? Ui.TEXTO2 : Ui.AMARILLO);
+            Ui.miniCentrado(g, I18n.get(MODO_VIDEO), W / 2 + am / 4, ym + 3, CamaraCliente.video ? Ui.AMARILLO : Ui.TEXTO2);
+        }
+
         // la barra de abajo: la última foto, el disparador y el selfie
-        boolean listo = CamaraCliente.listo();
         Ui.circulo(g, OBTURADOR_X, OBTURADOR_Y, 12, Ui.BLANCO);
         Ui.circulo(g, OBTURADOR_X, OBTURADOR_Y, 10, NEGRO);
-        Ui.circulo(g, OBTURADOR_X, OBTURADOR_Y, 9, listo ? Ui.BLANCO : 0xFF8A8A8A);
+        if (!CamaraCliente.video) Ui.circulo(g, OBTURADOR_X, OBTURADOR_Y, 9, CamaraCliente.listo() ? Ui.BLANCO : 0xFF8A8A8A);
+        else if (GrabadoraCliente.grabando()) Ui.redondo(g, OBTURADOR_X - 5, OBTURADOR_Y - 5, 10, 10, 2, Ui.ROJO);
+        else Ui.circulo(g, OBTURADOR_X, OBTURADOR_Y, 9, GrabadoraCliente.listo() ? Ui.ROJO : 0xFF8A5050);
 
         Ui.boton(g, GIRAR_X, OBTURADOR_Y, 10, CamaraCliente.selfie ? Ui.AZUL : 0xFF2A2F35, G_GIRAR, Ui.BLANCO);
         Ui.miniCentrado(g, "R", GIRAR_X, OBTURADOR_Y + 12, Ui.TEXTO2);

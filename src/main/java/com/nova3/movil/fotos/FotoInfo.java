@@ -10,8 +10,13 @@ import net.minecraft.network.FriendlyByteBuf;
  * @param cuando cuándo se hizo (hora de verdad, en milisegundos)
  * @param ancho  sus medidas en píxeles
  * @param alto
+ * @param duracion si es un vídeo, lo que dura (ms); 0 si es una foto
  */
-public record FotoInfo(String id, long n, long cuando, int ancho, int alto) {
+public record FotoInfo(String id, long n, long cuando, int ancho, int alto, int duracion) {
+
+    public boolean video() {
+        return duracion > 0;
+    }
 
     public void escribir(FriendlyByteBuf b) {
         b.writeUtf(id, Fotos.LARGO_ID);
@@ -19,9 +24,10 @@ public record FotoInfo(String id, long n, long cuando, int ancho, int alto) {
         b.writeLong(cuando);
         b.writeVarInt(ancho);
         b.writeVarInt(alto);
+        b.writeVarInt(duracion);
     }
 
     public static FotoInfo leer(FriendlyByteBuf b) {
-        return new FotoInfo(b.readUtf(Fotos.LARGO_ID), b.readVarLong(), b.readLong(), b.readVarInt(), b.readVarInt());
+        return new FotoInfo(b.readUtf(Fotos.LARGO_ID), b.readVarLong(), b.readLong(), b.readVarInt(), b.readVarInt(), b.readVarInt());
     }
 }
