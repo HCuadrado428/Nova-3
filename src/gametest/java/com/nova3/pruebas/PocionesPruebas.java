@@ -596,6 +596,10 @@ public class PocionesPruebas implements FabricGameTest {
         comprobar(destilar(Pociones.GIGANTE.normal(), Items.FERMENTED_SPIDER_EYE, Items.POTION) == Pociones.ENANO.normal(), "gigante corrompida no da enano");
         comprobar(destilar(Pociones.CUPIDO.normal(), Items.FERMENTED_SPIDER_EYE, Items.POTION) == Pociones.ENEMIGO.normal(), "cupido corrompida no da enemigo");
         comprobar(destilar(Pociones.CUPIDO.fuerte(), Items.FERMENTED_SPIDER_EYE, Items.POTION) == Pociones.ENEMIGO.fuerte(), "cupido fuerte corrompida no da enemigo fuerte");
+        // cada botella lleva el color de su efecto (no sale negra ni del color del agua)
+        for (PocionNova p : Pociones.todas())
+            for (Potion b : List.of(p.normal(), p.larga()))
+                comprobar(PotionUtils.getColor(botella(Items.POTION, b)) == p.efecto.getColor(), b + " no tiene el color de su efecto");
         // las de admin no se destilan por ningún camino
         for (PocionNova p : List.of(Pociones.ESPEJISMO, Pociones.SED_DE_SANGRE))
             for (Potion b : List.of(p.normal(), p.larga()))

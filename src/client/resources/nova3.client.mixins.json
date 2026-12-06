@@ -19,6 +19,7 @@
 		"CamaraTamanoMixin",
 		"EspejismoNombreMixin",
 		"EspejismoPielMixin",
+		"ParticulasPropiasMixin",
 		"SombraTamanoMixin",
 		"TamanoDibujoMixin"
 	],

@@ -19,7 +19,7 @@ public final class PocionNova {
     public final EfectoNova efecto;
     /** Cuánto duran (tics) la normal, la larga y la fuerte (0: no hay). */
     int corta = 3600, larga = 9600, fuerte;
-    boolean soloAdmin, seVe, particulas = true;
+    boolean soloAdmin, seVe;
     /** Con qué se fabrica en el soporte de pociones (null: no se fabrica así). */
     Potion base;
     Item ingrediente;
@@ -52,15 +52,12 @@ public final class PocionNova {
         return this;
     }
 
-    /** Sin las burbujitas del efecto (se ve de otra manera, y alrededor de la cámara molestarían). */
-    public PocionNova sinParticulas() {
-        this.particulas = false;
-        return this;
-    }
-
-    /** El efecto que da: con sus burbujitas o sin ellas, siempre con su icono. */
+    /**
+     * El efecto que da. Siempre con sus burbujitas: el color de la botella sale solo de los efectos que las llevan (sin
+     * ellas, la botella sale negra). Las de uno mismo con otro tamaño se esconden en primera persona en el cliente.
+     */
     public MobEffectInstance instancia(int tics, int nivel) {
-        return new MobEffectInstance(efecto, tics, nivel, false, particulas, true);
+        return new MobEffectInstance(efecto, tics, nivel);
     }
 
     /** Solo para admins: sin receta y fuera del creativo de los rangos con límite. */
