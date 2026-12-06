@@ -1,0 +1,19 @@
+{
+ "variants": {
+  "facing=north": {
+   "model": "nova3:block/cofre_tesoro"
+  },
+  "facing=east": {
+   "model": "nova3:block/cofre_tesoro",
+   "y": 90
+  },
+  "facing=south": {
+   "model": "nova3:block/cofre_tesoro",
+   "y": 180
+  },
+  "facing=west": {
+   "model": "nova3:block/cofre_tesoro",
+   "y": 270
+  }
+ }
+}

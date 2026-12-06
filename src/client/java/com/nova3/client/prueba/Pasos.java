@@ -47,6 +47,7 @@ final class Pasos {
         mapa();
         mapaRevision();
         PasosModeracion.definir();
+        PasosCompeticion.definir();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */

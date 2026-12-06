@@ -89,6 +89,10 @@ public final class EventosCliente {
         registrar(new EventoCliente(Pinata.ID, VistaPinata::new, VistaPinata::alEstado, VistaPinata::enMarcha));
         registrar(new EventoCliente(Aviso.ID, VistaAviso::new, b -> {}, () -> false));
         registrar(new EventoCliente(CuentaAtras.ID, VistaCuentaAtras::new, VistaCuentaAtras::alEstado, VistaCuentaAtras::enMarcha));
+        registrar(new EventoCliente(com.nova3.admin.eventos.carrera.Busqueda.ID, com.nova3.client.admin.eventos.carrera.VistaBusqueda::new,
+                com.nova3.client.admin.eventos.carrera.VistaBusqueda::alEstado, com.nova3.client.admin.eventos.carrera.VistaBusqueda::enMarcha));
+        registrar(new EventoCliente(com.nova3.admin.eventos.carrera.Carrera.ID, com.nova3.client.admin.eventos.carrera.VistaCarrera::new,
+                com.nova3.client.admin.eventos.carrera.VistaCarrera::alEstado, com.nova3.client.admin.eventos.carrera.VistaCarrera::enMarcha));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> tics++);
         PanelCliente.alRecibir(Panel.EVENTOS, "estado", b -> {

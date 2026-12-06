@@ -1,0 +1,136 @@
+{
+ "parent": "minecraft:block/block",
+ "textures": {
+  "particle": "minecraft:block/spruce_planks",
+  "cuerpo": "minecraft:block/spruce_planks",
+  "tapa": "minecraft:block/stripped_spruce_log",
+  "oro": "minecraft:block/gold_block"
+ },
+ "elements": [
+  {
+   "from": [
+    1,
+    0,
+    1
+   ],
+   "to": [
+    15,
+    9,
+    15
+   ],
+   "faces": {
+    "north": {
+     "texture": "#cuerpo"
+    },
+    "south": {
+     "texture": "#cuerpo"
+    },
+    "east": {
+     "texture": "#cuerpo"
+    },
+    "west": {
+     "texture": "#cuerpo"
+    },
+    "up": {
+     "texture": "#cuerpo"
+    },
+    "down": {
+     "texture": "#cuerpo"
+    }
+   }
+  },
+  {
+   "from": [
+    0.5,
+    9,
+    0.5
+   ],
+   "to": [
+    15.5,
+    11,
+    15.5
+   ],
+   "faces": {
+    "north": {
+     "texture": "#oro"
+    },
+    "south": {
+     "texture": "#oro"
+    },
+    "east": {
+     "texture": "#oro"
+    },
+    "west": {
+     "texture": "#oro"
+    },
+    "up": {
+     "texture": "#oro"
+    },
+    "down": {
+     "texture": "#oro"
+    }
+   }
+  },
+  {
+   "from": [
+    1,
+    11,
+    1
+   ],
+   "to": [
+    15,
+    14,
+    15
+   ],
+   "faces": {
+    "north": {
+     "texture": "#tapa"
+    },
+    "south": {
+     "texture": "#tapa"
+    },
+    "east": {
+     "texture": "#tapa"
+    },
+    "west": {
+     "texture": "#tapa"
+    },
+    "up": {
+     "texture": "#tapa"
+    },
+    "down": {
+     "texture": "#tapa"
+    }
+   }
+  },
+  {
+   "from": [
+    7,
+    6,
+    0
+   ],
+   "to": [
+    9,
+    10,
+    0.5
+   ],
+   "faces": {
+    "north": {
+     "texture": "#oro"
+    },
+    "east": {
+     "texture": "#oro"
+    },
+    "west": {
+     "texture": "#oro"
+    },
+    "up": {
+     "texture": "#oro"
+    },
+    "down": {
+     "texture": "#oro"
+    }
+   }
+  }
+ ]
+}

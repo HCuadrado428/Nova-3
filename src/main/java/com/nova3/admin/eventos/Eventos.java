@@ -106,6 +106,9 @@ public final class Eventos {
         registrar(new Aviso());
         registrar(CuentaAtras.EVENTO);
         CuentaAtras.EVENTO.alRegistrar();
+        registrar(com.nova3.admin.eventos.carrera.Busqueda.EVENTO);
+        registrar(com.nova3.admin.eventos.carrera.Carrera.EVENTO);
+        com.nova3.admin.eventos.carrera.Competiciones.registrar();
 
         PanelRed.alRecibir(Panel.EVENTOS, "lanzar", (j, b) -> {
             String id = b.readUtf(PanelRed.MAX_NOMBRE);
