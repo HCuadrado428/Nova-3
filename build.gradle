@@ -8,6 +8,14 @@ repositories {
 	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
 	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
 	// for more information about repositories.
+	// Simple Voice Chat: solo su API, para compilar el enganche de las llamadas (el mod en sí es opcional)
+	maven {
+		name = "henkelmax"
+		url = "https://maven.maxhenkel.de/repository/public"
+		content {
+			includeGroup("de.maxhenkel.voicechat")
+		}
+	}
 }
 
 base {
@@ -57,6 +65,9 @@ dependencies {
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// la API de Simple Voice Chat: no va en el jar; si el chat de voz no está instalado, el plugin nunca se carga
+	compileOnly "de.maxhenkel.voicechat:voicechat-api:${project.voicechat_api_version}"
 }
 
 processResources {

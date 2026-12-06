@@ -428,5 +428,9 @@
   "movil.nova3.fotos.video": "Video",
   "movil.nova3.fotos.borrar_pregunta.video": "Delete this video?",
   "movil.nova3.fotos.video_no": "Can't play this video now",
-  "movil.nova3.camara.error.lento": "Video too heavy"
+  "movil.nova3.camara.error.lento": "Video too heavy",
+  "subtitles.nova3.movil_tono": "Phone rings",
+  "subtitles.nova3.movil_espera": "Ringback tone",
+  "subtitles.nova3.movil_colgar": "Call ended",
+  "movil.nova3.app.llamadas": "Phone"
 }

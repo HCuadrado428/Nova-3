@@ -428,5 +428,9 @@
   "movil.nova3.fotos.video": "Vídeo",
   "movil.nova3.fotos.borrar_pregunta.video": "¿Borrar este vídeo?",
   "movil.nova3.fotos.video_no": "No se puede ver el vídeo ahora",
-  "movil.nova3.camara.error.lento": "Vídeo demasiado pesado"
+  "movil.nova3.camara.error.lento": "Vídeo demasiado pesado",
+  "subtitles.nova3.movil_tono": "Suena un móvil",
+  "subtitles.nova3.movil_espera": "Tono de llamada",
+  "subtitles.nova3.movil_colgar": "Llamada terminada",
+  "movil.nova3.app.llamadas": "Teléfono"
 }

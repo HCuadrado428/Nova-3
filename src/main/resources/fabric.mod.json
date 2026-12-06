@@ -18,6 +18,9 @@
 		],
 		"client": [
 			"com.nova3.client.Nova3Cliente"
+		],
+		"voicechat": [
+			"com.nova3.movil.llamadas.voz.PluginVoz"
 		]
 	},
 	"mixins": [
@@ -36,5 +39,8 @@
 		"minecraft": "~1.20.1",
 		"java": ">=17",
 		"fabric-api": "*"
+	},
+	"suggests": {
+		"voicechat": "*"
 	}
 }
