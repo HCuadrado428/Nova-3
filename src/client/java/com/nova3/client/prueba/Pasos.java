@@ -1977,10 +1977,16 @@ final class Pasos {
     /** Prepara delante del jugador columnas de colores (lo que se graba) y deja a Ana con móvil. */
     private static void escenarioVideo(ServerPlayer sp) {
         ServerLevel l = sp.serverLevel();
+        // la plataforma en el aire, por si los pasos de antes han dejado al jugador en otro sitio
+        sp.setGameMode(GameType.CREATIVE);
+        sp.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        sp.fallDistance = 0;
         BlockPos o = origen(sp);
-        for (int x = -10; x <= 10; x++)
-            for (int z = -12; z <= -1; z++)
+        for (int x = -12; x <= 12; x++)
+            for (int z = -12; z <= 12; z++) {
+                l.setBlockAndUpdate(o.offset(x, -1, z), Blocks.SMOOTH_STONE.defaultBlockState());
                 for (int y = 0; y < 7; y++) l.setBlockAndUpdate(o.offset(x, y, z), Blocks.AIR.defaultBlockState());
+            }
         net.minecraft.world.level.block.Block[] lanas = {Blocks.RED_WOOL, Blocks.ORANGE_WOOL, Blocks.YELLOW_WOOL, Blocks.LIME_WOOL,
                 Blocks.CYAN_WOOL, Blocks.LIGHT_BLUE_WOOL, Blocks.BLUE_WOOL, Blocks.PURPLE_WOOL, Blocks.MAGENTA_WOOL, Blocks.PINK_WOOL,
                 Blocks.WHITE_WOOL, Blocks.BLACK_WOOL, Blocks.GREEN_WOOL, Blocks.BROWN_WOOL};
