@@ -106,6 +106,9 @@ final class PasosCompeticion {
                         l.setBlockAndUpdate(origen.offset(x, -1, z), Blocks.SMOOTH_STONE.defaultBlockState());
                         for (int y = 0; y < 6; y++) l.setBlockAndUpdate(origen.offset(x, y, z), Blocks.AIR.defaultBlockState());
                     }
+                // las flores de pasos anteriores que se han caído al quitar la hierba: fuera, que no se recojan por el camino
+                for (net.minecraft.world.entity.item.ItemEntity e : l.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                        new net.minecraft.world.phys.AABB(origen).inflate(24.0D))) e.discard();
                 Busqueda.EVENTO.alCerrar(sp.server);
                 Carrera.EVENTO.alCerrar(sp.server);
                 DatosCompeticion.de(sp.server).vaciar();
