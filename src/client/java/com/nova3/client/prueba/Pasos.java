@@ -1855,7 +1855,14 @@ final class Pasos {
         });
         paso("220_palo_en_la_mano", 20, () -> PruebaCI.comprobar("no tengo el palo selfie en la mano",
                 mc.player.getMainHandItem().is(com.nova3.movil.fotos.PaloSelfie.PALO)));
-        paso("221_palo_en_la_mano_tercera", 30, () -> mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
+        // de frente, con las columnas detrás
+        paso("221_palo_en_la_mano_tercera", 30, () -> {
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            enServidor(sp -> {
+                BlockPos o = origenSelfie;
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() - 1.5D, 20.0F, 0.0F);
+            });
+        });
         paso("222_palo_inventario", 20, () -> {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             mc.setScreen(new InventoryScreen(mc.player));

@@ -36,8 +36,10 @@ import org.joml.Vector3f;
  * móvil: el mismo encuadre del selfie ({@link EncuadreSelfie}), a la distancia elegida con la rueda (la propia) o a la
  * del palo de siempre (la de los demás, que no se reparte). El móvil se pone de forma que su cámara de delante quede
  * justo ahí, y el palo se engancha por detrás del móvil, un poco por debajo de la cámara (por eso, visto desde ella,
- * el palo entra por abajo). Todo se pasa al espacio del modelo del jugador, el brazo se apunta a la punta del palo y
- * la capa ({@link Capa}) dibuja desde la mano hasta la punta: el mango, tres tramos cada vez más finos y, a los demás,
+ * el palo entra por abajo). Todo se pasa al espacio del modelo del jugador. El brazo no apunta a la punta, sino algo por
+ * debajo y hacia fuera ({@link #BRAZO_BAJA}, {@link #BRAZO_FUERA}), con la muñeca doblada: así, visto desde el móvil, el
+ * puño queda junto al hombro, por debajo de la cara, en vez de taparla. La capa ({@link Capa}) dibuja desde la mano
+ * hasta la punta: el mango, tres tramos cada vez más finos y, a los demás,
  * la pinza con el móvil. El largo sale solo: es lo que haya de la mano a la punta.
  */
 public final class PaloSelfieCliente {
@@ -53,6 +55,8 @@ public final class PaloSelfieCliente {
     static final double LENTE_ARRIBA = 6.0D / 16.0D * ESCALA_MOVIL * MODELO, LENTE_DELANTE = 0.6D / 16.0D * ESCALA_MOVIL * MODELO;
     /** Lo que hay de la pantalla del móvil a donde se engancha el palo, por detrás (bloques). */
     static final double PINZA_DETRAS = 0.04D;
+    /** Adónde apunta el brazo: lo que queda por debajo de la punta del palo y hacia fuera (bloques). */
+    static final double BRAZO_BAJA = 0.6D, BRAZO_FUERA = 0.35D;
 
     /** Lo calculado al posar al último jugador con palo (en el espacio de su modelo), para su capa. */
     record Pose(Player jugador, Vector3f punta, Vector3f movil, Vector3f adelante, Vector3f arriba, Quaternionf giro) {}
@@ -92,8 +96,11 @@ public final class PaloSelfieCliente {
         Vector3f puntaM = aModelo(j, parcial, cuerpo, punta), centroM = aModelo(j, parcial, cuerpo, centro);
         Vector3f adelanteM = direccion(cuerpo, adelante), arribaM = direccion(cuerpo, arriba);
 
-        // el brazo, del hombro hacia la punta (el brazo baja por su +Y: con xRot negativo se levanta hacia delante)
-        Vector3f dir = new Vector3f(puntaM).sub(brazo.x / 16.0F, brazo.y / 16.0F, brazo.z / 16.0F);
+        // el brazo, del hombro hacia algo por debajo y por fuera de la punta (el brazo baja por su +Y: con xRot
+        // negativo se levanta hacia delante)
+        double yaw = Math.toRadians(j.getViewYRot(parcial)), fuera = derecho ? BRAZO_FUERA : -BRAZO_FUERA;
+        Vec3 apunta = punta.add(-Math.cos(yaw) * fuera, -BRAZO_BAJA, -Math.sin(yaw) * fuera);
+        Vector3f dir = aModelo(j, parcial, cuerpo, apunta).sub(brazo.x / 16.0F, brazo.y / 16.0F, brazo.z / 16.0F);
         if (dir.lengthSquared() < 1.0E-6F) return false;
         dir.normalize();
         brazo.xRot = -(float) Math.acos(Mth.clamp(dir.y, -1.0F, 1.0F));
@@ -142,25 +149,26 @@ public final class PaloSelfieCliente {
             ModelPart brazo = derecho ? getParentModel().rightArm : getParentModel().leftArm;
             Matrix4f b = new Matrix4f().translate(brazo.x / 16.0F, brazo.y / 16.0F, brazo.z / 16.0F)
                     .rotateZYX(brazo.zRot, brazo.yRot, brazo.xRot);
-            // desde dentro del puño (en medio del brazo, a la altura de la muñeca) hasta la punta
-            Vector3f inicio = b.transformPosition(new Vector3f((derecho ? -0.75F : 0.75F) / 16.0F, 7.0F / 16.0F, 0.0F));
-            Vector3f eje = new Vector3f(p.punta()).sub(inicio);
-            float largo = eje.length();
-            if (largo < 0.3F) return;
-            eje.div(largo);
+            // desde el puño (el mango asoma un poco por debajo) hasta la punta
+            Vector3f puno = b.transformPosition(new Vector3f((derecho ? -0.75F : 0.75F) / 16.0F, 9.5F / 16.0F, 0.0F));
+            Vector3f eje = new Vector3f(p.punta()).sub(puno);
+            if (eje.length() < 0.3F) return;
+            eje.normalize();
+            Vector3f inicio = new Vector3f(puno).sub(new Vector3f(eje).mul(0.1F));
+            float largo = inicio.distance(p.punta());
 
             VertexConsumer vc = buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURA));
             PoseStack.Pose pose = ps.last();
             Vector3f ref = p.arriba();
             // el mango (sale un poco del puño) y tres tramos, cada uno más fino, con su anilla al empezar
             float mango = Math.min(0.42F, largo * 0.45F);
-            caja(vc, pose, punto(inicio, eje, 0.0F), punto(inicio, eje, mango), 0.045F, ref, U_MANGO, luz);
-            float[] radios = {0.032F, 0.026F, 0.02F};
+            caja(vc, pose, punto(inicio, eje, 0.0F), punto(inicio, eje, mango), 0.032F, ref, U_MANGO, luz);
+            float[] radios = {0.022F, 0.017F, 0.013F};
             float tramo = (largo - mango) / radios.length;
             for (int i = 0; i < radios.length; i++) {
                 float a = mango + i * tramo;
                 caja(vc, pose, punto(inicio, eje, a), punto(inicio, eje, a + tramo), radios[i], ref, U_METAL, luz);
-                caja(vc, pose, punto(inicio, eje, a), punto(inicio, eje, a + 0.035F), radios[i] + 0.009F, ref, U_ANILLA, luz);
+                caja(vc, pose, punto(inicio, eje, a), punto(inicio, eje, a + 0.03F), radios[i] + 0.006F, ref, U_ANILLA, luz);
             }
 
             // en mi propio selfie el móvil es la cámara: ni pinza ni móvil (se verían por dentro)
