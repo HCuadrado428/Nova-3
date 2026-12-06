@@ -15,7 +15,7 @@ import org.lwjgl.glfw.GLFW;
  * ve el mundo (no se copia nada). Se maneja como una mira: el ratón mueve la cabeza (sin puntero), clic izquierdo (o
  * Espacio) dispara, la rueda hace zoom, A/D (o las flechas) cambian el filtro, R pasa al selfie, G abre la galería y
  * el clic derecho (o Esc) sale. En el selfie la rueda acerca o aleja el móvil y P salta entre la mano y el palo (la
- * pastilla de arriba a la derecha dice cuál). Mientras se mantiene Alt, el puntero queda suelto y los botones dibujados (disparar,
+ * pastilla de arriba a la derecha dice cuál; sin palo selfie encima, P avisa de que hace falta). Mientras se mantiene Alt, el puntero queda suelto y los botones dibujados (disparar,
  * selfie, galería, flechas del filtro) se pueden pulsar con el ratón. El primer clic después de volver a la ventana
  * no dispara (es el que la devuelve al juego).
  */
@@ -152,7 +152,8 @@ public class VistaCamara extends Vista {
     /** Las líneas de la ayuda: en el selfie, con sus controles. */
     private static String[] lineasAyuda() {
         return CamaraCliente.selfie
-                ? new String[]{"movil.nova3.camara.ayuda1.selfie", "movil.nova3.camara.ayuda2.selfie", "movil.nova3.camara.ayuda3.selfie",
+                ? new String[]{"movil.nova3.camara.ayuda1.selfie", "movil.nova3.camara.ayuda2.selfie",
+                CamaraCliente.tienePalo() ? "movil.nova3.camara.ayuda3.selfie" : "movil.nova3.camara.ayuda3.selfie.sin_palo",
                 "movil.nova3.camara.ayuda3", "movil.nova3.camara.ayuda4"}
                 : new String[]{"movil.nova3.camara.ayuda1", "movil.nova3.camara.ayuda2", "movil.nova3.camara.ayuda3", "movil.nova3.camara.ayuda4"};
     }
@@ -238,7 +239,8 @@ public class VistaCamara extends Vista {
             String t = textoModo();
             int ancho = anchoModo(), x = W - 2 - ancho, y = yModo();
             Ui.redondo(g, x, y, ancho, 9, 4, 0x99000000);
-            Ui.miniCentrado(g, t, x + ancho / 2, y + 2, Ui.AMARILLO);
+            // sin palo selfie encima, «Mano» en gris: no se puede cambiar
+            Ui.miniCentrado(g, t, x + ancho / 2, y + 2, CamaraCliente.palo() || CamaraCliente.tienePalo() ? Ui.AMARILLO : Ui.TEXTO2);
             double fr = (CamaraCliente.distancia - CamaraCliente.DIST_MIN) / (CamaraCliente.DIST_MAX - CamaraCliente.DIST_MIN);
             Ui.rect(g, x + 2, y + 10, ancho - 4, 1, 0x80FFFFFF);
             Ui.rect(g, x + 2 + (int) Math.round(fr * (ancho - 6)), y + 9, 2, 3, Ui.AMARILLO);

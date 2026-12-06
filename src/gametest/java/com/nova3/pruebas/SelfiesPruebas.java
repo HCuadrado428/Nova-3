@@ -3,6 +3,7 @@ package com.nova3.pruebas;
 import com.mojang.authlib.GameProfile;
 import com.nova3.movil.Movil;
 import com.nova3.movil.chats.Agenda;
+import com.nova3.movil.fotos.PaloSelfie;
 import com.nova3.movil.fotos.Selfies;
 import com.nova3.movil.red.MovilRed;
 import io.netty.buffer.Unpooled;
@@ -30,12 +31,12 @@ import java.util.function.Function;
  */
 public class SelfiesPruebas implements FabricGameTest {
 
-    private static void comprobar(boolean condicion, String mensaje) {
+    static void comprobar(boolean condicion, String mensaje) {
         if (!condicion) throw new GameTestAssertException(mensaje);
     }
 
     /** Un jugador de mentira distinto para cada prueba, en esa posición, con móvil o sin él. */
-    private static ServerPlayer jugador(GameTestHelper h, String nombre, boolean conMovil, double x, double z) {
+    static ServerPlayer jugador(GameTestHelper h, String nombre, boolean conMovil, double x, double z) {
         ServerPlayer j = FakePlayer.get(h.getLevel(), new GameProfile(UUID.nameUUIDFromBytes(("selfie_" + nombre).getBytes()), nombre));
         j.getInventory().clearContent();
         if (conMovil) j.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
@@ -50,15 +51,15 @@ public class SelfiesPruebas implements FabricGameTest {
         return b;
     }
 
-    private static boolean pedir(ServerPlayer j, int modo) {
+    static boolean pedir(ServerPlayer j, int modo) {
         return MovilRed.despachar(j, "camara", "selfie", modo(modo));
     }
 
     /** Un «se está haciendo un selfie» recibido, leído como lo lee el cliente. */
-    private record Aviso(UUID para, UUID de, int modo) {}
+    record Aviso(UUID para, UUID de, int modo) {}
 
     /** Lo que manda el servidor mientras se hace eso. Solo cuenta los avisos de selfie (de la app cámara). */
-    private static List<Aviso> capturar(Runnable que) {
+    static List<Aviso> capturar(Runnable que) {
         List<Aviso> enviado = new ArrayList<>();
         BiConsumer<ServerPlayer, FriendlyByteBuf> antes = MovilRed.salida;
         MovilRed.salida = (quien, b) -> {
@@ -73,12 +74,12 @@ public class SelfiesPruebas implements FabricGameTest {
         return enviado;
     }
 
-    private static long para(List<Aviso> avisos, ServerPlayer j) {
+    static long para(List<Aviso> avisos, ServerPlayer j) {
         return avisos.stream().filter(a -> a.para().equals(j.getUUID())).count();
     }
 
     /** Prepara la prueba (quién está «en el mundo») y deja todo como estaba al acabar. */
-    private static void con(List<ServerPlayer> mundo, Runnable que) {
+    static void con(List<ServerPlayer> mundo, Runnable que) {
         Function<ServerPlayer, Collection<ServerPlayer>> antes = Selfies.candidatos;
         Selfies.reiniciar();
         MovilRed.nuevoSegundo();
@@ -94,7 +95,9 @@ public class SelfiesPruebas implements FabricGameTest {
 
     @GameTest(template = EMPTY_STRUCTURE)
     public void soloLoVeQuienEstaCerca(GameTestHelper h) {
-        ServerPlayer ana = jugador(h, "cerca_ana", true, 0, 0), beto = jugador(h, "cerca_beto", false, 6, 3),
+        ServerPlayer ana = jugador(h, "cerca_ana", true, 0, 0);
+        ana.getInventory().setItem(1, new ItemStack(PaloSelfie.PALO));
+        ServerPlayer beto = jugador(h, "cerca_beto", false, 6, 3),
                 lejos = jugador(h, "cerca_lejos", true, Selfies.RADIO + 20, 0);
         con(List.of(ana, beto, lejos), () -> {
             comprobar(pedir(ana, Selfies.MANO), "no se atiende el selfie de quien lleva móvil");
@@ -137,7 +140,9 @@ public class SelfiesPruebas implements FabricGameTest {
 
     @GameTest(template = EMPTY_STRUCTURE)
     public void noSePuedeAbusar(GameTestHelper h) {
-        ServerPlayer ana = jugador(h, "abuso_ana", true, 0, 0), sin = jugador(h, "abuso_sin", false, 1, 0),
+        ServerPlayer ana = jugador(h, "abuso_ana", true, 0, 0);
+        ana.getInventory().setItem(1, new ItemStack(PaloSelfie.PALO));
+        ServerPlayer sin = jugador(h, "abuso_sin", false, 1, 0),
                 beto = jugador(h, "abuso_beto", true, 2, 0);
         con(List.of(ana, sin, beto), () -> {
             // modos que no existen y quien no lleva móvil: nada

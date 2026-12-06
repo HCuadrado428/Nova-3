@@ -142,6 +142,7 @@ public final class Fotos {
 
         Subidas.registrar(CAMARA.id(), TIPO, Fotos::maxBytes, MS_ENTRE_FOTOS, Fotos::recibir);
         Selfies.registrar();
+        PaloSelfie.registrar();
         Movil.alEntrar(CAMARA.id(), j -> enviarEstado(j, CAMARA.id()));
         Movil.alEntrar(APP.id(), j -> enviarEstado(j, APP.id()));
         MovilRed.alRecibir(APP.id(), "pagina", (j, b) -> enviarPagina(j, b.readLong()));

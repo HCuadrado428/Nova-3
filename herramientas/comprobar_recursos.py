@@ -25,6 +25,8 @@ CLAVES = (
     + ["item.nova3.movil", "item.nova3.movil.ayuda1", "item.nova3.movil.ayuda2", "key.nova3.movil", "key.categories.nova3"]
     + [f"movil.nova3.luna{i}" for i in range(8)]
     + ["block.nova3.cajero", "movil.nova3.app.banco", "banco.nova3.miles"]
+    + ["item.nova3.palo_selfie", "item.nova3.palo_selfie.ayuda1", "item.nova3.palo_selfie.ayuda2",
+       "movil.nova3.camara.sin_palo", "movil.nova3.camara.ayuda3.selfie.sin_palo"]
 )
 
 fallos = []
@@ -122,6 +124,17 @@ def comprobar_movil():
         leer(DATA / "recipes" / f"{receta}.json")
 
 
+def comprobar_palo_selfie():
+    comprobar_modelo("nova3:item/palo_selfie", set())
+    if not (ASSETS / "textures" / "item" / "palo_selfie.png").is_file():
+        fallo("falta textures/item/palo_selfie.png")
+    if not (ASSETS / "textures" / "entity" / "palo_selfie.png").is_file():
+        fallo("falta textures/entity/palo_selfie.png")
+    receta = leer(DATA / "recipes" / "palo_selfie.json")
+    if receta is not None and receta.get("result", {}).get("item") != "nova3:palo_selfie":
+        fallo("recipes/palo_selfie.json: tiene que dar nova3:palo_selfie")
+
+
 def comprobar_cajero():
     visto = set()
     estados = leer(ASSETS / "blockstates" / "cajero.json")
@@ -178,6 +191,7 @@ def main():
     for n in PELUCHES:
         comprobar_peluche(n)
     comprobar_movil()
+    comprobar_palo_selfie()
     comprobar_cajero()
     comprobar_sonidos()
     comprobar_idiomas()

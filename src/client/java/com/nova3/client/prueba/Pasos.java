@@ -43,6 +43,7 @@ final class Pasos {
         banco();
         camara();
         selfie();
+        paloSelfie();
         minegram();
         mapa();
         mapaRevision();
@@ -1725,6 +1726,8 @@ final class Pasos {
                 BlockPos o = origen(sp);
                 origenSelfie = o;
                 sp.getInventory().setItem(0, movilRosa());
+                // el palo selfie, para poder pasar al palo con P
+                sp.getInventory().setItem(1, new ItemStack(com.nova3.movil.fotos.PaloSelfie.PALO));
                 sp.getInventory().selected = 0;
                 sp.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
                 sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() - 1.5D, 0.0F, 0.0F);
@@ -1823,6 +1826,131 @@ final class Pasos {
             com.nova3.client.movil.fotos.SelfiesCliente.recibir(beto, com.nova3.movil.fotos.Selfies.NADA);
             mc.level.removeEntity(900007, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
             mc.level.removeEntity(900008, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            mc.options.hideGui = false;
+            enServidor(sp -> {
+                BlockPos o = origenSelfie;
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 180.0F, 8.0F);
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ el palo selfie (capturas 220 a 239)
+
+    private static void paloSelfie() {
+        Minecraft mc = Minecraft.getInstance();
+        final java.util.UUID beto = persona("Beto"), cris = persona("Cris");
+        // el objeto en la mano, en primera persona y en tercera, y su icono en el inventario
+        sin("palo_preparar", 20, () -> {
+            mc.setScreen(null);
+            mc.player.getInventory().selected = 1;
+            enServidor(sp -> {
+                BlockPos o = origenSelfie;
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, movilRosa());
+                sp.getInventory().setItem(1, new ItemStack(com.nova3.movil.fotos.PaloSelfie.PALO));
+                sp.getInventory().selected = 1;
+                // mirando a las columnas de colores
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() - 1.5D, 180.0F, 10.0F);
+            });
+        });
+        paso("220_palo_en_la_mano", 20, () -> PruebaCI.comprobar("no tengo el palo selfie en la mano",
+                mc.player.getMainHandItem().is(com.nova3.movil.fotos.PaloSelfie.PALO)));
+        paso("221_palo_en_la_mano_tercera", 30, () -> mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
+        paso("222_palo_inventario", 20, () -> {
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            mc.setScreen(new InventoryScreen(mc.player));
+        });
+
+        // sin palo: la ayuda dice que hace falta, P avisa y la rueda no pasa de la mano
+        sin("palo_quitar", 20, () -> {
+            mc.setScreen(null);
+            mc.player.getInventory().selected = 0;
+            enServidor(sp -> {
+                BlockPos o = origenSelfie;
+                sp.getInventory().setItem(1, ItemStack.EMPTY);
+                sp.getInventory().selected = 0;
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() - 1.5D, 0.0F, 0.0F);
+            });
+        });
+        paso("223_selfie_sin_palo", 40, () -> {
+            PruebaCI.comprobar("el cliente cree que llevo un palo selfie", !com.nova3.client.movil.fotos.CamaraCliente.tienePalo());
+            com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
+            abrirApp("camara");
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0);
+        });
+        paso("224_selfie_sin_palo_p", 20, () -> {
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0);
+            PruebaCI.comprobar("sin palo, P pasa al palo", com.nova3.client.movil.fotos.CamaraCliente.modoSelfie() == com.nova3.movil.fotos.Selfies.MANO);
+            for (int i = 0; i < 8; i++) pantallaMovil().mouseScrolled(0, 0, -1);
+            PruebaCI.comprobar("sin palo, la rueda aleja el móvil hasta " + com.nova3.client.movil.fotos.CamaraCliente.distancia,
+                    com.nova3.client.movil.fotos.CamaraCliente.distancia <= com.nova3.client.movil.fotos.CamaraCliente.DIST_MAX_MANO + 1.0E-6D
+                            && com.nova3.client.movil.fotos.CamaraCliente.modoSelfie() == com.nova3.movil.fotos.Selfies.MANO);
+            PruebaCI.comprobar("sin palo, P no avisa de que hace falta", com.nova3.client.movil.fotos.CamaraCliente.aviso.equals("movil.nova3.camara.sin_palo"));
+        });
+
+        // con el palo: se ve saliendo de la mano hacia la cámara, y la foto igual
+        sin("palo_dar", 60, () -> enServidor(sp -> sp.getInventory().setItem(1, new ItemStack(com.nova3.movil.fotos.PaloSelfie.PALO))));
+        paso("225_selfie_con_palo", 40, () -> {
+            PruebaCI.comprobar("el cliente no ve el palo que me ha dado el servidor", com.nova3.client.movil.fotos.CamaraCliente.tienePalo());
+            com.nova3.client.movil.fotos.CamaraCliente.distancia = com.nova3.client.movil.fotos.CamaraCliente.DIST_MANO;
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0);
+            PruebaCI.comprobar("con palo, P no pasa al palo", com.nova3.client.movil.fotos.CamaraCliente.modoSelfie() == com.nova3.movil.fotos.Selfies.PALO);
+        });
+        sin("palo_foto", 6, () -> pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE, 0, 0));
+        sin("palo_guardada", 80, () -> {
+        });
+        sin("palo_comprobar", 5, () -> {
+            PruebaCI.comprobar("el servidor no ha guardado el selfie con el palo selfie", com.nova3.client.movil.fotos.CamaraCliente.guardadas == 4);
+            comprobarUltimaFoto(10, "226_foto_selfie_con_palo", 10);
+        });
+        // lo más lejos: el palo entero estirado
+        paso("227_selfie_palo_largo", 30, () -> {
+            for (int i = 0; i < 8; i++) pantallaMovil().mouseScrolled(0, 0, -1);
+            PruebaCI.comprobar("con palo la rueda no llega a lo más lejos: " + com.nova3.client.movil.fotos.CamaraCliente.distancia,
+                    Math.abs(com.nova3.client.movil.fotos.CamaraCliente.distancia - com.nova3.client.movil.fotos.CamaraCliente.DIST_MAX) < 1.0E-6D);
+        });
+        // lo suelta con el palo puesto: vuelve a la mano y avisa
+        paso("228_selfie_palo_soltado", 30, () -> enServidor(sp -> sp.getInventory().setItem(1, ItemStack.EMPTY)));
+        sin("palo_soltado_comprobar", 2, () -> {
+            PruebaCI.comprobar("al soltar el palo sigue el selfie con palo", com.nova3.client.movil.fotos.CamaraCliente.modoSelfie() == com.nova3.movil.fotos.Selfies.MANO);
+            double d = camaraDelJuego().distanceTo(mc.player.getEyePosition(1.0F));
+            PruebaCI.comprobar("al soltar el palo la cámara sigue lejos: " + d, d < 1.4D);
+        });
+        sin("palo_salir", 10, () -> pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+
+        // vistos por otro: Beto (con una espada) y Cris (con su móvil rosa) con el palo, de frente, de lado y por detrás
+        sin("palo_otros_preparar", 20, () -> {
+            PruebaCI.comprobar("al salir del selfie no vuelve todo como estaba", mc.options.getCameraType() == CameraType.FIRST_PERSON
+                    && com.nova3.client.movil.fotos.CamaraCliente.modoSelfie() == com.nova3.movil.fotos.Selfies.NADA);
+            com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
+            mc.setScreen(null);
+            enServidor(sp -> {
+                BlockPos o = origenSelfie;
+                var d = com.nova3.movil.fotos.DatosFotos.de(sp.server);
+                com.nova3.movil.fotos.Fotos.borrar(sp, d.pagina(sp.getUUID(), Long.MAX_VALUE, 1).get(0).id);
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 0.0F, 8.0F);
+            });
+        });
+        paso("229_palo_visto_de_frente", 30, () -> {
+            mc.options.hideGui = true;
+            delante(900009, beto, "Beto", 0.9D).setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
+            delante(900010, cris, "Cris", -0.9D).setItemSlot(EquipmentSlot.MAINHAND, movilRosa());
+            com.nova3.client.movil.fotos.SelfiesCliente.recibir(beto, com.nova3.movil.fotos.Selfies.PALO);
+            com.nova3.client.movil.fotos.SelfiesCliente.recibir(cris, com.nova3.movil.fotos.Selfies.PALO);
+        });
+        paso("230_palo_visto_de_lado", 30, () -> enServidor(sp -> {
+            BlockPos o = origenSelfie;
+            sp.teleportTo(sp.serverLevel(), o.getX() + 4.5D, ALTURA, o.getZ() + 3.0D, 90.0F, 12.0F);
+        }));
+        paso("231_palo_visto_por_detras", 30, () -> enServidor(sp -> {
+            BlockPos o = origenSelfie;
+            sp.teleportTo(sp.serverLevel(), o.getX() + 2.0D, ALTURA + 0.5D, o.getZ() + 6.5D, 160.0F, 18.0F);
+        }));
+        sin("palo_fin", 5, () -> {
+            com.nova3.client.movil.fotos.SelfiesCliente.recibir(beto, com.nova3.movil.fotos.Selfies.NADA);
+            com.nova3.client.movil.fotos.SelfiesCliente.recibir(cris, com.nova3.movil.fotos.Selfies.NADA);
+            mc.level.removeEntity(900009, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            mc.level.removeEntity(900010, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
             mc.options.hideGui = false;
             enServidor(sp -> {
                 BlockPos o = origenSelfie;

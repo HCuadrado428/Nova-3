@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["N ", "S ", "SH"],
+  "key": {
+    "N": {"item": "minecraft:iron_nugget"},
+    "S": {"item": "minecraft:stick"},
+    "H": {"item": "minecraft:string"}
+  },
+  "result": {"item": "nova3:palo_selfie"}
+}

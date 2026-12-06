@@ -70,6 +70,13 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   se acerca). **P** alterna **mano** y **palo selfie** (más lejos y más alto, de cuerpo entero) y la **rueda** acerca
   o aleja el móvil. Se te ve con el brazo levantado y el móvil en la mano; el servidor se lo cuenta a quien está cerca
   (48 bloques, a los 24 más cercanos, como mucho 4 avisos por segundo) para que también lo vean.
+- **Palo selfie** (objeto, en la pestaña Nova 3): se fabrica con una pepita de hierro arriba, dos palos debajo en
+  columna y un hilo al lado del de abajo. Para el modo palo hay que **llevarlo encima** (inventario o mano secundaria,
+  como el móvil); sin él la ayuda lo dice, **P** avisa de que hace falta y la rueda no pasa de la distancia de la mano.
+  Si lo sueltas con el palo puesto, vuelves a la mano. Con el palo, te sale en la mano levantada, extendido hasta el
+  móvil, que va sujeto en la punta mirándote: en tu visor (y en la foto) entra por abajo hasta tu mano, y lo largo que
+  está depende de la rueda. Los demás te ven con el palo y tu móvil en la punta (a ellos les sale siempre del largo
+  normal). El servidor no reparte la pose del palo de quien no lo lleva: la cambia por la de la mano.
 - **La foto** se hace como F2: es la imagen final de un fotograma en el que no se dibujan ni el móvil ni el HUD, y en
   el que el mundo lleva el zoom justo para que el encuadre del visor ocupe toda la altura de la ventana (se mantiene
   unos fotogramas bajo el destello antes de leerla). Sale en 3:4, a la resolución de tu pantalla (hasta 1280 px), con el

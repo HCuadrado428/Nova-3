@@ -27,8 +27,10 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
  * <p><b>El selfie</b> sale del móvil que el jugador sostiene: la cámara se pone delante de su cara, a la distancia del
  * brazo ({@link #DIST_MANO}) o del palo ({@link #DIST_PALO}), mirándole ({@link EncuadreSelfie}), con un gran angular
  * fijo ({@link #FOV_SELFIE}), y el jugador se dibuja con el brazo levantado y el móvil en la mano
- * ({@link SelfiesCliente}). La rueda acerca o aleja el móvil; P salta entre mano y palo. Por debajo es la vista
- * frontal en tercera persona de vanilla, con la cámara cambiada de sitio.
+ * ({@link SelfiesCliente}). La rueda acerca o aleja el móvil; P salta entre mano y palo. El palo hay que llevarlo
+ * encima ({@link com.nova3.movil.fotos.PaloSelfie}): sin él la rueda no pasa de {@link #DIST_MAX_MANO} y, si se suelta
+ * con el palo puesto, se vuelve a la mano. Por debajo es la vista frontal en tercera persona de vanilla, con la cámara
+ * cambiada de sitio.
  *
  * <p><b>La foto</b> se hace con el mismo mecanismo que F2: la imagen final del fotograma
  * ({@link Screenshot#takeScreenshot}). Al disparar se marca que el fotograma siguiente es «de foto»: en él el móvil no
@@ -72,6 +74,8 @@ public final class CamaraCliente {
     public static float zoom = 1F;
     /** Distancias del selfie: la más corta, con la mano, desde la que cuenta como palo, con el palo y la más larga. */
     public static final double DIST_MIN = 0.7D, DIST_MANO = 1.0D, DIST_CAMBIO = 1.45D, DIST_PALO = 2.1D, DIST_MAX = 2.65D;
+    /** Lo más lejos que llega el móvil sin palo selfie (antes de {@link #DIST_CAMBIO}). */
+    public static final double DIST_MAX_MANO = 1.3D;
     /** Lo que se acerca o aleja el móvil con cada paso de la rueda. */
     public static final double PASO_DISTANCIA = 0.15D;
     /** Lo que se ve de alto por el visor en el selfie (grados): la cámara de delante es un gran angular. */
@@ -109,6 +113,11 @@ public final class CamaraCliente {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (flash > 0) flash--;
             if (avisoTics > 0) avisoTics--;
+            // se ha soltado el palo con el palo puesto: con la mano
+            if (aplicado && selfie && palo() && !tienePalo()) {
+                distancia = DIST_MANO;
+                avisar("movil.nova3.camara.sin_palo", true);
+            }
             // la cámara ya no está a la vista: todo como estaba
             if (aplicado && !(mc.screen instanceof MovilScreen m && m.vista() instanceof VistaCamara)) restaurar();
         });
@@ -166,6 +175,12 @@ public final class CamaraCliente {
         return distancia >= DIST_CAMBIO;
     }
 
+    /** Si llevo un palo selfie encima (sin él, el selfie es solo con la mano). */
+    public static boolean tienePalo() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null && com.nova3.movil.fotos.PaloSelfie.lleva(mc.player);
+    }
+
     /** Cómo me estoy haciendo un selfie ahora: nada, con la mano o con el palo ({@link com.nova3.movil.fotos.Selfies}). */
     public static int modoSelfie() {
         if (!selfieActivo()) return com.nova3.movil.fotos.Selfies.NADA;
@@ -200,12 +215,18 @@ public final class CamaraCliente {
     /** En el selfie, la rueda: hacia arriba acerca el móvil (como el zoom), hacia abajo lo aleja. */
     public static void cambiarDistancia(double cuanto) {
         double d = distancia + (cuanto > 0 ? -PASO_DISTANCIA : PASO_DISTANCIA);
-        distancia = Math.max(DIST_MIN, Math.min(DIST_MAX, Math.round(d * 100.0D) / 100.0D));
+        double max = tienePalo() ? DIST_MAX : DIST_MAX_MANO;
+        distancia = Math.max(DIST_MIN, Math.min(max, Math.round(d * 100.0D) / 100.0D));
     }
 
-    /** Salta entre el selfie con la mano y con el palo. */
-    public static void alternarPalo() {
+    /** Salta entre el selfie con la mano y con el palo. Sin palo selfie encima, avisa de que hace falta. @return si ha cambiado */
+    public static boolean alternarPalo() {
+        if (!palo() && !tienePalo()) {
+            avisar("movil.nova3.camara.sin_palo", true);
+            return false;
+        }
         distancia = palo() ? DIST_MANO : DIST_PALO;
+        return true;
     }
 
     /** Cambia entre la cámara de atrás y la de delante (el selfie). */
