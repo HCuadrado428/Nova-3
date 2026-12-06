@@ -6,6 +6,7 @@ import com.nova3.admin.eventos.carrera.Carrera;
 import com.nova3.admin.eventos.carrera.Competicion;
 import com.nova3.admin.eventos.carrera.DatosCompeticion;
 import com.nova3.client.admin.PanelCliente;
+import com.nova3.config.Config;
 import com.nova3.client.admin.PanelScreen;
 import com.nova3.client.admin.eventos.VistaEventos;
 import com.nova3.client.admin.eventos.carrera.VistaBusqueda;
@@ -26,6 +27,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import static com.nova3.client.prueba.PruebaCI.enServidor;
 import static com.nova3.client.prueba.PruebaCI.paso;
@@ -80,11 +82,15 @@ final class PasosCompeticion {
         return (VistaEventos) ((PanelScreen) Minecraft.getInstance().screen).vista();
     }
 
-    /** Un paso del jugador por el servidor, sin teletransporte que cuente: unos pocos bloques, mirando hacia donde va. */
+    /**
+     * Un paso del jugador por el servidor, sin teletransporte que cuente: unos pocos bloques, mirando hacia donde va. Va
+     * por la conexión (como cuando el servidor corrige una posición), no por {@code teleportTo}, que el evento ve como
+     * teletransporte.
+     */
     private static void andar(double dx, double dz) {
         enServidor(sp -> {
             float giro = (float) (Math.toDegrees(Math.atan2(-dx, dz)));
-            sp.teleportTo(sp.serverLevel(), sp.getX() + dx, sp.getY(), sp.getZ() + dz, giro, 5.0F);
+            sp.connection.teleport(sp.getX() + dx, sp.getY(), sp.getZ() + dz, giro, 5.0F);
         });
     }
 
@@ -103,6 +109,8 @@ final class PasosCompeticion {
                 Busqueda.EVENTO.alCerrar(sp.server);
                 Carrera.EVENTO.alCerrar(sp.server);
                 DatosCompeticion.de(sp.server).vaciar();
+                // aquí solo juega el jugador de la prueba: que haya premio igual
+                Config.SERVIDOR.fijar("eventos.competir.min_participantes_premio", "1");
                 sp.setGameMode(GameType.CREATIVE);
                 sp.getInventory().clearContent();
                 mirar(sp, 20.0F);
@@ -115,7 +123,9 @@ final class PasosCompeticion {
             PruebaCI.comprobar("no se pone el primer cofre", Busqueda.EVENTO.poner(organizadorEn(sp, 0, -3)) == null);
             PruebaCI.comprobar("no se pone el segundo cofre", Busqueda.EVENTO.poner(organizadorEn(sp, 5, -9)) == null);
             cofreCerca = origen.offset(0, 0, -3);
-            PruebaCI.comprobar("el cofre no está donde tiene que estar", sp.serverLevel().getBlockState(cofreCerca).getBlock() == com.nova3.admin.eventos.carrera.Competiciones.COFRE);
+            // hasta el «¡Ya!» solo se apunta el sitio
+            PruebaCI.comprobar("el cofre está en el mundo antes de la búsqueda", sp.serverLevel().getBlockState(cofreCerca).isAir()
+                    && DatosCompeticion.de(sp.server).cofre(new DatosCompeticion.Sitio(sp.serverLevel().dimension(), cofreCerca)) != null);
         }));
         paso("301_busqueda_cofres", 15, () -> {
             PruebaCI.comprobar("el panel no ve los dos cofres", VistaBusqueda.ESTADO.marcas.size() == 2);
@@ -135,7 +145,16 @@ final class PasosCompeticion {
             enServidor(sp -> {
                 sp.setGameMode(GameType.SURVIVAL);
                 mirar(sp, 20.0F);
-                String mal = Busqueda.EVENTO.lanzar(organizador(sp), lanzar(5, true, "minecraft:diamond", 3, 250));
+                // el jugador de la prueba es op (y los ops no juegan a la búsqueda): aquí, por esta vez, sí
+                Predicate<ServerPlayer> antes = Busqueda.veLosCofres;
+                Busqueda.veLosCofres = j -> false;
+                String mal;
+                try {
+                    // el organizador no es op: premio en objetos, sin dinero
+                    mal = Busqueda.EVENTO.lanzar(organizador(sp), lanzar(5, true, "minecraft:diamond", 3, 0));
+                } finally {
+                    Busqueda.veLosCofres = antes;
+                }
                 PruebaCI.comprobar("no se lanza la búsqueda: " + mal, mal == null && Busqueda.EVENTO.participa(sp.getUUID()));
             });
         });
@@ -147,6 +166,7 @@ final class PasosCompeticion {
             mc.setScreen(null);
             enServidor(sp -> {
                 PruebaCI.comprobar("la búsqueda no está en marcha", Busqueda.EVENTO.fase() == Competicion.Fase.MARCHA);
+                PruebaCI.comprobar("el cofre no aparece al «¡Ya!»", sp.serverLevel().getBlockState(cofreCerca).getBlock() == com.nova3.admin.eventos.carrera.Competiciones.COFRE);
                 ServerLevel l = sp.serverLevel();
                 l.getBlockState(cofreCerca).use(l, sp, InteractionHand.MAIN_HAND,
                         new BlockHitResult(Vec3.atCenterOf(cofreCerca), Direction.SOUTH, cofreCerca, false));
@@ -170,7 +190,7 @@ final class PasosCompeticion {
         sin("carrera_lanzar", 2, () -> {
             mc.setScreen(null);
             enServidor(sp -> {
-                String mal = Carrera.EVENTO.lanzar(organizador(sp), lanzar(5, true, "minecraft:emerald", 2, 100));
+                String mal = Carrera.EVENTO.lanzar(organizador(sp), lanzar(5, true, "minecraft:emerald", 2, 0));
                 PruebaCI.comprobar("no se lanza la carrera: " + mal, mal == null && Carrera.EVENTO.participa(sp.getUUID()));
             });
         });
@@ -183,7 +203,7 @@ final class PasosCompeticion {
             PruebaCI.comprobar("no cuenta el punto", Carrera.EVENTO.progreso(sp.getUUID()) == 2);
             // se gira hacia la meta (sin moverse), para que se vea su haz
             double dx = origen.getX() + 6.5D - sp.getX(), dz = origen.getZ() - 11.5D - sp.getZ();
-            sp.teleportTo(sp.serverLevel(), sp.getX(), sp.getY(), sp.getZ(), (float) Math.toDegrees(Math.atan2(-dx, dz)), 0.0F);
+            sp.connection.teleport(sp.getX(), sp.getY(), sp.getZ(), (float) Math.toDegrees(Math.atan2(-dx, dz)), 0.0F);
         }));
         for (int i = 0; i < 4; i++) sin("carrera_meta_" + i, 3, () -> andar(3.0D, -1.0D));
         paso("314_carrera_ganador", 12, () -> enServidor(sp -> PruebaCI.comprobar("no gana la carrera",
@@ -199,6 +219,7 @@ final class PasosCompeticion {
                 Carrera.EVENTO.borrar(organizador(sp));
                 Busqueda.EVENTO.alCerrar(sp.server);
                 Carrera.EVENTO.alCerrar(sp.server);
+                Config.SERVIDOR.fijar("eventos.competir.min_participantes_premio", "3");
                 sp.getInventory().clearContent();
                 sp.setGameMode(GameType.CREATIVE);
                 mirar(sp, 20.0F);

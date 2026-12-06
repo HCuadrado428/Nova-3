@@ -9,8 +9,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 /**
  * El premio de un puesto: unos cuantos objetos de la lista permitida y/o dinero del banco. Lo que manda el panel se
@@ -22,7 +24,10 @@ public record Premio(Item objeto, int cantidad, long dinero) {
     public static final Premio NADA = new Premio(Items.AIR, 0, 0);
 
     static final String PERMITIDOS = "eventos.competir.premios", MAX_OBJETOS = "eventos.competir.max_objetos",
-            MAX_DINERO = "eventos.competir.max_dinero";
+            MAX_DINERO = "eventos.competir.max_dinero", MIN_PARTICIPANTES = "eventos.competir.min_participantes_premio",
+            MAX_DINERO_DIA = "eventos.competir.max_dinero_dia";
+    /** El día de hoy (para el tope diario de dinero). Solo se cambia en las pruebas. */
+    public static LongSupplier hoy = () -> LocalDate.now().toEpochDay();
     /** Los objetos que se pueden dar si no se dice otra cosa. */
     public static final String PERMITIDOS_BASE = "minecraft:diamond, minecraft:emerald, minecraft:gold_ingot, minecraft:iron_ingot, "
             + "minecraft:golden_apple, minecraft:cookie, minecraft:cake, minecraft:experience_bottle, minecraft:name_tag, minecraft:firework_rocket";
@@ -32,7 +37,19 @@ public record Premio(Item objeto, int cantidad, long dinero) {
     static void alRegistrar() {
         Config.SERVIDOR.definirTexto(PERMITIDOS, PERMITIDOS_BASE, "Búsqueda y carrera: los objetos que se pueden dar de premio, separados por comas");
         Config.SERVIDOR.definirEntero(MAX_OBJETOS, 16, 1, 64, "Búsqueda y carrera: cuántos objetos se pueden dar como mucho a cada puesto");
-        Config.SERVIDOR.definirEntero(MAX_DINERO, 1000, 0, 1_000_000, "Búsqueda y carrera: cuánto dinero del banco se puede dar como mucho a cada puesto");
+        Config.SERVIDOR.definirEntero(MAX_DINERO, 1000, 0, 1_000_000, "Búsqueda y carrera: cuánto dinero del banco se puede dar como mucho a cada puesto (solo un op puede dar dinero)");
+        Config.SERVIDOR.definirEntero(MIN_PARTICIPANTES, 3, 1, 100,
+                "Búsqueda y carrera: con menos participantes que estos se juega, pero sin premios (para que no se los den entre dos)");
+        Config.SERVIDOR.definirEntero(MAX_DINERO_DIA, 3000, 0, 10_000_000,
+                "Búsqueda y carrera: cuánto dinero de premio puede repartir como mucho cada op al día, sumando todos sus eventos");
+    }
+
+    public static int minParticipantes() {
+        return Config.SERVIDOR.entero(MIN_PARTICIPANTES);
+    }
+
+    public static int maxDineroDia() {
+        return Config.SERVIDOR.entero(MAX_DINERO_DIA);
     }
 
     public boolean vacio() {
@@ -91,18 +108,23 @@ public record Premio(Item objeto, int cantidad, long dinero) {
     /**
      * Se lo da a ese jugador: los objetos, al inventario (lo que no quepa, a sus pies) y el dinero, al banco, con quien
      * lanzó el evento como autor. Todo queda en el registro.
+     *
+     * @return el dinero que se ha ingresado de verdad (0 si no había o no se ha podido)
      */
-    void entregar(ServerPlayer j, String evento, int puesto, String autor) {
-        if (vacio()) return;
+    public long entregar(ServerPlayer j, String evento, int puesto, String autor) {
+        if (vacio()) return 0;
         int quedan = objeto == Items.AIR ? 0 : cantidad;
         while (quedan > 0) {
             int n = Math.min(quedan, objeto.getMaxStackSize());
             ItemStack pila = new ItemStack(objeto, n);
-            if (!j.getInventory().add(pila) && !pila.isEmpty()) j.drop(pila, false);
+            // «add» mete lo que quepa (y dice true aunque no quepa todo): lo que sobra se queda en la pila
+            j.getInventory().add(pila);
+            if (!pila.isEmpty()) j.drop(pila, false);
             quedan -= n;
         }
         boolean pagado = dinero <= 0 || Banco.mover(j.server, j.getUUID(), dinero, "Premio: " + evento + " " + puesto + "º", autor);
         Competicion.registro.accept("Evento: premio del " + puesto + "º puesto de " + evento + " para " + j.getGameProfile().getName()
                 + ": " + texto() + " (lo lanzó " + autor + ")" + (pagado ? "" : ". El dinero NO se ha podido ingresar"));
+        return pagado ? Math.max(0, dinero) : 0;
     }
 }

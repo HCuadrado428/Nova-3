@@ -9,9 +9,11 @@ import com.nova3.config.Config;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerBossEvent;
@@ -39,9 +41,14 @@ import java.util.function.Consumer;
  *
  * <p><b>Quién participa:</b> los conectados en el momento de lanzarla que no están en vanish, ni en creativo ni en
  * espectador, menos quien la lanza (hace de árbitro y conoce el terreno: tampoco puede darse premios a sí mismo). Quien
- * entra después no participa. Durante el evento queda fuera quien entra en vanish, se pone en creativo o espectador o
- * se teletransporta: un salto de más de {@link #SALTO} bloques de un tic al siguiente (en la carrera, también cambiar de
- * dimensión o reaparecer al morir). Todo lo mira el servidor con la posición que él tiene de cada jugador.
+ * entra después no participa. Durante el evento queda fuera quien entra en vanish, se pone en creativo o espectador,
+ * se teletransporta (lo avisan los propios teletransportes del juego: comandos, perlas, fruta coral; ver
+ * {@link #teletransportado}), quien lleva más de {@link #AUSENCIA} tics desconectado (aunque vuelva luego) y, en la
+ * carrera, quien cambia de dimensión o muere. Por si algo se escapa, un salto de más de {@link #SALTO} bloques de un tic
+ * al siguiente también cuenta como teletransporte.
+ *
+ * <p><b>Premios:</b> el dinero solo lo puede poner un op, cada op tiene un tope de dinero de premio al día, y con menos
+ * de {@link Premio#minParticipantes()} participantes se juega sin premios (así no se los dan entre dos).
  *
  * <p>Solo puede haber una de las dos en marcha a la vez, y entre una y la siguiente del mismo tipo hay una espera
  * (configurable), como con la piñata.
@@ -52,8 +59,19 @@ public abstract class Competicion implements Evento {
 
     /** Tics de la cuenta del principio: dos segundos con el título y luego 3, 2, 1. */
     public static final int CUENTA = 100;
-    /** Lo más que se puede mover alguien de un tic al siguiente sin que cuente como teletransporte. */
-    public static final double SALTO = 10.0D;
+    /**
+     * La red de seguridad: lo más que se puede mover alguien de un tic al siguiente sin que cuente como teletransporte.
+     * Muy alto a propósito (con élitros y cohetes no se pasa de 4 o 5 por tic, y con lag llegan varios tics juntos): lo
+     * que de verdad mira los teletransportes son los avisos del juego ({@link #teletransportado}).
+     */
+    public static final double SALTO = 100.0D;
+    /** Tics desconectado tras los que se queda fuera (un minuto). */
+    public static final int AUSENCIA = 1200;
+    /** Cada cuántos tics salen los marcadores, cuántas alturas tiene un haz y hasta dónde se mandan. */
+    public static final int CADA_MARCA = 20, ALTURAS = 10;
+    public static final double LEJOS = 160.0D, SIN_FORZAR = 32.0D;
+    /** Lo que se deja libre alrededor de los ojos de quien está encima de una marca (abajo y arriba). */
+    public static final double LIBRE_ABAJO = 1.5D, LIBRE_ARRIBA = 2.0D;
     /** Qué es cada marca. */
     public static final int SALIDA = 0, PUNTO = 1, META = 2, COFRE = 3;
 
@@ -63,6 +81,8 @@ public abstract class Competicion implements Evento {
     public static Consumer<String> registro = linea -> Nova3.LOG.info(linea);
 
     private static final List<Competicion> TODAS = new ArrayList<>();
+    /** A quien está llevando el propio evento (a la salida): ese teletransporte no cuenta. */
+    private static ServerPlayer llevando;
 
     /** Uno del podio: quién y cuánto ha tardado desde el «¡Ya!». */
     public record Puesto(UUID id, String nombre, int tics) {}
@@ -83,6 +103,10 @@ public abstract class Competicion implements Evento {
         int progreso;
         /** Ya ha llegado (carrera) o ya ha encontrado un cofre (búsqueda). */
         boolean ganado;
+        /** Tics seguidos desconectado. */
+        int ausente;
+        /** Ha quedado fuera estando desconectado: se le dice al volver. */
+        boolean avisar;
 
         Participante(ServerPlayer j) {
             id = j.getUUID();
@@ -110,6 +134,8 @@ public abstract class Competicion implements Evento {
     protected final Map<UUID, Participante> participantes = new LinkedHashMap<>();
     protected final List<Puesto> podio = new ArrayList<>();
     private ServerBossEvent barra;
+    /** Cuenta los tics de este evento (para los marcadores y la barra), con o sin evento en marcha. */
+    private int pulso;
 
     protected Competicion() {
         TODAS.add(this);
@@ -123,8 +149,8 @@ public abstract class Competicion implements Evento {
     /** Lo que tiene que estar preparado para lanzarla. @return null si está todo; si no, la clave del motivo */
     protected abstract String preparar(MinecraftServer s);
 
-    /** Si ese jugador, además de lo de siempre, puede participar. */
-    protected boolean puedeParticipar(ServerPlayer j) {
+    /** Si ese jugador, además de lo de siempre, puede participar (con la opción del lanzamiento). */
+    protected boolean puedeParticipar(ServerPlayer j, boolean opcion) {
         return true;
     }
 
@@ -134,8 +160,14 @@ public abstract class Competicion implements Evento {
     /** Cada tic de la cuenta del principio, por cada participante conectado. */
     protected void alContar(MinecraftServer s, Participante p, ServerPlayer j) {}
 
-    /** Un participante se ha movido de {@code antes} a donde está ahora (solo con el evento en marcha). */
-    protected void moverse(MinecraftServer s, Participante p, ServerPlayer j, Vec3 antes) {}
+    /** Un participante que se ha movido en este tic: de {@code antes} a donde está ahora. */
+    protected record Movido(Participante p, ServerPlayer j, Vec3 antes) {}
+
+    /** Los participantes que se han movido en este tic (solo con el evento en marcha y en la misma dimensión). */
+    protected void moverse(MinecraftServer s, List<Movido> movidos) {}
+
+    /** Justo al «¡Ya!», antes de avisar a nadie. */
+    protected void alSalir(MinecraftServer s) {}
 
     /** Cada tic con el evento en marcha, después de mirar a todos. */
     protected void enMarcha(MinecraftServer s) {}
@@ -240,19 +272,31 @@ public abstract class Competicion implements Evento {
         if (espera > 0) return "evento.nova3.competir.espera";
         if (minutos < 1 || minutos > maxMinutos()) return "evento.nova3.competir.minutos";
         Premio[] nuevos = new Premio[3];
+        long dineroTotal = 0;
+        boolean esOp = Panel.esOp.test(quien);
         for (int i = 0; i < 3; i++) {
             String mal = Premio.validar(ids[i], cantidades[i], dineros[i]);
             if (mal != null) return mal;
+            // un rango con la sección Eventos puede dar objetos; dinero (que sale de la nada), solo un op
+            if (dineros[i] > 0 && !esOp) return "evento.nova3.competir.premio_solo_op";
             nuevos[i] = Premio.de(ids[i], cantidades[i], dineros[i]);
+            dineroTotal += dineros[i];
         }
+        if (dineroTotal > 0 && DatosCompeticion.de(s).dineroHoy(quien.getUUID()) + dineroTotal > Premio.maxDineroDia())
+            return "evento.nova3.competir.premio_dia";
         String mal = preparar(s);
         if (mal != null) return mal;
 
         List<Participante> quienes = new ArrayList<>();
         for (ServerPlayer j : Eventos.conectados.apply(s))
             if (!j.getUUID().equals(quien.getUUID()) && !j.hasDisconnected() && j.isAlive() && !j.isSpectator() && !j.isCreative()
-                    && !Vanish.esta(j) && puedeParticipar(j)) quienes.add(new Participante(j));
+                    && !Vanish.esta(j) && puedeParticipar(j, opcion)) quienes.add(new Participante(j));
         if (quienes.isEmpty()) return "evento.nova3.competir.nadie";
+        // con muy poca gente se juega, pero sin premios: si no, dos amigos se los irían dando por turnos
+        boolean conPremio = false;
+        for (Premio p : nuevos) conPremio |= !p.vacio();
+        boolean sinPremios = conPremio && quienes.size() < Premio.minParticipantes();
+        if (sinPremios) nuevos = new Premio[]{Premio.NADA, Premio.NADA, Premio.NADA};
 
         participantes.clear();
         for (Participante p : quienes) participantes.put(p.id, p);
@@ -273,12 +317,17 @@ public abstract class Competicion implements Evento {
             barra.addPlayer(j);
             Eventos.titulo(j, titulo, sub, 10, 40, 10);
             j.sendSystemMessage(Component.translatable("evento.nova3." + id() + ".empieza", lanzador, minutos).withStyle(ChatFormatting.GOLD));
+            if (sinPremios)
+                j.sendSystemMessage(Component.translatable("evento.nova3.competir.sin_premios", Premio.minParticipantes()).withStyle(ChatFormatting.GRAY));
         }
+        if (sinPremios && !Eventos.conectados.apply(s).contains(quien))
+            quien.sendSystemMessage(Component.translatable("evento.nova3.competir.sin_premios", Premio.minParticipantes()).withStyle(ChatFormatting.GRAY));
         StringBuilder texto = new StringBuilder();
         for (int i = 0; i < 3; i++) texto.append(i == 0 ? "" : "; ").append(i + 1).append("º: ").append(premios[i].texto());
         List<String> nombres = quienes.stream().map(p -> p.nombre).toList();
         registro.accept("Evento: " + lanzador + " ha lanzado " + nombreRegistro() + " (" + minutos + " min). Participan: "
-                + String.join(", ", nombres) + ". Premios: " + texto);
+                + String.join(", ", nombres) + ". Premios: " + texto + (sinPremios ? " (sin premios: hay menos de " + Premio.minParticipantes()
+                + " participantes)" : ""));
         return null;
     }
 
@@ -316,7 +365,13 @@ public abstract class Competicion implements Evento {
                         .withStyle(i == 0 ? ChatFormatting.YELLOW : ChatFormatting.WHITE));
             if (podio.isEmpty()) resumen.add(Component.translatable("evento.nova3.competir.nadie_gana").withStyle(ChatFormatting.GRAY));
             for (ServerPlayer j : Eventos.conectados.apply(s)) {
-                Eventos.titulo(j, titulo, sub, 10, 70, 20);
+                // quien está en el podio ve su puesto debajo (si acaba de llegar, este título pisa el suyo)
+                Component suyo = sub;
+                for (int i = 0; i < podio.size(); i++)
+                    if (podio.get(i).id().equals(j.getUUID()))
+                        suyo = Component.translatable("evento.nova3.competir.tu_puesto_tiempo", i + 1, tiempo(podio.get(i).tics()))
+                                .withStyle(ChatFormatting.YELLOW);
+                Eventos.titulo(j, titulo, suyo, 10, 70, 20);
                 for (Component c : resumen) j.sendSystemMessage(c);
             }
         }
@@ -329,9 +384,10 @@ public abstract class Competicion implements Evento {
 
     @Override
     public void tic(MinecraftServer s) {
+        boolean toca = pulso++ % CADA_MARCA == 0;
         if (fase == Fase.NADA) {
             if (espera > 0) espera--;
-            if (s.getTickCount() % 20 == 0) marcarParaAdmins(s);
+            if (toca) marcarParaAdmins(s);
             return;
         }
         vigilar(s);
@@ -346,6 +402,8 @@ public abstract class Competicion implements Evento {
             }
             if (cuenta <= 0) {
                 fase = Fase.MARCHA;
+                alSalir(s);
+                if (fase == Fase.NADA) return;
                 Component ya = Component.translatable("evento.nova3.cuenta.ya").withStyle(ChatFormatting.GREEN);
                 for (ServerPlayer j : Eventos.conectados.apply(s)) {
                     Eventos.titulo(j, ya, null, 0, 30, 15);
@@ -366,8 +424,8 @@ public abstract class Competicion implements Evento {
                 return;
             }
         }
-        if (s.getTickCount() % 10 == 0) marcar(s, Eventos.conectados.apply(s), true);
-        if (s.getTickCount() % 20 == 0 && barra != null) {
+        if (toca) marcar(s, quienesMiran(s), true);
+        if (toca && barra != null) {
             barra.setName(textoBarra());
             barra.setProgress(Math.max(0F, Math.min(1F, quedan / (float) Math.max(1, total))));
             for (ServerPlayer j : Eventos.conectados.apply(s)) barra.addPlayer(j);
@@ -376,24 +434,33 @@ public abstract class Competicion implements Evento {
 
     /** Mira dónde está cada participante y si ha hecho algo que lo deja fuera. */
     private void vigilar(MinecraftServer s) {
+        List<Movido> movidos = new ArrayList<>();
         for (Participante p : new ArrayList<>(participantes.values())) {
             if (fase == Fase.NADA) return;
-            if (p.fuera != null) continue;
             ServerPlayer j = Eventos.buscar.apply(s, p.id);
-            // quien se ha ido sigue dentro: al volver está donde lo dejó
-            if (j == null || j.hasDisconnected()) continue;
+            boolean fuera = j == null || j.hasDisconnected();
+            if (p.fuera != null) {
+                if (p.avisar && !fuera) {
+                    p.avisar = false;
+                    j.sendSystemMessage(Component.translatable("evento.nova3.competir.fuera." + p.fuera).withStyle(ChatFormatting.RED));
+                }
+                continue;
+            }
+            if (fuera) {
+                // quien se va un rato sigue dentro (al volver está donde lo dejó); más de un minuto, queda fuera
+                if (!p.ganado && ++p.ausente > AUSENCIA) descalificar(p, null, "desconectado");
+                continue;
+            }
+            p.ausente = 0;
             boolean otraDimension = j.level().dimension() != p.dimension;
-            double salto = otraDimension ? Double.MAX_VALUE : j.position().distanceTo(p.donde);
             String motivo = null;
             if (Vanish.esta(j)) motivo = "vanish";
             else if (j.isSpectator() || j.isCreative()) motivo = "modo";
-            else if (j != p.visto) {
-                // otro objeto: ha vuelto a entrar (en el mismo sitio) o ha reaparecido al morir
-                if (!puedeViajar() && salto > SALTO) motivo = "murio";
-            } else if (otraDimension) {
+            else if (!puedeViajar() && (j.isDeadOrDying() || j != p.visto && p.visto.isDeadOrDying())) motivo = "murio";
+            else if (otraDimension) {
                 if (!puedeViajar()) motivo = "dimension";
-            } else if (salto > SALTO) motivo = "teletransporte";
-            if (motivo != null) {
+            } else if (j == p.visto && j.position().distanceTo(p.donde) > SALTO) motivo = "teletransporte";
+            if (motivo != null && !p.ganado) {
                 descalificar(p, j, motivo);
                 continue;
             }
@@ -402,16 +469,49 @@ public abstract class Competicion implements Evento {
                 continue;
             }
             Vec3 antes = p.donde;
-            boolean mismaDimension = !otraDimension;
             p.ver(j);
             if (fase == Fase.CUENTA) alContar(s, p, j);
-            else if (mismaDimension) moverse(s, p, j, antes);
+            else if (!otraDimension) movidos.add(new Movido(p, j, antes));
+        }
+        if (fase == Fase.MARCHA && !movidos.isEmpty()) moverse(s, movidos);
+    }
+
+    /**
+     * Alguien se ha teletransportado de verdad (lo avisan los mixins de los teletransportes del juego: comandos, perlas,
+     * fruta coral, cambiar de dimensión). Si participa y sigue dentro, queda fuera; salvo que lo esté llevando el propio
+     * evento ({@link #llevarSinContar}).
+     *
+     * @param motivo {@code teletransporte} o {@code dimension}
+     */
+    public static void teletransportado(ServerPlayer j, String motivo) {
+        if (j == llevando) return;
+        for (Competicion c : TODAS) c.alTeletransportar(j, motivo);
+    }
+
+    private void alTeletransportar(ServerPlayer j, String motivo) {
+        if (fase == Fase.NADA) return;
+        Participante p = participantes.get(j.getUUID());
+        if (p == null || !p.activo()) return;
+        if (motivo.equals("dimension") && puedeViajar()) return;
+        descalificar(p, j, motivo);
+    }
+
+    /** Teletransporta a alguien sin que cuente como trampa: lo hace el propio evento. */
+    protected static void llevarSinContar(ServerPlayer j, Runnable llevar) {
+        ServerPlayer antes = llevando;
+        llevando = j;
+        try {
+            llevar.run();
+        } finally {
+            llevando = antes;
         }
     }
 
+    /** @param j el jugador, o null si no está conectado (se le dice al volver) */
     protected void descalificar(Participante p, ServerPlayer j, String motivo) {
         p.fuera = motivo;
-        j.sendSystemMessage(Component.translatable("evento.nova3.competir.fuera." + motivo).withStyle(ChatFormatting.RED));
+        if (j != null) j.sendSystemMessage(Component.translatable("evento.nova3.competir.fuera." + motivo).withStyle(ChatFormatting.RED));
+        else p.avisar = true;
         registro.accept("Evento: " + p.nombre + " queda fuera de " + nombreRegistro() + " (" + motivo + ")");
     }
 
@@ -425,7 +525,8 @@ public abstract class Competicion implements Evento {
         int puesto = podio.size() + 1;
         if (puesto <= 3) {
             podio.add(new Puesto(p.id, p.nombre, tics));
-            premios[puesto - 1].entregar(j, nombreRegistro(), puesto, lanzador);
+            long pagado = premios[puesto - 1].entregar(j, nombreRegistro(), puesto, lanzador);
+            if (pagado > 0) DatosCompeticion.de(s).sumarDinero(lanzadorId, pagado);
         }
         registro.accept("Evento: " + p.nombre + " queda " + puesto + "º en " + nombreRegistro() + " (" + tiempo(tics) + ")");
         Eventos.titulo(j, Component.translatable("evento.nova3.competir.tu_puesto", puesto).withStyle(ChatFormatting.GOLD),
@@ -441,20 +542,34 @@ public abstract class Competicion implements Evento {
 
     // ------------------------------------------------------------------ marcadores
 
-    private static final Vector3f[] COLORES = {new Vector3f(1F, 1F, 1F), new Vector3f(1F, 0.85F, 0.2F), new Vector3f(0.3F, 1F, 0.35F),
+    /** Los colores de la salida (azul claro: el blanco puro se confunde con el cielo), los puntos, la meta y los cofres. */
+    private static final Vector3f[] COLORES = {new Vector3f(0.35F, 0.8F, 1F), new Vector3f(1F, 0.85F, 0.2F), new Vector3f(0.3F, 1F, 0.35F),
             new Vector3f(1F, 0.75F, 0.1F)};
+    private static final float ESCALA = 1.2F;
 
     /** Sin evento en marcha, quien puede usar la sección ve lo que hay preparado si está cerca. */
     private void marcarParaAdmins(MinecraftServer s) {
         List<ServerPlayer> admins = new ArrayList<>();
-        for (ServerPlayer j : s.getPlayerList().getPlayers())
+        for (ServerPlayer j : Eventos.conectados.apply(s))
             if (Panel.puede(j, Panel.EVENTOS)) admins.add(j);
         if (!admins.isEmpty()) marcar(s, admins, false);
     }
 
+    /** Con el evento en marcha, los marcadores son para los participantes que siguen dentro y los admins que miran. */
+    private List<ServerPlayer> quienesMiran(MinecraftServer s) {
+        List<ServerPlayer> l = new ArrayList<>();
+        for (ServerPlayer j : Eventos.conectados.apply(s)) {
+            Participante p = participantes.get(j.getUUID());
+            if (p != null ? p.fuera == null : Panel.puede(j, Panel.EVENTOS)) l.add(j);
+        }
+        return l;
+    }
+
     /**
-     * Los marcadores: un haz de partículas que se ve de lejos en la salida, los puntos y la meta, y un brillo (que solo
-     * se ve de cerca: es una búsqueda) en los cofres.
+     * Los marcadores: un haz de partículas en la salida, los puntos y la meta, y un brillo (que solo se ve de cerca: es
+     * una búsqueda) en los cofres. Para que no pese ni tape: {@link #ALTURAS} alturas cada {@link #CADA_MARCA} tics, sin
+     * forzar a menos de {@link #SIN_FORZAR} bloques (no hace falta), nada a más de {@link #LEJOS}, y a quien está encima
+     * de una marca no le sale nada a la altura de los ojos.
      */
     private void marcar(MinecraftServer s, List<ServerPlayer> aQuien, boolean deLejos) {
         for (Marca m : marcas(s)) {
@@ -464,16 +579,44 @@ public abstract class Competicion implements Evento {
             double x = m.sitio().pos().getX() + 0.5D, y = m.sitio().pos().getY(), z = m.sitio().pos().getZ() + 0.5D;
             for (ServerPlayer j : aQuien) {
                 if (j.level() != l) continue;
-                if (!deLejos && j.position().distanceToSqr(x, y, z) > 64 * 64) continue;
+                double dx = x - j.getX(), dz = z - j.getZ(), horizontal = Math.sqrt(dx * dx + dz * dz);
+                double distancia = Math.sqrt(dx * dx + dz * dz + (y - j.getY()) * (y - j.getY()));
+                if (distancia > (deLejos ? LEJOS : 64.0D)) continue;
+                boolean forzar = distancia > SIN_FORZAR;
                 if (m.tipo() == COFRE) {
-                    l.sendParticles(j, ParticleTypes.WAX_ON, false, x, y + 0.6D, z, 3, 0.4D, 0.4D, 0.4D, 0.0D);
-                    continue;
+                    // durante la búsqueda, solo el brillo y solo de cerca (antes del «¡Ya!» no hay cofre: nada)
+                    if (fase == Fase.MARCHA) {
+                        if (distancia <= SIN_FORZAR) particulas(j, ParticleTypes.WAX_ON, false, x, y + 0.6D, z, 3, 0.4D, 0.4D, 0.4D, 0.0D);
+                        continue;
+                    }
+                    if (fase != Fase.NADA) continue;
                 }
-                DustParticleOptions polvo = new DustParticleOptions(COLORES[m.tipo()], 2.0F);
-                for (int k = 0; k < 24; k++) l.sendParticles(j, polvo, true, x, y + 0.3D + k * 0.8D, z, 1, 0.05D, 0.1D, 0.05D, 0.0D);
-                if (m.tipo() == META) l.sendParticles(j, ParticleTypes.END_ROD, true, x, y + 1.0D, z, 2, 0.6D, 0.3D, 0.6D, 0.01D);
+                boolean encima = horizontal < 2.0D;
+                double ojos = j.getEyeY();
+                DustParticleOptions polvo = new DustParticleOptions(COLORES[m.tipo()], ESCALA);
+                int alturas = m.tipo() == COFRE ? 4 : ALTURAS;
+                for (int k = 0; k < alturas; k++) {
+                    double h = y + 0.5D + k * 2.0D;
+                    if (encima && tapa(h, ojos)) continue;
+                    particulas(j, polvo, forzar, x, h, z, 2, 0.05D, 0.3D, 0.05D, 0.0D);
+                }
+                if (m.tipo() == META) {
+                    double h = y + 3.0D;
+                    if (encima && tapa(h, ojos)) h = ojos + LIBRE_ARRIBA + 1.0D;
+                    particulas(j, ParticleTypes.END_ROD, forzar, x, h, z, 2, 0.6D, 0.2D, 0.6D, 0.01D);
+                }
             }
         }
+    }
+
+    /** Si una partícula a esa altura (con lo que se mueve: un bloque arriba o abajo) caería delante de los ojos. */
+    private static boolean tapa(double altura, double ojos) {
+        return altura + 1.0D > ojos - LIBRE_ABAJO && altura - 1.0D < ojos + LIBRE_ARRIBA;
+    }
+
+    private static void particulas(ServerPlayer j, ParticleOptions p, boolean forzar, double x, double y, double z, int n,
+                                   double dx, double dy, double dz, double velocidad) {
+        Eventos.salida.accept(j, new ClientboundLevelParticlesPacket(p, forzar, x, y, z, (float) dx, (float) dy, (float) dz, (float) velocidad, n));
     }
 
     // ------------------------------------------------------------------ lo que ve el panel

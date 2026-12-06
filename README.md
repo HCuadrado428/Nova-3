@@ -200,22 +200,30 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
   en el registro del servidor quién lanza cada uno. La piñata no da ventaja: solo se le anulan los golpes de otros
   jugadores (una caída o un monstruo le hacen daño como siempre) y mientras lo es no puede hacer daño a otros
   jugadores. Entre una piñata y la siguiente hay una espera de 2 minutos, y quien no es op no puede elegirse a sí mismo.
-- **Búsqueda del tesoro y carrera** (también en Eventos, como «Tesoro» y «Carrera»). En «Preparar», la búsqueda pone **cofres del tesoro** (hasta
-  10) donde miras, y la carrera marca la **salida**, hasta 8 **puntos de control** (en orden) y la **meta** donde
+- **Búsqueda del tesoro y carrera** (también en Eventos, como «Tesoro» y «Carrera»). En «Preparar», la búsqueda apunta **cofres del tesoro** (hasta
+  10) donde miras (no aparecen en el mundo hasta el «¡Ya!» y se quitan al acabar; mientras, los admins ven su sitio
+  con un marcador), y la carrera marca la **salida**, hasta 8 **puntos de control** (en orden) y la **meta** donde
   estás. En «Premios», para los tres primeros: un objeto de la lista de la configuración (con tope de cantidad) y/o
-  dinero del banco (con tope; sale en el registro `[Banco]` con quien la lanzó como autor). Al lanzarla todos ven un
-  título, 3‑2‑1, «¡Ya!» y una barra con el tiempo; los puntos y la meta tienen un haz de partículas que se ve de lejos y
-  los cofres brillan solo de cerca. Al acabar, título con quien gana y los tres primeros con sus tiempos en el chat.
+  dinero del banco (solo si la lanza un op, con tope por puesto y un tope al día por cada op; sale en el registro
+  `[Banco]` con quien la lanzó como autor). Con menos de 3 participantes se juega, pero sin premios (se avisa al
+  lanzarla). Al lanzarla todos ven un
+  título, 3‑2‑1, «¡Ya!» y una barra con el tiempo; los puntos y la meta tienen un haz de partículas que se ve de lejos (solo
+  lo ven quienes juegan y los admins, y a quien está encima no le tapa la vista) y los cofres brillan solo de cerca. Al acabar, título con quien gana (y, a cada uno del podio, su
+  puesto) y los tres primeros con sus tiempos en el chat; si dos llegan en el mismo instante, gana quien cruzó antes.
   - **Quién juega:** los conectados al lanzarla, menos quien la lanza, los que están en vanish, en creativo o
-    espectador y, en la búsqueda, quien puso algún cofre. Quien entra después no juega.
+    espectador; en la búsqueda, tampoco los ops ni quien tiene la sección Eventos (pueden ver dónde están los cofres);
+    en la carrera sin «A la salida», solo quien está en la dimensión del recorrido. Quien entra después no juega, y
+    quien se desconecta más de un minuto queda fuera (aunque vuelva).
   - **Lo decide el servidor**, con la posición que él tiene de cada jugador: los puntos cuentan en orden (pasando a
-    menos de 3 bloques), y queda fuera quien se teletransporta (un salto de más de 10 bloques de golpe), se pone en
-    creativo o espectador o entra en vanish; en la carrera, también quien cambia de dimensión o muere. Un cofre solo
+    menos de 3 bloques), y queda fuera quien se teletransporta (un comando, una perla de Ender, la fruta coral…: lo
+    avisa el propio juego, no se adivina por la distancia), se pone en creativo o espectador o entra en vanish; en la
+    carrera, también quien cambia de dimensión o muere. Un cofre solo
     cuenta si se abre de verdad (clic derecho) desde 5 bloques como mucho; cada cofre da premio una vez y desaparece,
     y cada jugador encuentra uno como mucho.
   - **El cofre del tesoro no tiene objeto**: no se fabrica, no está en el creativo, el clic central no da nada, no se
-    rompe en supervivencia ni con explosiones, los pistones no lo mueven y no suelta nada. Si se rompe (en creativo)
-    durante la búsqueda, deja de contar. Lo preparado se guarda en `data/nova3_competicion.dat`.
+    rompe en supervivencia ni con explosiones, los pistones no lo mueven y no suelta nada. Solo lo rompe, en creativo,
+    quien tiene la sección Eventos; si se rompe durante la búsqueda, deja de contar. «Quitar cercano» quita también un
+    cofre del tesoro que estés mirando aunque no esté apuntado (una copia con `/clone`). Lo preparado se guarda en `data/nova3_competicion.dat`.
   - Solo una de las dos a la vez, se puede parar desde el panel y entre una y la siguiente hay una espera de 2 minutos.
     En la búsqueda se pueden mandar pistas a todos y, si se elige, cada minuto sale «caliente / frío».
 - **Dónde se guarda:** `data/nova3_rangos.dat`, dentro del mundo (rangos, quién tiene cuál y quién está en vanish).
@@ -267,7 +275,9 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
   `eventos.pinata.chuches`, entre comillas, con el id de cada objeto y `*peso`) y el máximo de la cuenta atrás
   (`eventos.cuenta.maximo`, 300). La búsqueda y la carrera: lo más que duran (`eventos.competir.max_minutos`, 30), los
   objetos que se pueden dar de premio (`eventos.competir.premios`, lista de ids), los topes por puesto
-  (`eventos.competir.max_objetos`, 16; `eventos.competir.max_dinero`, 1000), la espera de cada una
+  (`eventos.competir.max_objetos`, 16; `eventos.competir.max_dinero`, 1000), el dinero de premio que puede dar cada op
+  al día (`eventos.competir.max_dinero_dia`, 3000), los participantes mínimos para que haya premios
+  (`eventos.competir.min_participantes_premio`, 3), la espera de cada una
   (`eventos.busqueda.espera` y `eventos.carrera.espera`, 120 segundos), cada cuánto sale «caliente / frío»
   (`eventos.busqueda.caliente_cada`, 60) y a cuántos bloques cuenta un punto de la carrera (`eventos.carrera.radio`, 3).
 - Los límites de los chats: largo de un mensaje (`movil.chats.mensaje_largo`, 256), mensajes guardados por chat

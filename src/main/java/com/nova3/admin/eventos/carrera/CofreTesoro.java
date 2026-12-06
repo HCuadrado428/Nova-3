@@ -23,12 +23,14 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * El cofre del tesoro de la búsqueda. Está hecho para que no se pueda conseguir ni duplicar:
  * <ul>
  *   <li><b>no tiene objeto</b>: no se fabrica, no está en ninguna pestaña del creativo, el clic central no da nada y no
- *       se puede dar con {@code /give}. Solo lo coloca el servidor cuando un admin lo pide desde el panel;</li>
+ *       se puede dar con {@code /give}. Solo lo coloca el servidor al empezar una búsqueda, donde un admin lo apuntó
+ *       desde el panel, y lo quita al acabar;</li>
  *   <li>no suelta nada al romperlo (no tiene tabla de botín), en supervivencia no se puede romper, aguanta las
  *       explosiones, el wither y el dragón no lo rompen y los pistones no lo mueven;</li>
  *   <li>no guarda nada dentro: abrirlo es solo avisar al evento ({@link Busqueda#abrir}), que es quien decide.</li>
  * </ul>
- * Si se rompe (en creativo, o con un comando), deja de contar ({@link Busqueda#quitado}).
+ * Solo lo puede romper en creativo quien tiene la sección Eventos ({@link #puedeRomper}); si se rompe (así, o con un
+ * comando), deja de contar ({@link Busqueda#quitado}).
  */
 public class CofreTesoro extends HorizontalDirectionalBlock {
 
@@ -42,6 +44,11 @@ public class CofreTesoro extends HorizontalDirectionalBlock {
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> b) {
         b.add(FACING);
+    }
+
+    /** Si ese jugador puede romper un cofre del tesoro: en creativo y con la sección Eventos del panel. */
+    public static boolean puedeRomper(Player j) {
+        return j instanceof ServerPlayer sj && sj.isCreative() && com.nova3.admin.Panel.puede(sj, com.nova3.admin.Panel.EVENTOS);
     }
 
     @Override

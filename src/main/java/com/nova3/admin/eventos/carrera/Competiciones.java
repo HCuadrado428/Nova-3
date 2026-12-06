@@ -5,6 +5,7 @@ import com.nova3.admin.Panel;
 import com.nova3.admin.PanelRed;
 import com.nova3.admin.Rangos;
 import com.nova3.admin.eventos.Eventos;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.SoundType;
@@ -34,6 +35,9 @@ public final class Competiciones {
                 "Búsqueda y carrera: cuántos minutos pueden durar como mucho");
         Busqueda.EVENTO.alRegistrar();
         Carrera.EVENTO.alRegistrar();
+        // el cofre del tesoro solo lo rompe, en creativo, quien tiene la sección Eventos
+        PlayerBlockBreakEvents.BEFORE.register((mundo, jugador, pos, estado, be) ->
+                !(estado.getBlock() instanceof CofreTesoro) || CofreTesoro.puedeRomper(jugador));
 
         PanelRed.alRecibir(Panel.EVENTOS, "busqueda_poner", (j, b) -> {
             String mal = Busqueda.EVENTO.poner(j);

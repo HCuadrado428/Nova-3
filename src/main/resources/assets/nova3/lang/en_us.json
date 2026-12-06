@@ -567,7 +567,7 @@
   "evento.nova3.competir.tu_tiempo": "Time: %s",
   "evento.nova3.competir.fuera.vanish": "You went into vanish: you are out of the event.",
   "evento.nova3.competir.fuera.modo": "You changed game mode: you are out of the event.",
-  "evento.nova3.competir.fuera.murio": "You died and respawned: you are out of the race.",
+  "evento.nova3.competir.fuera.murio": "You died: you are out of the race.",
   "evento.nova3.competir.fuera.dimension": "You changed dimension: you are out of the race.",
   "evento.nova3.competir.fuera.teletransporte": "You teleported: you are out of the event.",
   "evento.nova3.competir.preparar": "Set up",
@@ -652,5 +652,10 @@
   "panel.nova3.moderar.porque.de_op": "An op did this: only an op can undo it",
   "panel.nova3.moderar.porque.ya_silenciado": "Already muted: unmute them to set a new one",
   "panel.nova3.moviles.porque.ya_sin_movil": "Their phone is already taken: give it back to take it for another time",
-  "movil.nova3.minegram.error.silencio": "You are muted: you can post the photo, but without a caption."
+  "movil.nova3.minegram.error.silencio": "You are muted: you can post the photo, but without a caption.",
+  "evento.nova3.competir.premio_solo_op": "Only an op can give money as a prize",
+  "evento.nova3.competir.premio_dia": "You can't give more prize money today",
+  "evento.nova3.competir.sin_premios": "Fewer than %s players: it's played, but without prizes.",
+  "evento.nova3.competir.tu_puesto_tiempo": "Place %s! · %s",
+  "evento.nova3.competir.fuera.desconectado": "You were offline for more than a minute: you are out."
 }

@@ -15,7 +15,10 @@
 		"ListaJugadoresMixin",
 		"LogrosMixin",
 		"PaqueteListaAccessor",
-		"ServidorMixin"
+		"PerlaMixin",
+		"ServidorMixin",
+		"TeletransporteAzarMixin",
+		"TeletransporteMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

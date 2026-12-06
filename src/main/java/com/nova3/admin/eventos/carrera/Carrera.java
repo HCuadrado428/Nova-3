@@ -14,14 +14,16 @@ import net.minecraft.world.BossEvent;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
  * La carrera: los admins marcan desde el panel la salida, la meta y, si quieren, puntos de control en orden (donde
  * están en ese momento). Gana el primero en pasar por la salida, los puntos en orden y la meta; los tres primeros se
  * llevan los premios. Un punto cuenta si el jugador pasa a menos de {@code eventos.carrera.radio} bloques (mirando el
- * camino entre un tic y el siguiente, para que ir rápido no lo salte). Opcional: llevar a todos a la salida al lanzarla
- * (y no dejar que se alejen durante la cuenta del principio).
+ * camino entre un tic y el siguiente, para que ir rápido no lo salte); si dos llegan en el mismo tic, gana quien cruzó
+ * antes dentro de ese tic. Opcional: llevar a todos a la salida al lanzarla (y no dejar que se alejen durante la cuenta
+ * del principio); sin esa opción, solo participa quien está en la dimensión del recorrido.
  *
  * <p>Se acaba cuando hay tres en el podio, cuando ya no queda nadie corriendo, al agotarse el tiempo o si se para.
  * Quien se teletransporta, cambia de dimensión o muere y reaparece queda fuera.
@@ -85,6 +87,12 @@ public final class Carrera extends Competicion {
     }
 
     @Override
+    protected boolean puedeParticipar(ServerPlayer j, boolean opcion) {
+        DatosCompeticion.Sitio salida = DatosCompeticion.de(j.server).salida();
+        return opcion || salida != null && j.level().dimension() == salida.dimension();
+    }
+
+    @Override
     protected void alEmpezar(MinecraftServer s) {
         ruta = DatosCompeticion.de(s).ruta();
         if (!opcion) return;
@@ -100,7 +108,7 @@ public final class Carrera extends Competicion {
         ServerLevel l = s.getLevel(salida.dimension());
         if (l == null) return;
         Vec3 c = Vec3.atBottomCenterOf(salida.pos());
-        j.teleportTo(l, c.x, c.y, c.z, j.getYRot(), j.getXRot());
+        llevarSinContar(j, () -> j.teleportTo(l, c.x, c.y, c.z, j.getYRot(), j.getXRot()));
         p.ver(j);
     }
 
@@ -117,38 +125,54 @@ public final class Carrera extends Competicion {
         return Math.sqrt(dx * dx + dz * dz);
     }
 
+    /** Quien llega a la meta en este tic y en qué momento del tic (0: al empezar, 1: al acabar). */
+    private record Llegada(Participante p, ServerPlayer j, double t) {}
+
     @Override
-    protected void moverse(MinecraftServer s, Participante p, ServerPlayer j, Vec3 antes) {
+    protected void moverse(MinecraftServer s, List<Movido> movidos) {
         double radio = Config.SERVIDOR.entero(RADIO);
-        Vec3 ahora = j.position();
-        while (p.progreso < ruta.size()) {
-            DatosCompeticion.Sitio punto = ruta.get(p.progreso);
-            if (punto.dimension() != j.level().dimension() || !pasa(antes, ahora, Vec3.atBottomCenterOf(punto.pos()), radio)) return;
-            p.progreso++;
-            if (p.progreso == ruta.size()) {
-                int puesto = ganar(s, p, j);
-                atodos(s, Component.translatable("evento.nova3.carrera.llega", p.nombre, puesto, tiempo(tics)).withStyle(ChatFormatting.YELLOW));
-                return;
+        List<Llegada> llegadas = new ArrayList<>();
+        for (Movido m : movidos) {
+            Participante p = m.p();
+            ServerPlayer j = m.j();
+            Vec3 ahora = j.position();
+            while (p.progreso < ruta.size()) {
+                DatosCompeticion.Sitio punto = ruta.get(p.progreso);
+                double t = punto.dimension() != j.level().dimension() ? -1.0D : cruce(m.antes(), ahora, Vec3.atBottomCenterOf(punto.pos()), radio);
+                if (t < 0.0D) break;
+                p.progreso++;
+                if (p.progreso == ruta.size()) {
+                    llegadas.add(new Llegada(p, j, t));
+                    break;
+                }
+                // la salida no se cuenta como punto
+                if (p.progreso > 1) {
+                    j.displayClientMessage(Component.translatable("evento.nova3.carrera.punto", p.progreso - 1, ruta.size() - 2)
+                            .withStyle(ChatFormatting.GREEN), true);
+                    j.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.8F, 1.4F);
+                }
             }
-            // la salida no se cuenta como punto
-            if (p.progreso > 1) {
-                j.displayClientMessage(Component.translatable("evento.nova3.carrera.punto", p.progreso - 1, ruta.size() - 2)
-                        .withStyle(ChatFormatting.GREEN), true);
-                j.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.8F, 1.4F);
-            }
+        }
+        // dos en el mismo tic: primero quien cruzó antes dentro del tic
+        llegadas.sort(Comparator.comparingDouble(Llegada::t));
+        for (Llegada l : llegadas) {
+            if (fase == Fase.NADA) return;
+            int puesto = ganar(s, l.p(), l.j());
+            atodos(s, Component.translatable("evento.nova3.carrera.llega", l.p().nombre, puesto, tiempo(tics)).withStyle(ChatFormatting.YELLOW));
         }
     }
 
     /**
-     * Si el camino de {@code a} a {@code b} pasa cerca del punto: a menos de {@code radio} en horizontal y con una
-     * diferencia de altura no mayor que el radio más dos bloques.
+     * Si el camino de {@code a} a {@code b} pasa cerca del punto (a menos de {@code radio} en horizontal y con una
+     * diferencia de altura no mayor que el radio más dos bloques), y cuándo: el momento del camino (0 en {@code a}, 1 en
+     * {@code b}) en que está más cerca del punto, o -1 si no pasa cerca.
      */
-    static boolean pasa(Vec3 a, Vec3 b, Vec3 punto, double radio) {
+    public static double cruce(Vec3 a, Vec3 b, Vec3 punto, double radio) {
         double dx = b.x - a.x, dz = b.z - a.z, largo = dx * dx + dz * dz;
         double t = largo < 1.0E-6D ? 1.0D : Math.max(0.0D, Math.min(1.0D, ((punto.x - a.x) * dx + (punto.z - a.z) * dz) / largo));
         double x = a.x + dx * t, y = a.y + (b.y - a.y) * t, z = a.z + dz * t;
         double hx = x - punto.x, hz = z - punto.z;
-        return hx * hx + hz * hz <= radio * radio && Math.abs(y - punto.y) <= radio + 2.0D;
+        return hx * hx + hz * hz <= radio * radio && Math.abs(y - punto.y) <= radio + 2.0D ? t : -1.0D;
     }
 
     @Override
