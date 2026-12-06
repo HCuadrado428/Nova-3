@@ -141,7 +141,7 @@ public class VistaLlamada extends Vista {
         boolean alguienHabla = false;
         for (EstadoLlamada.Persona p : otros()) alguienHabla |= habla(p.id());
         if (alguienHabla) Ui.circulo(g, W / 2, 62, 25, Ui.ACENTO);
-        Gente.avatar(g, nombre.isEmpty() ? "?" : nombre, grupo, W / 2, 62, 22, false);
+        avatarGrande(g, nombre.isEmpty() ? "?" : nombre, grupo, W / 2, 62, 22);
         Ui.centrado(g, Ui.cortar(nombre, W - 12), W / 2, 94, Ui.TEXTO);
         String estado;
         int color = Ui.TEXTO2;
@@ -178,6 +178,17 @@ public class VistaLlamada extends Vista {
         Ui.boton(g, W / 2, yBotones(), R_GRANDE, 0xFF2C3844, LlamadasCliente.G_VIDEO, puedeVideo ? Ui.BLANCO : Ui.TEXTO2);
         Ui.boton(g, W / 2 + 36, yBotones(), R_GRANDE, Ui.ROJO, LlamadasCliente.G_COLGAR, Ui.BLANCO);
         Ui.centrado(g, Ui.cortar(I18n.get("movil.nova3.llamadas.tecla_colgar", AvisoLlamada.tecla()), W - 8), W / 2, yBotones() + 17, Ui.TEXTO2);
+    }
+
+    /** El circulito de la persona (o del grupo), en grande y con su inicial también en grande. */
+    private static void avatarGrande(GuiGraphics g, String nombre, boolean grupo, int cx, int cy, int radio) {
+        if (grupo) {
+            Gente.avatar(g, nombre, true, cx, cy, radio, false);
+            return;
+        }
+        Ui.circulo(g, cx, cy, radio, Gente.color(nombre));
+        String inicial = nombre.substring(0, nombre.offsetByCodePoints(0, 1)).toUpperCase();
+        Ui.grande(g, inicial, cx + 1, cy - 11, 3, Ui.BLANCO);
     }
 
     private static void botonesLlamando(GuiGraphics g) {

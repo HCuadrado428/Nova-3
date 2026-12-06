@@ -94,9 +94,10 @@ public final class CaraCliente {
         e.xRotO = e.getXRot();
         if (maniqui && cara != null) e.setItemSlot(EquipmentSlot.HEAD, cara.casco());
         try {
-            // cabeza y hombros: unos 1,1 bloques de alto en el rectángulo, la cara un poco por encima del centro
-            int escala = Math.max(8, Math.round(h * 0.95F));
-            int pies = y + Math.round(h * 0.46F + 1.55F * escala);
+            // cabeza y hombros, la cara un poco por encima del centro; en un recuadro pequeño (mi imagen), más cerca
+            float cerca = h < 80 ? 0.9F : 0.5F;
+            int escala = Math.max(8, Math.round(h * cerca));
+            int pies = y + Math.round(h * (h < 80 ? 0.46F : 0.42F) + 1.6F * escala);
             Quaternionf pose = new Quaternionf().rotateZ((float) Math.PI);
             Quaternionf camara = new Quaternionf().rotateX((float) Math.toRadians(-4));
             pose.mul(camara);

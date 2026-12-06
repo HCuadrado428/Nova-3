@@ -159,11 +159,13 @@ final class PasosLlamadas {
 
         // cuelgo con la tecla: se dice un momento y la pantalla se cierra
         sin("llamada_colgar", 10, () -> pantalla().keyPressed(GLFW.GLFW_KEY_N, 0, 0));
-        paso("377_llamada_terminada", 50, () -> {
+        paso("377_llamada_terminada", 8, () -> {
             comprobar("la tecla no cuelga", LlamadasCliente.estado == null && LlamadasCliente.finMotivo == Llamadas.FIN_COLGADA);
             comprobar("al colgar no se deja el HUD como estaba", !mc.options.hideGui);
             comprobar("al colgar sigue mandando vídeo", !VideoLlamadaCliente.mandando());
+            comprobar("al colgar no se dice", pantalla().vista() instanceof VistaLlamada);
         });
+        sin("llamada_terminada_espera", 50, () -> {});
 
         // el historial: una videollamada perdida de Ana y una que le hago yo y cuelgo
         sin("llamadas_historial", 30, () -> {
