@@ -35,7 +35,7 @@ public final class PanelUi {
     private static final ResourceLocation TIERRA = new ResourceLocation("textures/gui/options_background.png");
     /** Las barras de los jefes (la de la piñata en el mundo es la rosa). */
     private static final ResourceLocation BARRAS = new ResourceLocation("textures/gui/bars.png");
-    /** El cuadro de marcar de vanilla: 20×20, sin marcar y marcado; debajo, lo mismo con el ratón encima. */
+    /** El cuadro de marcar de vanilla: 20×20; a la derecha, con el ratón encima; debajo, marcado. */
     private static final ResourceLocation CASILLA = new ResourceLocation("textures/gui/checkbox.png");
     /** Colores de las barras de los jefes, en el orden de su textura. */
     public static final int BARRA_ROSA = 0, BARRA_BLANCA = 6;
@@ -76,7 +76,7 @@ public final class PanelUi {
 
     /** El cuadro de marcar de vanilla, de 20×20. */
     public static void casilla(GuiGraphics g, int x, int y, boolean marcada, boolean encima) {
-        g.blit(CASILLA, x, y, marcada ? 20.0F : 0.0F, encima ? 20.0F : 0.0F, 20, 20, 64, 64);
+        g.blit(CASILLA, x, y, encima ? 20.0F : 0.0F, marcada ? 20.0F : 0.0F, 20, 20, 64, 64);
     }
 
     /** El color (sin transparencia) de la etiqueta número {@code color} de la paleta de rangos. */

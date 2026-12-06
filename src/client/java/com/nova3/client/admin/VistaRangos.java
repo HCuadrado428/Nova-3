@@ -472,7 +472,7 @@ public class VistaRangos extends VistaPanel {
         cajaEtiqueta.setResponder(t -> etiquetaTexto = t);
         if (enNombre) enfocar(cajaNombre);
         else if (enEtiqueta) enfocar(cajaEtiqueta);
-        int n = porFila(), ancho = n * (MUESTRA + 1) - 1, mx0 = dx + (dw - ancho) / 2;
+        int n = porFila(), ancho = n * (MUESTRA + 1) - 1, mx0 = dx;
         for (int i = 0; i < Rangos.COLORES; i++)
             anadir(new Muestra(mx0 + (i % n) * (MUESTRA + 1), yColores() + (i / n) * (MUESTRA + 1), i));
     }
@@ -495,9 +495,9 @@ public class VistaRangos extends VistaPanel {
         @Override
         public void renderWidget(GuiGraphics g, int mx, int my, float parcial) {
             int x0 = getX(), y0 = getY();
-            int marco = cual == color ? 0xFFFFFFFF : isHoveredOrFocused() ? 0xFFA0A0A0 : 0xFF000000;
+            int marco = cual == color ? 0xFFFFFFFF : isHoveredOrFocused() ? 0xFFA0A0A0 : 0xFF555555;
             g.fill(x0, y0, x0 + MUESTRA, y0 + MUESTRA, marco);
-            g.fill(x0 + 1, y0 + 1, x0 + MUESTRA - 1, y0 + MUESTRA - 1, cual == color ? 0xFF000000 : marco);
+            g.fill(x0 + 1, y0 + 1, x0 + MUESTRA - 1, y0 + MUESTRA - 1, 0xFF000000);
             g.fill(x0 + 2, y0 + 2, x0 + MUESTRA - 2, y0 + MUESTRA - 2, PanelUi.colorOpaco(cual));
         }
 
@@ -547,7 +547,7 @@ public class VistaRangos extends VistaPanel {
         listaDerecha.poner(filas, miembroElegido);
         listaDerecha.seguir(antes);
         boolean faltan = suyos && ms.size() < total;
-        int ancho = faltan ? (dw - HUECO) / 2 : dw;
+        int ancho = faltan ? (dw - HUECO) / 2 : Math.min(dw, 150);
         quitarB = boton(dx, y + h - BOTON, ancho, Component.translatable("panel.nova3.rangos.quitar"), "panel.nova3.rangos.quitar.ayuda", b -> {
             PanelCliente.Miembro m = null;
             for (PanelCliente.Miembro e : PanelCliente.MIEMBROS)
@@ -637,7 +637,7 @@ public class VistaRangos extends VistaPanel {
         } else g.fill(cx, cy, cx + CELDA, cy + CELDA, 0xFF1E1E1E);
         ItemStack cosa = new ItemStack(objeto);
         g.renderItem(cosa, cx + 1, cy + 1);
-        if (!permitido) g.fill(RenderType.guiOverlay(), cx, cy, cx + CELDA, cy + CELDA, 0xA0000000);
+        if (!permitido) g.fill(RenderType.guiOverlay(), cx, cy, cx + CELDA, cy + CELDA, 0x90000000);
         if (encima) {
             g.fill(RenderType.guiOverlay(), cx + 1, cy + 1, cx + CELDA - 1, cy + CELDA - 1, 0x80FFFFFF);
             bajoElRaton = cosa;

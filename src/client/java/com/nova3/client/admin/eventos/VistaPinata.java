@@ -143,18 +143,21 @@ public class VistaPinata extends VistaPanel {
     }
 
     private void dibujarEnMarcha(GuiGraphics g) {
-        int quedanAhora = quedanAhora(), total = Math.max(1, segundos * 20);
-        PanelUi.texto(g, I18n.get("evento.nova3.pinata.en_marcha"), x, y + 2, w, PanelUi.VERDE);
-        PanelUi.cara(g, objetivo, x, y + 16, 16);
-        PanelUi.texto(g, nombre, x + 22, y + 20, w - 22, PanelUi.BLANCO);
+        int quedanAhora = quedanAhora(), total = Math.max(1, segundos * 20), cx = x + w / 2;
+        PanelUi.centrado(g, I18n.get("evento.nova3.pinata.en_marcha"), cx, y + 2, w, PanelUi.VERDE);
+        // quién es, con su cara, centrado
+        String quien = PanelUi.cortar(nombre, w - 30);
+        int ancho = 20 + PanelUi.letra().width(quien), qx = cx - ancho / 2;
+        PanelUi.cara(g, objetivo, qx, y + 18, 16);
+        g.drawString(PanelUi.letra(), quien, qx + 20, y + 22, PanelUi.BLANCO);
         // la barra rosa, como la que ven todos arriba
-        int ancho = Math.min(182, w);
-        PanelUi.barra(g, x, y + 40, ancho, (float) quedanAhora / total, PanelUi.BARRA_ROSA);
-        g.drawString(PanelUi.letra(), I18n.get("evento.nova3.quedan", (quedanAhora + 19) / 20), x, y + 50, PanelUi.GRIS);
-        PanelUi.derecha(g, I18n.get("evento.nova3.pinata.chuches", soltadas, tope), x + ancho, y + 50, PanelUi.GRIS);
-        int ty = y + 72;
+        int barra = Math.min(182, w), bx = cx - barra / 2;
+        PanelUi.barra(g, bx, y + 44, barra, (float) quedanAhora / total, PanelUi.BARRA_ROSA);
+        g.drawString(PanelUi.letra(), I18n.get("evento.nova3.quedan", (quedanAhora + 19) / 20), bx, y + 54, PanelUi.GRIS);
+        PanelUi.derecha(g, I18n.get("evento.nova3.pinata.chuches", soltadas, tope), bx + barra, y + 54, PanelUi.GRIS);
+        int ty = y + 78;
         for (int i = 1; i <= 3; i++) {
-            PanelUi.texto(g, "- " + I18n.get("evento.nova3.pinata.ayuda" + i), x, ty, w, PanelUi.GRIS);
+            PanelUi.centrado(g, I18n.get("evento.nova3.pinata.ayuda" + i), cx, ty, w, PanelUi.APAGADO);
             ty += 11;
         }
     }
