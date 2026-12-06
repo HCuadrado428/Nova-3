@@ -302,7 +302,7 @@ public class FotosPruebas implements FabricGameTest {
 
         // un tipo que no existe, un total negativo, o un número de trozos que no cuadra con el total
         List<Envio> e1 = capturar(() -> {
-            empezar(a, "video", 1, 1000, 1);
+            empezar(a, "audio", 1, 1000, 1);
             empezar(a, "foto", 2, -5, 1);
             empezar(a, "foto", 3, buena.length, n + 1);
         });
