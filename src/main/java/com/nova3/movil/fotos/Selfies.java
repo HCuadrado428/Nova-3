@@ -118,7 +118,7 @@ public final class Selfies {
 
     /** Si su selfie se puede ver: lleva móvil, la cámara está activa, está vivo y no es espectador. */
     private static boolean puede(ServerPlayer j) {
-        return Apps.activa(Fotos.CAMARA.id()) && MovilRed.llevaMovil.test(j) && j.isAlive() && !j.isSpectator();
+        return Apps.activa(Fotos.CAMARA.id()) && MovilRed.llevaMovil.test(j) && !MovilRed.retenido.test(j) && j.isAlive() && !j.isSpectator();
     }
 
     /** Los más cercanos que pueden verle, con tope. */
@@ -138,6 +138,12 @@ public final class Selfies {
                 b.writeUUID(de);
                 b.writeByte(modo);
             });
+    }
+
+    /** El selfie que se está repartiendo ahora de ese jugador ({@link #NADA} si ninguno). */
+    public static int modo(UUID jugador) {
+        Estado e = ESTADOS.get(jugador);
+        return e == null ? NADA : e.modo;
     }
 
     /** Olvida todos los selfies (al parar el servidor y en las pruebas). */

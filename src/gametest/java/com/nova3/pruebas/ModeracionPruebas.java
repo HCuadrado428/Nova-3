@@ -21,6 +21,25 @@ import com.nova3.movil.fotos.Fotos;
 import com.nova3.movil.minegram.DatosMinegram;
 import com.nova3.movil.minegram.Minegram;
 import com.nova3.movil.red.MovilRed;
+import com.nova3.movil.fotos.Selfies;
+import com.nova3.movil.linterna.Linterna;
+import com.nova3.movil.mapa.DatosMapa;
+import com.nova3.movil.mapa.Ubicacion;
+import com.nova3.movil.red.Bajadas;
+import com.nova3.movil.red.Subidas;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
+import net.minecraft.network.chat.ChatType;
+import net.minecraft.network.chat.PlayerChatMessage;
+import net.minecraft.network.protocol.game.ServerboundEditBookPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemPacket;
+import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.phys.AABB;
 import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
@@ -307,6 +326,15 @@ public class ModeracionPruebas implements FabricGameTest {
             hielo.connection.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS, BlockPos.ZERO, Direction.DOWN, 0));
             comprobar(hielo.getMainHandItem().isEmpty(), "descongelado no puede soltar: la prueba de soltar no sirve");
             comprobar(Moderacion.permitirComando(hielo, "tp ~ ~10 ~"), "descongelado no le deja usar comandos");
+            // y romper y poner, también (el control de que las pruebas de arriba sirven)
+            hielo.setGameMode(GameType.CREATIVE);
+            hielo.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.OAK_PLANKS, 4));
+            hielo.connection.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(bloque).add(0, 0.5D, 0), Direction.UP, bloque, false), 3));
+            comprobar(h.getLevel().getBlockState(encima).is(Blocks.OAK_PLANKS), "descongelado no pone bloques: la prueba de poner no sirve");
+            hielo.connection.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, bloque, Direction.UP, 4));
+            comprobar(h.getLevel().getBlockState(bloque).isAir(), "descongelado no rompe bloques: la prueba de romper no sirve");
+            hielo.setGameMode(GameType.SURVIVAL);
             comprobar(apuntadas(h, op, "descongelar").size() == 1, "descongelar no queda apuntado");
         });
         h.succeed();
@@ -711,6 +739,449 @@ public class ModeracionPruebas implements FabricGameTest {
         // el registro tiene tope
         for (int i = 0; i < 150; i++) leido.apuntar(20L + i, null, "Servidor", "ir", pepe, "Pepe", "", 100);
         comprobar(leido.tamano() == 100, "el registro no respeta su tope");
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ arreglos de la revisión
+
+    /** Cada página que se lee del banco, la galería o la lista de chats de alguien queda apuntada, no solo la primera. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void cadaPaginaQuedaApuntada(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_paginas"), mirada = jugador(h, "mirada_paginas");
+        montar(h, Set.of(op), List.of(op, mirada), m -> {
+            String V = Moderacion.MOVILES;
+            UUID id = mirada.getUUID();
+            comprobar(pedir(op, V, "pedir_banco", b -> { b.writeUUID(id); b.writeLong(12345L); }), "no deja ver el banco");
+            List<DatosModeracion.Entrada> banco = apuntadas(h, op, "ver_banco");
+            comprobar(banco.size() == 1 && banco.get(0).detalle().contains("anteriores"), "una página del banco que no es la primera no queda apuntada: " + banco);
+            comprobar(pedir(op, V, "pedir_fotos", b -> { b.writeUUID(id); b.writeLong(999L); }), "no deja ver la galería");
+            comprobar(apuntadas(h, op, "ver_galeria").size() == 1, "una página de la galería que no es la primera no queda apuntada");
+            comprobar(pedir(op, V, "pedir_chats", b -> { b.writeUUID(id); b.writeVarInt(0); }), "no deja ver la lista de chats");
+            pedir(op, V, "pedir_chats", b -> { b.writeUUID(id); b.writeVarInt(20); });
+            comprobar(apuntadas(h, op, "ver_chats").size() == 2, "la lista de chats de otro no queda apuntada");
+            // y sale en el registro de lecturas
+            comprobar(pedir(op, V, "pedir_lecturas", b -> b.writeLong(Long.MAX_VALUE)), "no deja ver las lecturas");
+            Envio l = m.ultimo(op, V, "lecturas");
+            l.datos().readBoolean();
+            l.datos().readBoolean();
+            int n = l.datos().readVarInt();
+            boolean hayChats = false;
+            for (int i = 0; i < n; i++) {
+                l.datos().readLong();
+                l.datos().readLong();
+                l.datos().readUtf();
+                hayChats |= l.datos().readUtf().equals("ver_chats");
+                l.datos().readUtf();
+                l.datos().readUtf();
+            }
+            comprobar(hayChats, "ver la lista de chats no sale en el registro de lecturas");
+        });
+        h.succeed();
+    }
+
+    /** Un admin congelado no hace nada desde el panel (ni «Ir a su lado»), pero sí puede mirar. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void adminCongeladoNoSeEscapa(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_hiela_admin"), moderador = jugador(h, "mod_helado"), otro = jugador(h, "otro_lejos");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op, moderador, otro), m -> {
+            Rango r = rango(h, "Helados", Moderacion.MODERAR);
+            DatosAdmin.de(s).asignar(moderador.getUUID(), r.id());
+            otro.teleportTo(otro.getX() + 5.0D, otro.getY(), otro.getZ() + 3.0D);
+            comprobar(Moderar.congelar(op, moderador.getUUID(), true), "no se congela al moderador");
+            Vec3 antes = moderador.position();
+            String M = Moderacion.MODERAR;
+            comprobar(!pedir(moderador, M, "ir", b -> b.writeUUID(otro.getUUID())), "un congelado usa «Ir a su lado»");
+            comprobar(moderador.position().distanceTo(antes) < 0.01D, "un congelado se escapa con «Ir a su lado»");
+            comprobar(!Moderar.ir(moderador, otro.getUUID(), false), "ir no mira si quien va está congelado");
+            comprobar(!pedir(moderador, M, "congelar", b -> { b.writeUUID(otro.getUUID()); b.writeBoolean(true); }), "un congelado congela a otros");
+            comprobar(!Moderacion.congelado(otro), "un congelado ha congelado a otro");
+            comprobar(pedir(moderador, M, "pedir_estado", b -> b.writeUUID(otro.getUUID())), "un congelado no puede mirar");
+            // descongelado, vuelve a poder (el control)
+            comprobar(Moderar.congelar(op, moderador.getUUID(), false), "no se descongela al moderador");
+            comprobar(pedir(moderador, M, "ir", b -> b.writeUUID(otro.getUUID())), "descongelado no puede ir");
+            comprobar(moderador.position().distanceTo(otro.position()) < 0.01D, "descongelado no va");
+        });
+        h.succeed();
+    }
+
+    /** Un op en creativo con el inventario lleno: lo que quita acaba a sus pies (no desaparece) y el registro lo dice. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void quitarConElInventarioLleno(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_lleno"), pillada = jugador(h, "pillada_lleno");
+        montar(h, Set.of(op), List.of(op, pillada), m -> {
+            op.setGameMode(GameType.CREATIVE);
+            for (int i = 0; i < 36; i++) op.getInventory().setItem(i, new ItemStack(Items.DIRT, 64));
+            op.getInventory().setItem(40, new ItemStack(Items.DIRT, 64));
+            ItemStack tnt = new ItemStack(Items.TNT, 10);
+            tnt.setHoverName(net.minecraft.network.chat.Component.literal("Sorpresa"));
+            pillada.getInventory().setItem(4, tnt);
+            AABB cerca = op.getBoundingBox().inflate(4.0D);
+            try {
+                comprobar(pedir(op, Moderacion.MODERAR, "quitar", b -> { b.writeUUID(pillada.getUUID()); b.writeVarInt(Moderar.INVENTARIO); b.writeVarInt(4); b.writeUtf("minecraft:tnt"); b.writeVarInt(10); }), "no deja quitar");
+                comprobar(pillada.getInventory().getItem(4).isEmpty(), "no se le quita");
+                int enElSuelo = h.getLevel().getEntitiesOfClass(ItemEntity.class, cerca, e -> e.getItem().is(Items.TNT)).stream().mapToInt(e -> e.getItem().getCount()).sum();
+                comprobar(enElSuelo == 10, "lo quitado no está a los pies del op (" + enElSuelo + "): ha desaparecido");
+                List<DatosModeracion.Entrada> e = apuntadas(h, op, "quitar_objeto");
+                comprobar(e.size() == 1 && e.get(0).detalle().contains("a sus pies") && e.get(0).detalle().contains("Sorpresa"), "el registro no dice dónde ha acabado ni qué era: " + e);
+            } finally {
+                op.setGameMode(GameType.SURVIVAL);
+                for (ItemEntity e : h.getLevel().getEntitiesOfClass(ItemEntity.class, cerca, x -> x.getItem().is(Items.TNT))) e.discard();
+            }
+        });
+        h.succeed();
+    }
+
+    /** Las lecturas van aparte: por muchas acciones que se apunten, una lectura no se borra. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void lasAccionesNoEchanLasLecturas(GameTestHelper h) {
+        DatosModeracion d = new DatosModeracion();
+        UUID pepa = UUID.nameUUIDFromBytes("moderacion_pepa".getBytes());
+        d.apuntar(1L, null, "Op", "leer_chat", pepa, "Pepa", "chat 3", 100, 100);
+        for (int i = 0; i < 500; i++) d.apuntar(2L + i, null, "Op", "ir", pepa, "Pepa", "", 100, 100);
+        comprobar(!d.pagina(e -> e.tipo().equals("leer_chat"), Long.MAX_VALUE, 5).isEmpty(), "las acciones han echado a la lectura");
+        comprobar(d.tamano() == 101 && d.cuantasLecturas() == 1, "las colas no cuadran: " + d.tamano());
+        // las dos colas salen juntas, de la más nueva a la más vieja
+        d.apuntar(600L, null, "Op", "ver_banco", pepa, "Pepa", "", 100, 100);
+        List<DatosModeracion.Entrada> p = d.pagina(e -> true, Long.MAX_VALUE, 3);
+        comprobar(p.size() == 3 && p.get(0).tipo().equals("ver_banco") && p.get(0).n() > p.get(1).n() && p.get(1).n() > p.get(2).n(), "la página no va en orden");
+        comprobar(d.hayAntes(e -> e.tipo().equals("leer_chat"), p.get(2).n()), "no ve la lectura vieja");
+        // las lecturas tienen su propio tope
+        for (int i = 0; i < 150; i++) d.apuntar(700L + i, null, "Op", "ver_foto", pepa, "Pepa", "", 100, 120);
+        comprobar(d.cuantasLecturas() == 120, "las lecturas no respetan su tope: " + d.cuantasLecturas());
+        // y se guardan y se leen cada una en su cola
+        DatosModeracion leido = DatosModeracion.cargar(d.save(new CompoundTag()));
+        comprobar(leido.cuantasLecturas() == 120 && leido.tamano() == 220, "al leer el archivo no se separan las lecturas");
+        h.succeed();
+    }
+
+    /** Al quitarle el móvil se apaga lo que tenía encendido, no se vuelve a encender, no le llegan avisos y al devolvérselo le llega todo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void quitarElMovilLoApagaTodo(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_apaga"), castigada = jugador(h, "castigada_apaga"), amigo = jugador(h, "amigo_apaga");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op, castigada, amigo), m -> {
+            castigada.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+            amigo.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+            Agenda.revisar(castigada);
+            Agenda.revisar(amigo);
+            UUID id = castigada.getUUID();
+            try {
+                Linterna.cambiar(castigada, true);
+                comprobar(Linterna.encendida(id), "la linterna no se enciende: la prueba no sirve");
+                Selfies.cambiar(castigada, Selfies.MANO);
+                Selfies.tic(1000L);
+                comprobar(Selfies.modo(id) == Selfies.MANO, "el selfie no empieza: la prueba no sirve");
+                comprobar(Ubicacion.compartir(castigada, amigo.getUUID(), 15), "no comparte la ubicación: la prueba no sirve");
+                comprobar(Bajadas.mandar(castigada, "camara", "prueba", new byte[100]) && Bajadas.enCola(id) > 0, "no se pone una bajada: la prueba no sirve");
+                Subidas.reiniciarTopes();
+                MovilRed.despachar(castigada, "camara", "subir", buf(b -> { b.writeUtf("foto"); b.writeVarInt(7); b.writeVarInt(50000); b.writeVarInt(Subidas.trozos(50000)); }));
+                comprobar(Subidas.aMedias(id) == 1, "no empieza una subida: la prueba no sirve");
+
+                comprobar(pedir(op, Moderacion.MOVILES, "quitar_movil", b -> { b.writeUUID(id); b.writeVarInt(2); }), "no deja quitar el móvil");
+                Selfies.tic(2000L);
+                comprobar(!Linterna.encendida(id), "la linterna sigue encendida");
+                comprobar(Selfies.modo(id) == Selfies.NADA, "el selfie sigue");
+                comprobar(DatosMapa.de(s).compartida(id, amigo.getUUID()) == null, "sigue compartiendo la ubicación");
+                comprobar(Bajadas.enCola(id) == 0 && Subidas.aMedias(id) == 0, "siguen las subidas o bajadas a medias");
+
+                // mientras dure, nada vuelve a encenderse aunque se lo pidan por dentro
+                Linterna.cambiar(castigada, true);
+                comprobar(!Linterna.encendida(id), "la linterna se enciende sin móvil");
+                Selfies.cambiar(castigada, Selfies.PALO);
+                Selfies.tic(3000L);
+                comprobar(Selfies.modo(id) == Selfies.NADA, "el selfie vuelve sin móvil");
+                comprobar(!Ubicacion.compartir(castigada, amigo.getUUID(), 15), "comparte la ubicación sin móvil");
+
+                // un mensaje nuevo no le llega (ni el aviso): se queda guardado
+                Chat c = Chats.abrirPrivado(amigo, id);
+                comprobar(c != null, "no se abre el chat");
+                m.movil.clear();
+                Chats.reiniciarTopes();
+                comprobar(Chats.enviar(amigo, c.id, "¿estás?"), "el amigo no puede escribir");
+                comprobar(m.movil.stream().noneMatch(e -> e.aQuien() == castigada), "sin móvil le llega el mensaje (o su aviso)");
+                comprobar(c.sinLeer(id) > 0, "el mensaje no queda guardado para luego");
+
+                // al devolvérselo, le llega la lista de chats con lo que no ha leído
+                m.movil.clear();
+                comprobar(pedir(op, Moderacion.MOVILES, "quitar_movil", b -> { b.writeUUID(id); b.writeVarInt(-1); }), "no deja devolverlo");
+                comprobar(m.movil.stream().anyMatch(e -> e.aQuien() == castigada && e.seccion().equals("chats") && e.tipo().equals("lista")), "al devolvérselo no le llegan sus chats");
+                Linterna.cambiar(castigada, true);
+                comprobar(Linterna.encendida(id), "devuelto, la linterna no se enciende");
+            } finally {
+                Linterna.cambiar(castigada, false);
+                Ubicacion.pararTodas(s, id);
+                Bajadas.olvidar(id);
+                Subidas.olvidar(id);
+            }
+        });
+        h.succeed();
+    }
+
+    /** No se castiga, ni se ajusta el saldo, a un id que el servidor no conoce; y un op no se ajusta su propio saldo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void nadaParaQuienNoExiste(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_fantasmas");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op), m -> {
+            UUID nadie = UUID.nameUUIDFromBytes("moderacion_nadie_existe_jamas".getBytes());
+            pedir(op, Moderacion.MODERAR, "congelar", b -> { b.writeUUID(nadie); b.writeBoolean(true); });
+            pedir(op, Moderacion.MODERAR, "silenciar", b -> { b.writeUUID(nadie); b.writeVarInt(4); });
+            pedir(op, Moderacion.MOVILES, "quitar_movil", b -> { b.writeUUID(nadie); b.writeVarInt(4); });
+            pedir(op, Moderacion.MOVILES, "ajustar", b -> { b.writeUUID(nadie); b.writeLong(500); b.writeUtf("regalo"); });
+            comprobar(DatosModeracion.de(s).castigo(nadie) == null, "se castiga a alguien que no existe");
+            comprobar(Banco.saldo(s, nadie) == 0, "se le da dinero a alguien que no existe");
+            comprobar(apuntadas(h, op, "congelar").isEmpty() && apuntadas(h, op, "ajustar_saldo").isEmpty(), "queda apuntado un castigo a nadie");
+            long antes = Banco.saldo(s, op.getUUID());
+            pedir(op, Moderacion.MOVILES, "ajustar", b -> { b.writeUUID(op.getUUID()); b.writeLong(500); b.writeUtf("me lo merezco"); });
+            comprobar(Banco.saldo(s, op.getUUID()) == antes && "panel.nova3.moderar.no_puedes".equals(m.aviso(op, Moderacion.MOVILES)), "un op se ajusta su propio saldo");
+        });
+        h.succeed();
+    }
+
+    /** Un moderador de rango no quita lo que puso un op, pero sí lo que puso otro moderador de rango. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void loQuePusoUnOpLoQuitaUnOp(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_pone"), mod1 = jugador(h, "mod_uno"), mod2 = jugador(h, "mod_dos"), a = jugador(h, "pillo_a"), b2 = jugador(h, "pillo_b");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op, mod1, mod2, a, b2), m -> {
+            Rango r = rango(h, "Mods", Moderacion.MODERAR);
+            DatosAdmin.de(s).asignar(mod1.getUUID(), r.id());
+            DatosAdmin.de(s).asignar(mod2.getUUID(), r.id());
+            String M = Moderacion.MODERAR;
+            Moderar.congelar(op, a.getUUID(), true);
+            Moderar.silenciar(op, a.getUUID(), 4);
+            pedir(mod1, M, "congelar", x -> { x.writeUUID(a.getUUID()); x.writeBoolean(false); });
+            pedir(mod1, M, "silenciar", x -> { x.writeUUID(a.getUUID()); x.writeVarInt(-1); });
+            comprobar(Moderacion.congelado(a) && Moderacion.silenciado(a), "un moderador de rango quita lo que puso un op");
+            pedir(mod1, M, "silenciar", x -> { x.writeUUID(a.getUUID()); x.writeVarInt(0); });
+            comprobar(Moderacion.restanteSilencio(s, a.getUUID()) == Long.MAX_VALUE, "un moderador de rango acorta el silencio que puso un op");
+            // lo dice el estado, para que su panel lo explique
+            pedir(mod1, M, "pedir_estado", x -> x.writeUUID(a.getUUID()));
+            Envio e = m.ultimo(mod1, M, "estado");
+            e.datos().readUUID();
+            e.datos().readUtf();
+            e.datos().readBoolean();
+            e.datos().readBoolean();
+            e.datos().readBoolean();
+            e.datos().readLong();
+            e.datos().readLong();
+            comprobar(e.datos().readBoolean() && e.datos().readBoolean() && !e.datos().readBoolean(), "el estado no dice qué puso un op");
+            // lo de otro moderador de rango, sí
+            pedir(mod2, M, "congelar", x -> { x.writeUUID(b2.getUUID()); x.writeBoolean(true); });
+            pedir(mod1, M, "congelar", x -> { x.writeUUID(b2.getUUID()); x.writeBoolean(false); });
+            comprobar(!Moderacion.congelado(b2), "un moderador de rango no quita lo que puso otro");
+            // y el op, todo
+            comprobar(Moderar.congelar(op, a.getUUID(), false) && Moderar.silenciar(op, a.getUUID(), -1), "el op no quita lo suyo");
+        });
+        h.succeed();
+    }
+
+    /** El historial que ve quien no es op: solo lo de la sección Moderar, nada de la sección Móvil. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void historialSinLoDelMovil(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_hist"), moderadora = jugador(h, "moderadora_hist"), zeta = jugador(h, "zeta_hist");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op, moderadora, zeta), m -> {
+            Rango r = rango(h, "Historia", Moderacion.MODERAR);
+            DatosAdmin.de(s).asignar(moderadora.getUUID(), r.id());
+            Moderar.congelar(op, zeta.getUUID(), true);
+            Moderacion.apuntar(s, op, "ajustar_saldo", zeta.getUUID(), "-500: multa secreta");
+            Moderacion.apuntar(s, op, "borrar_comentario", zeta.getUUID(), "«hola» en la publicación 3: spam");
+            Moderacion.apuntar(s, op, "borrar_foto", zeta.getUUID(), "abc: fea");
+            Moderacion.apuntar(s, op, "quitar_movil", zeta.getUUID(), "1 h");
+            pedir(moderadora, Moderacion.MODERAR, "pedir_historial", b -> { b.writeUUID(zeta.getUUID()); b.writeLong(Long.MAX_VALUE); });
+            List<String> tipos = tipos(m.ultimo(moderadora, Moderacion.MODERAR, "historial"));
+            comprobar(tipos.equals(List.of("congelar")), "quien no es op ve lo de la sección Móvil: " + tipos);
+            pedir(op, Moderacion.MODERAR, "pedir_historial", b -> { b.writeUUID(zeta.getUUID()); b.writeLong(Long.MAX_VALUE); });
+            comprobar(tipos(m.ultimo(op, Moderacion.MODERAR, "historial")).size() == 5, "el op no lo ve todo");
+        });
+        h.succeed();
+    }
+
+    /** Congelar le baja de la montura y le hace soltar lo que usaba; congelado, no cruza portales ni coge con la rueda. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void congelarDelTodo(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_del_todo"), jinete = jugador(h, "jinete");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op, jinete), m -> {
+            Pig cerdo = h.spawn(EntityType.PIG, new BlockPos(1, 2, 1));
+            try {
+                comprobar(jinete.startRiding(cerdo, true), "no se monta: la prueba no sirve");
+                jinete.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+                jinete.getInventory().setItem(20, new ItemStack(Items.ARROW, 16));
+                jinete.startUsingItem(InteractionHand.MAIN_HAND);
+                comprobar(jinete.isUsingItem(), "no tensa el arco: la prueba no sirve");
+                comprobar(Moderar.congelar(op, jinete.getUUID(), true), "no se congela");
+                comprobar(!jinete.isPassenger(), "congelado sigue montado");
+                comprobar(!jinete.isUsingItem(), "congelado sigue tensando el arco");
+                // los portales no le llevan a otra dimensión
+                ServerLevel nether = s.getLevel(Level.NETHER);
+                comprobar(nether == null || jinete.changeDimension(nether) == null, "congelado cruza un portal");
+                comprobar(jinete.level() == h.getLevel(), "congelado ha cambiado de dimensión");
+                // coger con la rueda (las flechas, del hueco 20 a la barra): no
+                jinete.getInventory().selected = 2;
+                jinete.connection.handlePickItem(new ServerboundPickItemPacket(20));
+                comprobar(jinete.getInventory().getItem(20).is(Items.ARROW), "congelado coge con la rueda");
+                comprobar(Moderar.congelar(op, jinete.getUUID(), false), "no se descongela");
+                jinete.connection.handlePickItem(new ServerboundPickItemPacket(20));
+                comprobar(!jinete.getInventory().getItem(20).is(Items.ARROW), "descongelado no coge con la rueda: la prueba no sirve");
+            } finally {
+                jinete.stopRiding();
+                cerdo.discard();
+            }
+        });
+        h.succeed();
+    }
+
+    /** Ni congelado ni silenciado escribe en un cartel o en un libro; sin castigos, sí (el control). */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 100)
+    public void cartelesYLibros(GameTestHelper h) {
+        ServerPlayer pintor = jugador(h, "pintor");
+        MinecraftServer s = h.getLevel().getServer();
+        BlockPos pos = h.absolutePos(new BlockPos(2, 2, 1));
+        h.getLevel().setBlockAndUpdate(pos, Blocks.OAK_SIGN.defaultBlockState());
+        pintor.getInventory().setItem(0, new ItemStack(Items.WRITABLE_BOOK));
+        DatosModeracion.Castigo c = DatosModeracion.de(s).castigoDe(pintor.getUUID());
+        Runnable escribir = () -> {
+            if (h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity cartel) cartel.setAllowedPlayerEditor(pintor.getUUID());
+            pintor.connection.handleSignUpdate(new ServerboundSignUpdatePacket(pos, true, "hola", "", "", ""));
+            pintor.connection.handleEditBook(new ServerboundEditBookPacket(0, List.of("mi libro"), java.util.Optional.empty()));
+        };
+        java.util.function.BooleanSupplier escrito = () -> h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity cartel
+                && cartel.getFrontText().getMessage(0, false).getString().equals("hola");
+        java.util.function.BooleanSupplier libro = () -> pintor.getInventory().getItem(0).hasTag() && pintor.getInventory().getItem(0).getTag().contains("pages");
+        c.congelado = true;
+        escribir.run();
+        h.runAfterDelay(5, () -> {
+            try {
+                comprobar(!escrito.getAsBoolean(), "un congelado escribe en un cartel");
+                comprobar(!libro.getAsBoolean(), "un congelado escribe en un libro");
+            } catch (GameTestAssertException e) {
+                c.congelado = false;
+                throw e;
+            }
+            c.congelado = false;
+            c.silencioHasta = Long.MAX_VALUE;
+            escribir.run();
+            h.runAfterDelay(5, () -> {
+                try {
+                    comprobar(!escrito.getAsBoolean(), "un silenciado escribe en un cartel");
+                    comprobar(!libro.getAsBoolean(), "un silenciado escribe en un libro");
+                } finally {
+                    c.silencioHasta = 0;
+                }
+                escribir.run();
+                h.runAfterDelay(5, () -> {
+                    comprobar(escrito.getAsBoolean(), "sin castigos no escribe en el cartel: la prueba no sirve");
+                    comprobar(libro.getAsBoolean(), "sin castigos no escribe en el libro: la prueba no sirve");
+                    h.succeed();
+                });
+            });
+        });
+    }
+
+    /** Silenciado: tampoco el pie de una publicación, ni su presentación de Minegram, ni el nombre de un grupo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void silencioEnMinegramYGrupos(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_calla_mg"), bocas = jugador(h, "bocas_mg"), amiga = jugador(h, "amiga_mg");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op, bocas, amiga), m -> {
+            bocas.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+            amiga.getInventory().setItem(0, new ItemStack(Movil.MOVIL));
+            Agenda.revisar(bocas);
+            Agenda.revisar(amiga);
+            DatosFotos.Foto f = DatosFotos.de(s).nueva("d1d2d3d4e5e6e7e8", bocas.getUUID(), 5L, 100, 10, 10);
+            try {
+                comprobar(Moderar.silenciar(op, bocas.getUUID(), 4), "no se silencia");
+                Minegram.reiniciarTopes();
+                comprobar(Minegram.SILENCIO.equals(Minegram.publicar(bocas, f.id, "mirad qué foto")), "un silenciado publica con pie");
+                comprobar(!Minegram.ponerBio(bocas, "soy el mejor"), "un silenciado se pone una presentación");
+                comprobar(Minegram.ponerBio(bocas, ""), "un silenciado no puede quitar su presentación");
+                comprobar(Chats.crearGrupo(bocas, "Grupo ruidoso", List.of(amiga.getUUID())) == null, "un silenciado crea un grupo con nombre");
+                Minegram.reiniciarTopes();
+                comprobar(Minegram.publicar(bocas, f.id, "") == null, "un silenciado no puede publicar sin pie");
+                // sin silencio, el control
+                comprobar(Moderar.silenciar(op, bocas.getUUID(), -1), "no se quita el silencio");
+                comprobar(Minegram.ponerBio(bocas, "hola"), "sin silencio no se pone la presentación: la prueba no sirve");
+                comprobar(Chats.crearGrupo(bocas, "Grupo", List.of(amiga.getUUID())) != null, "sin silencio no crea grupos: la prueba no sirve");
+            } finally {
+                DatosMinegram.Publicacion p = DatosMinegram.de(s).deFoto(f.id);
+                if (p != null) Minegram.borrarPublicacion(s, p.n);
+                if (DatosFotos.de(s).foto(f.id) != null) DatosFotos.de(s).quitar(f);
+                Minegram.ponerBio(bocas, "");
+            }
+        });
+        h.succeed();
+    }
+
+    /** El inventario que se mira es el del jugador de ahora: si reaparece (otro objeto, el mismo id), el del nuevo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void inventarioTrasReaparecer(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_reaparece"), mirado = jugador(h, "reaparece");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op, mirado), m -> {
+            mirado.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
+            MenuSoloLectura menu = new MenuSoloLectura(5, op.getInventory(), mirado, false);
+            ServerPlayer nuevo = new ServerPlayer(s, h.getLevel(), mirado.getGameProfile());
+            try {
+                nuevo.getInventory().setItem(0, new ItemStack(Items.EMERALD, 2));
+                Agenda.revisar(nuevo);
+                comprobar(menu.getSlot(27).getItem().is(Items.EMERALD), "el menú enseña el inventario del jugador de antes de reaparecer");
+                comprobar(menu.stillValid(op), "el menú se cierra al reaparecer");
+            } finally {
+                Agenda.revisar(mirado);
+            }
+        });
+        h.succeed();
+    }
+
+    /** Los comandos, por el camino de verdad (como si los escribiera él): congelado y silenciado. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void comandosPorElCaminoDeVerdad(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_comandos"), quieto = jugador(h, "quieto_cmd");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(op, quieto), m -> {
+            net.minecraft.commands.CommandSourceStack fuente = quieto.createCommandSourceStack().withPermission(4);
+            try {
+                comprobar(s.getCommands().performPrefixedCommand(fuente, "tag @s add prueba_libre") > 0 && quieto.getTags().contains("prueba_libre"),
+                        "sin congelar no funciona /tag: la prueba no sirve");
+                comprobar(s.getCommands().performPrefixedCommand(quieto.createCommandSourceStack(), "me saluda") > 0, "sin silenciar no funciona /me: la prueba no sirve");
+                Moderar.congelar(op, quieto.getUUID(), true);
+                s.getCommands().performPrefixedCommand(fuente, "/tag @s add prueba_helada");
+                comprobar(!quieto.getTags().contains("prueba_helada"), "un congelado usa /tag por el camino de verdad");
+                Moderar.congelar(op, quieto.getUUID(), false);
+                Moderar.silenciar(op, quieto.getUUID(), 4);
+                comprobar(s.getCommands().performPrefixedCommand(quieto.createCommandSourceStack(), "me saluda") == 0, "un silenciado usa /me por el camino de verdad");
+                comprobar(s.getCommands().performPrefixedCommand(fuente, "tag @s add prueba_callada") > 0, "un silenciado no puede usar /tag");
+            } finally {
+                quieto.getTags().clear();
+            }
+        });
+        h.succeed();
+    }
+
+    private static final List<String> CHAT_OIDO = new ArrayList<>();
+    private static boolean chatEscuchado;
+
+    /** Un mensaje al chat del juego, por el evento de verdad: silenciado no sale; sin silenciar, sí. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chatDelJuegoPorElEvento(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_chat_juego"), charla = jugador(h, "charlatan");
+        MinecraftServer s = h.getLevel().getServer();
+        if (!chatEscuchado) {
+            chatEscuchado = true;
+            ServerMessageEvents.CHAT_MESSAGE.register((mensaje, quien, tipo) -> CHAT_OIDO.add(quien.getGameProfile().getName() + ": " + mensaje.signedContent()));
+        }
+        montar(h, Set.of(op), List.of(op, charla), m -> {
+            CHAT_OIDO.clear();
+            Moderar.silenciar(op, charla.getUUID(), 4);
+            s.getPlayerList().broadcastChatMessage(PlayerChatMessage.unsigned(charla.getUUID(), "callado no"), charla, ChatType.bind(ChatType.CHAT, charla));
+            comprobar(!CHAT_OIDO.contains("charlatan: callado no"), "un silenciado escribe en el chat del juego");
+            Moderar.silenciar(op, charla.getUUID(), -1);
+            s.getPlayerList().broadcastChatMessage(PlayerChatMessage.unsigned(charla.getUUID(), "ya hablo"), charla, ChatType.bind(ChatType.CHAT, charla));
+            comprobar(CHAT_OIDO.contains("charlatan: ya hablo"), "sin silenciar no sale en el chat: la prueba no sirve");
+        });
         h.succeed();
     }
 }

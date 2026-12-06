@@ -112,7 +112,7 @@ public final class Linterna {
         return ENCENDIDAS.contains(jugador);
     }
 
-    /** Enciende o apaga la linterna de ese jugador. Sin móvil (o muerto, o de espectador) no se enciende. */
+    /** Enciende o apaga la linterna de ese jugador. Sin móvil (o retenido, o muerto, o de espectador) no se enciende. */
     public static void cambiar(ServerPlayer j, boolean encender) {
         boolean antes = encendida(j.getUUID());
         if (encender && puede(j)) {
@@ -127,7 +127,7 @@ public final class Linterna {
     }
 
     private static boolean puede(ServerPlayer j) {
-        return Movil.tieneMovil(j) && j.isAlive() && !j.isSpectator() && !j.hasDisconnected() && Apps.activa(APP.id());
+        return Movil.tieneMovil(j) && !MovilRed.retenido.test(j) && j.isAlive() && !j.isSpectator() && !j.hasDisconnected() && Apps.activa(APP.id());
     }
 
     /** Lo que se hace con cada linterna encendida unas veces por segundo: seguir al jugador o apagarse si ya no toca. */

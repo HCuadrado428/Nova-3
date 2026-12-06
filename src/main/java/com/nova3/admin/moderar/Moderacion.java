@@ -51,7 +51,9 @@ import java.util.function.LongSupplier;
  * </ul>
  *
  * <p><b>Quién puede con quién.</b> Nadie castiga a un op ni se castiga (ni se perdona) a sí mismo ({@link #puedeCastigar});
- * quien no es op no puede ver el inventario de un op, ni ir a él ni traerlo ({@link #puedeTocar}).
+ * quien no es op no quita un castigo que puso un op ({@link #puedePerdonar}), ni ve el inventario de un op, ni va a él ni
+ * lo trae ({@link #puedeTocar}). Solo se castiga a gente que exista ({@link #conocido}). Un admin congelado no puede
+ * hacer nada desde el panel salvo mirar ({@link PanelRed#bloqueado}).
  *
  * <p><b>El registro.</b> Cada acción queda en el registro del servidor ({@code [Moderación] ...}) y en
  * {@link DatosModeracion}. Las lecturas (chats, fotos privadas, galerías) se apuntan siempre, también las de los op, y
@@ -78,10 +80,18 @@ public final class Moderacion {
     public static final Set<String> COMANDOS_SILENCIO = Set.of("msg", "tell", "w", "me", "teammsg", "tm", "say");
 
     /** Los tipos de línea del registro que son lecturas de algo privado. */
-    public static final Set<String> LECTURAS = Set.of("leer_chat", "ver_foto", "ver_galeria", "ver_banco");
+    public static final Set<String> LECTURAS = Set.of("ver_chats", "leer_chat", "ver_foto", "ver_galeria", "ver_banco");
+
+    /**
+     * Los tipos de línea que salen de la sección Moderar: lo único del historial de un jugador que ve quien no es op (lo
+     * de la sección Móvil, que es solo de op, no: comentarios borrados, saldos ajustados y sus motivos, fotos...).
+     */
+    public static final Set<String> TIPOS_MODERAR = Set.of("congelar", "descongelar", "silenciar", "quitar_silencio", "fin_silencio",
+            "ver_inventario", "ver_ender", "quitar_objeto", "ir", "traer");
 
     // las opciones de la configuración
-    public static final String REGISTRO_MAX = "moderacion.registro_maximo", AJUSTE_MAX = "moderacion.ajuste_maximo";
+    public static final String REGISTRO_MAX = "moderacion.registro_maximo", LECTURAS_MAX = "moderacion.lecturas_maximo",
+            AJUSTE_MAX = "moderacion.ajuste_maximo";
 
     /** Por dónde sale cada línea del registro del servidor. Solo se cambia en las pruebas. */
     public static Consumer<String> registro = linea -> Nova3.LOG.info(linea);
@@ -102,12 +112,15 @@ public final class Moderacion {
 
     public static void registrar() {
         Config.SERVIDOR.definirEntero(REGISTRO_MAX, 5000, 100, 100000, "Moderación: cuántas líneas guarda el registro de moderación. Al pasar de ahí se borran las más viejas.");
+        Config.SERVIDOR.definirEntero(LECTURAS_MAX, 5000, 100, 100000, "Moderación: cuántas lecturas (chats, fotos, galerías y bancos de otros que ha mirado un admin) se guardan, aparte del resto del registro. Al pasar de ahí se borran las más viejas; las demás acciones nunca las borran.");
         Config.SERVIDOR.definirEntero(AJUSTE_MAX, 100000, 1, 1000000000, "Moderación: lo máximo que un admin puede sumar o quitar del saldo de alguien de una vez.");
         Moderar.registrar();
         Moviles.registrar();
 
         // los enganches en los demás sistemas: un solo punto en cada uno
         MovilRed.bloqueado = MovilRed.bloqueado.or(Moderacion::rechazarMovil);
+        MovilRed.retenido = MovilRed.retenido.or(Moderacion::sinMovil);
+        PanelRed.bloqueado = PanelRed.bloqueado.or(Moderacion::congelado);
         Chats.puedeEscribir = Chats.puedeEscribir.and(j -> !silenciadoConAviso(j));
         Minegram.puedeComentar = Minegram.puedeComentar.and(j -> !silenciadoConAviso(j));
         Fotos.verTambien = Fotos.verTambien.or(Moviles::verFotoComoAdmin);
@@ -119,6 +132,10 @@ public final class Moderacion {
             DatosModeracion.cerrar();
             AVISADO.clear();
             Moviles.vaciar();
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((conexion, s) -> {
+            UUID id = conexion.player.getUUID();
+            s.execute(() -> AVISADO.remove(id));
         });
         ServerPlayConnectionEvents.JOIN.register((conexion, envio, s) -> {
             ServerPlayer j = conexion.player;
@@ -241,7 +258,11 @@ public final class Moderacion {
                 c.sinMovilHasta = 0;
                 apuntar(s, null, "fin_sin_movil", c.id, "");
                 ServerPlayer j = Agenda.conectado(c.id);
-                if (j != null) enviarCastigoMovil(j);
+                if (j != null) {
+                    enviarCastigoMovil(j);
+                    // lo que se ha perdido mientras tanto
+                    Movil.sincronizar(j);
+                }
             }
         }
         d.limpiar(t);
@@ -257,14 +278,39 @@ public final class Moderacion {
         return opDesconectado.test(s, id);
     }
 
-    /** Si {@code quien} puede castigar a esa persona (congelar, silenciar, quitar el móvil): no a sí mismo ni a un op. */
+    /**
+     * Si {@code quien} puede castigar a esa persona (congelar, silenciar, quitar el móvil): no a sí mismo, ni a un op, ni a
+     * alguien que el servidor no conoce.
+     */
     public static boolean puedeCastigar(ServerPlayer quien, UUID objetivo) {
-        return !quien.getUUID().equals(objetivo) && !esOp(quien.server, objetivo);
+        return !quien.getUUID().equals(objetivo) && !esOp(quien.server, objetivo) && conocido(quien.server, objetivo);
     }
 
-    /** Si {@code quien} puede quitar un castigo a esa persona: a cualquiera menos a sí mismo. */
-    public static boolean puedePerdonar(ServerPlayer quien, UUID objetivo) {
-        return !quien.getUUID().equals(objetivo);
+    /**
+     * Si {@code quien} puede quitar ese castigo a esa persona ({@link #puedePerdonar}), que además tiene que existir: o
+     * el servidor la conoce, o ya tiene castigos apuntados.
+     */
+    static boolean puedePerdonarYExiste(ServerPlayer quien, UUID objetivo, boolean porOp) {
+        return puedePerdonar(quien, objetivo, porOp)
+                && (conocido(quien.server, objetivo) || DatosModeracion.de(quien.server).castigo(objetivo) != null);
+    }
+
+    /**
+     * Si {@code quien} puede quitar un castigo a esa persona: a cualquiera menos a sí mismo, y quien no es op no puede
+     * quitar uno que puso un op ({@code porOp}).
+     */
+    public static boolean puedePerdonar(ServerPlayer quien, UUID objetivo, boolean porOp) {
+        return !quien.getUUID().equals(objetivo) && (!porOp || Panel.esOp.test(quien));
+    }
+
+    /**
+     * Si esa persona existe para el servidor: está conectada, ha entrado alguna vez (la agenda del móvil apunta a todo el
+     * que entra) o está en la caché de perfiles. No se castiga ni se ajusta el saldo de un id inventado.
+     */
+    public static boolean conocido(MinecraftServer s, UUID id) {
+        if (id == null) return false;
+        if (Agenda.conectado(id) != null || DatosChats.de(s).persona(id) != null) return true;
+        return s.getProfileCache() != null && s.getProfileCache().get(id).isPresent();
     }
 
     /** Si {@code quien} puede ver el inventario de esa persona, ir a ella o traerla: quien no es op, no con un op. */
@@ -298,7 +344,7 @@ public final class Moderacion {
         registro.accept("[Moderación] " + autorNombre + ": " + tipo + (objetivo == null ? "" : " → " + objetivoNombre)
                 + (detalle.isEmpty() ? "" : " (" + detalle + ")"));
         return DatosModeracion.de(s).apuntar(ahora.getAsLong(), autor == null ? null : autor.getUUID(), autorNombre, tipo, objetivo,
-                objetivoNombre, detalle, Config.SERVIDOR.entero(REGISTRO_MAX));
+                objetivoNombre, detalle, Config.SERVIDOR.entero(REGISTRO_MAX), Config.SERVIDOR.entero(LECTURAS_MAX));
     }
 
     /** Escribe una línea del registro para mandarla al cliente. */

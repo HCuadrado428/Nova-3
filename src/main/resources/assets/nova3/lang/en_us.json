@@ -535,5 +535,12 @@
   "panel.nova3.moderar.en_barra": "hotbar %s",
   "panel.nova3.moderar.en_mochila": "backpack",
   "panel.nova3.moderar.en_mano": "offhand",
-  "panel.nova3.moderar.en_armadura": "armor"
+  "panel.nova3.moderar.en_armadura": "armor",
+  "panel.nova3.registro.ver_chats": "Looked at their chat list",
+  "panel.nova3.moderar.porque.tu": "You can't punish or pardon yourself",
+  "panel.nova3.moderar.porque.op": "Ops can't be punished",
+  "panel.nova3.moderar.porque.de_op": "An op did this: only an op can undo it",
+  "panel.nova3.moderar.porque.ya_silenciado": "Already muted: unmute them to set a new one",
+  "panel.nova3.moviles.porque.ya_sin_movil": "Their phone is already taken: give it back to take it for another time",
+  "movil.nova3.minegram.error.silencio": "You are muted: you can post the photo, but without a caption."
 }

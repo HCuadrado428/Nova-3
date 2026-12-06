@@ -12,6 +12,9 @@ import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import com.nova3.movil.chats.Agenda;
+
+import java.util.UUID;
 
 /**
  * El inventario (o el cofre de ender) de otro jugador, para mirarlo: un cofre del juego (de 5 filas para el inventario,
@@ -22,6 +25,9 @@ import net.minecraft.world.item.ItemStack;
  * ({@link #clicked}), mover con mayúsculas no hace nada ({@link #quickMoveStack}) y el contenedor no deja cambiar nada
  * ({@link Vista}). Si el cliente lo había movido en su pantalla, el juego le vuelve a mandar cómo está de verdad. Se
  * cierra solo cuando el otro sale del servidor o quien mira deja de poder usar la sección Moderar.
+ *
+ * <p>Al otro se le busca por su id cada vez ({@link #de()}): si muere y reaparece, el juego le da otro objeto de
+ * jugador, y lo que se enseña es el inventario del nuevo, no el del viejo.
  *
  * <p>Orden del inventario: tres filas de la mochila, la barra rápida y, en la última fila, casco, peto, grebas, botas y
  * la mano secundaria.
@@ -38,11 +44,19 @@ public class MenuSoloLectura extends ChestMenu {
         System.arraycopy(ultima, 0, HUECOS_INVENTARIO, 36, 9);
     }
 
-    private final ServerPlayer de;
+    private final UUID de;
 
     public MenuSoloLectura(int id, Inventory delQueMira, ServerPlayer de, boolean ender) {
-        super(ender ? MenuType.GENERIC_9x3 : MenuType.GENERIC_9x5, id, delQueMira, new Vista(de, ender), ender ? 3 : 5);
-        this.de = de;
+        super(ender ? MenuType.GENERIC_9x3 : MenuType.GENERIC_9x5, id, delQueMira, new Vista(de.getUUID(), ender), ender ? 3 : 5);
+        this.de = de.getUUID();
+    }
+
+    /** El jugador que se está mirando, tal como está ahora (el de después de reaparecer), o null si ya no está. */
+    static ServerPlayer de(UUID id) {
+        ServerPlayer j = Agenda.conectado(id);
+        // recién reaparecido, la agenda aún tiene al viejo (se pone al día cada segundo): la lista del servidor ya no
+        if (j != null && j.isRemoved()) j = j.server.getPlayerList().getPlayer(id);
+        return j == null || j.isRemoved() ? null : j;
     }
 
     /** Lo que se abre para {@code admin}: el inventario o el cofre de ender de {@code de}. */
@@ -73,17 +87,17 @@ public class MenuSoloLectura extends ChestMenu {
 
     @Override
     public boolean stillValid(Player quien) {
-        return !de.hasDisconnected() && quien instanceof ServerPlayer j && Panel.puede(j, Moderacion.MODERAR)
-                && Moderacion.puedeTocar(j, de.getUUID());
+        return de(de) != null && quien instanceof ServerPlayer j && Panel.puede(j, Moderacion.MODERAR)
+                && Moderacion.puedeTocar(j, de);
     }
 
     /** El inventario de un jugador visto a través de un cristal: se lee, pero no se puede cambiar. */
     static final class Vista implements Container {
 
-        private final ServerPlayer de;
+        private final UUID de;
         private final boolean ender;
 
-        Vista(ServerPlayer de, boolean ender) {
+        Vista(UUID de, boolean ender) {
             this.de = de;
             this.ender = ender;
         }
@@ -102,10 +116,11 @@ public class MenuSoloLectura extends ChestMenu {
 
         @Override
         public ItemStack getItem(int casilla) {
-            if (casilla < 0 || casilla >= getContainerSize()) return ItemStack.EMPTY;
-            if (ender) return de.getEnderChestInventory().getItem(casilla).copy();
+            ServerPlayer j = de(de);
+            if (j == null || casilla < 0 || casilla >= getContainerSize()) return ItemStack.EMPTY;
+            if (ender) return j.getEnderChestInventory().getItem(casilla).copy();
             int hueco = HUECOS_INVENTARIO[casilla];
-            return hueco < 0 ? ItemStack.EMPTY : de.getInventory().getItem(hueco).copy();
+            return hueco < 0 ? ItemStack.EMPTY : j.getInventory().getItem(hueco).copy();
         }
 
         @Override
@@ -133,7 +148,7 @@ public class MenuSoloLectura extends ChestMenu {
 
         @Override
         public boolean stillValid(Player quien) {
-            return !de.hasDisconnected();
+            return de(de) != null;
         }
 
         @Override

@@ -81,7 +81,7 @@ public final class Minegram {
     /** Los tipos de aviso. */
     public static final int AVISO_SEGUIR = 0, AVISO_MEGUSTA = 1, AVISO_COMENTARIO = 2;
     /** Por qué no se publica. */
-    public static final String NO_HAY = "no_hay", YA = "ya", PIE = "pie", RAPIDO = "rapido";
+    public static final String NO_HAY = "no_hay", YA = "ya", PIE = "pie", RAPIDO = "rapido", SILENCIO = "silencio";
 
     public static final String COMENTARIOS_POR_PUBLICACION = "movil.minegram.comentarios_por_publicacion",
             COMENTARIOS_POR_PERSONA = "movil.minegram.comentarios_por_persona", COMENTARIOS_AL_DIA = "movil.minegram.comentarios_al_dia";
@@ -127,8 +127,8 @@ public final class Minegram {
     private static final Map<UUID, long[]> COMENTADOS_HOY = new HashMap<>();
 
     /**
-     * El enganche para otros sistemas: «¿puede {@code quien} comentar ahora?». Por defecto, sí. Los admins lo usan para
-     * silenciar. Quien lo cambie debe encadenar con el que hubiera: {@code Minegram.puedeComentar = Minegram.puedeComentar.and(...)}.
+     * El enganche para otros sistemas: «¿puede {@code quien} escribir texto ahora?» (comentar, el pie de una publicación,
+     * su presentación). Por defecto, sí. Los admins lo usan para silenciar. Quien lo cambie debe encadenar con el que hubiera: {@code Minegram.puedeComentar = Minegram.puedeComentar.and(...)}.
      */
     public static java.util.function.Predicate<ServerPlayer> puedeComentar = quien -> true;
 
@@ -303,6 +303,8 @@ public final class Minegram {
         if (f == null || !f.dueno.equals(j.getUUID())) motivo = NO_HAY;
         else if (d.deFoto(foto) != null) motivo = YA;
         else if (limpio.length() > MAX_PIE) motivo = PIE;
+        // silenciado: puede publicar la foto, pero sin pie
+        else if (seVe(limpio) && !puedeComentar.test(j)) motivo = SILENCIO;
         else if (!PUBLICAR.pasa(j)) motivo = RAPIDO;
         if (motivo != null) {
             publicada(j, motivo, 0);
@@ -533,6 +535,8 @@ public final class Minegram {
     public static boolean ponerBio(ServerPlayer j, String texto) {
         String limpio = limpiar(texto);
         if (limpio.length() > MAX_BIO) return false;
+        // silenciado: puede quitarla, pero no escribir una nueva
+        if (seVe(limpio) && !puedeComentar.test(j)) return false;
         DatosMinegram.Perfil yo = perfil(j);
         yo.bio = seVe(limpio) ? limpio : "";
         DatosMinegram.de(j.server).cambiado(yo);
@@ -600,7 +604,7 @@ public final class Minegram {
         d.cambiado(per);
 
         ServerPlayer j = Agenda.conectado(destino);
-        if (j == null || !Movil.tieneMovil(j)) return;
+        if (j == null || !Movil.tieneMovil(j) || MovilRed.retenido.test(j)) return;
         long ahoraMs = ahora.getAsLong();
         Long ultimo = ULTIMO_CARTEL.get(destino);
         // de alguien a quien no puede ver (vanish): apuntado, pero sin cartel ni sonido ahora

@@ -14,6 +14,12 @@ import com.nova3.movil.fotos.DatosFotos;
 import com.nova3.movil.fotos.Fotos;
 import com.nova3.movil.minegram.DatosMinegram;
 import com.nova3.movil.minegram.Minegram;
+import com.nova3.movil.Movil;
+import com.nova3.movil.linterna.Linterna;
+import com.nova3.movil.mapa.Ubicacion;
+import com.nova3.movil.red.Bajadas;
+import com.nova3.movil.red.MovilRed;
+import com.nova3.movil.red.Subidas;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -81,10 +87,14 @@ public final class Moviles {
 
     // ------------------------------------------------------------------ chats
 
-    /** La lista de los chats de alguien, del más reciente al más viejo, por páginas. Sin mensajes. */
+    /**
+     * La lista de los chats de alguien, del más reciente al más viejo, por páginas. Sin mensajes, pero con quién habla:
+     * cada página queda apuntada como lectura ({@code ver_chats}).
+     */
     static void enviarChats(ServerPlayer j, UUID dueno, int desde) {
         Rangos.exigir(desde >= 0 && desde <= 100000, "página fuera de rango");
         MinecraftServer s = j.server;
+        Moderacion.apuntar(s, j, "ver_chats", dueno, desde == 0 ? "" : "desde el " + desde);
         List<Chat> suyos = new ArrayList<>(DatosChats.de(s).de(dueno));
         suyos.sort(Comparator.comparingLong((Chat c) -> c.ultimo() == null ? c.creado : c.ultimo().cuando()).reversed());
         List<Chat> trozo = suyos.subList(Math.min(desde, suyos.size()), Math.min(suyos.size(), desde + CHATS_POR_PAGINA));
@@ -131,10 +141,13 @@ public final class Moviles {
 
     // ------------------------------------------------------------------ banco
 
-    /** El saldo de alguien y una página de su historial. La primera página queda apuntada como lectura. */
+    /**
+     * El saldo de alguien y una página de su historial. Cada página queda apuntada como lectura (con {@code apuntar}: lo
+     * que se le vuelve a mandar tras ajustar el saldo, que ya estaba mirando y ya queda en el registro, no).
+     */
     static void enviarBanco(ServerPlayer j, UUID id, long antesDe, boolean apuntar) {
         MinecraftServer s = j.server;
-        if (apuntar && antesDe == Long.MAX_VALUE) Moderacion.apuntar(s, j, "ver_banco", id, "");
+        if (apuntar) Moderacion.apuntar(s, j, "ver_banco", id, antesDe == Long.MAX_VALUE ? "" : "anteriores");
         long saldo = Banco.saldo(s, id);
         List<Movimiento> pagina = Banco.historial(s, id, antesDe, MOVIMIENTOS_POR_PAGINA);
         boolean hayMas = pagina.size() == MOVIMIENTOS_POR_PAGINA && !Banco.historial(s, id, pagina.get(pagina.size() - 1).n(), 1).isEmpty();
@@ -158,6 +171,11 @@ public final class Moviles {
      */
     public static boolean ajustar(ServerPlayer j, UUID id, long cambio, String texto) {
         MinecraftServer s = j.server;
+        // ni el suyo propio (como con los castigos) ni el de alguien que no existe
+        if (id.equals(j.getUUID()) || !Moderacion.conocido(s, id)) {
+            Moderacion.aviso(j, S, "panel.nova3.moderar.no_puedes");
+            return false;
+        }
         if (cambio == 0 || cambio == Long.MIN_VALUE || Math.abs(cambio) > Config.SERVIDOR.entero(Moderacion.AJUSTE_MAX)) {
             Moderacion.aviso(j, S, "panel.nova3.moviles.tope");
             return false;
@@ -177,10 +195,10 @@ public final class Moviles {
 
     // ------------------------------------------------------------------ fotos
 
-    /** Una página de la galería de alguien (solo los datos: las imágenes se piden aparte). La primera, apuntada. */
+    /** Una página de la galería de alguien (solo los datos: las imágenes se piden aparte). Cada página, apuntada. */
     static void enviarFotos(ServerPlayer j, UUID id, long antesDe) {
         MinecraftServer s = j.server;
-        if (antesDe == Long.MAX_VALUE) Moderacion.apuntar(s, j, "ver_galeria", id, "");
+        Moderacion.apuntar(s, j, "ver_galeria", id, antesDe == Long.MAX_VALUE ? "" : "anteriores");
         DatosFotos d = DatosFotos.de(s);
         List<DatosFotos.Foto> pagina = d.pagina(id, antesDe, Fotos.POR_PAGINA);
         boolean hayMas = !pagina.isEmpty() && d.hayAntes(id, pagina.get(pagina.size() - 1).n);
@@ -314,7 +332,8 @@ public final class Moviles {
 
     /**
      * Le quita el móvil a alguien durante la duración número {@code duracion} de {@link Moderacion#DURACIONES}, o se lo
-     * devuelve (con -1). Mientras dure, la red del móvil no le atiende nada y su móvil enseña un aviso.
+     * devuelve (con -1). Mientras dure, la red del móvil no le atiende nada, su móvil enseña un aviso y se apaga lo que
+     * estuviera encendido ({@link #apagarSuMovil}); al devolvérselo le llega todo lo que se ha perdido.
      *
      * @return si se ha hecho
      */
@@ -322,18 +341,23 @@ public final class Moviles {
         Rangos.exigir(duracion >= -1 && duracion < Moderacion.DURACIONES.length, "duración fuera de rango");
         boolean poner = duracion >= 0;
         MinecraftServer s = j.server;
-        if (poner ? !Moderacion.puedeCastigar(j, id) : !Moderacion.puedePerdonar(j, id)) {
+        DatosModeracion d = DatosModeracion.de(s);
+        DatosModeracion.Castigo antes = d.castigo(id);
+        if (poner ? !Moderacion.puedeCastigar(j, id) : !Moderacion.puedePerdonarYExiste(j, id, antes != null && antes.sinMovilPorOp)) {
             Moderacion.aviso(j, S, "panel.nova3.moderar.no_puedes");
             return false;
         }
-        DatosModeracion d = DatosModeracion.de(s);
         DatosModeracion.Castigo c = d.castigoDe(id);
         c.sinMovilHasta = poner ? Moderacion.hasta(duracion) : 0;
+        c.sinMovilPorOp = poner && Panel.esOp.test(j);
         c.nombre = Moderacion.nombre(s, id);
         d.cambiado();
+        if (poner) apagarSuMovil(s, id);
         ServerPlayer otro = Agenda.conectado(id);
         if (otro != null) {
             Moderacion.enviarCastigoMovil(otro);
+            // lo que se ha perdido mientras tanto (los chats con sus mensajes sin leer, los avisos...)
+            if (!poner) Movil.sincronizar(otro);
             otro.sendSystemMessage(poner
                     ? Component.translatable("moderar.nova3.movil.quitado", Moderacion.tiempo(Moderacion.DURACIONES[duracion])).withStyle(ChatFormatting.RED)
                     : Component.translatable("moderar.nova3.movil.devuelto").withStyle(ChatFormatting.GREEN));
@@ -341,6 +365,19 @@ public final class Moviles {
         Moderacion.apuntar(s, j, poner ? "quitar_movil" : "devolver_movil", id, poner ? Moderar.duracionTexto(duracion) : "");
         Moderar.enviarEstado(j, S, id);
         return true;
+    }
+
+    /**
+     * Lo que se apaga al quitarle el móvil a alguien: la linterna, las ubicaciones que comparte, el selfie (lo apaga
+     * solo en el siguiente tic, porque ya no puede) y las subidas y bajadas de fotos y vídeos a medias. Mientras dure no
+     * vuelve a encenderse nada ({@link MovilRed#retenido}). El cajero no es del móvil: sigue igual.
+     */
+    static void apagarSuMovil(MinecraftServer s, UUID id) {
+        ServerPlayer otro = Agenda.conectado(id);
+        if (otro != null && Linterna.encendida(id)) Linterna.cambiar(otro, false);
+        Ubicacion.pararTodas(s, id);
+        Subidas.olvidar(id);
+        Bajadas.olvidar(id);
     }
 
     // ------------------------------------------------------------------ lecturas

@@ -6,6 +6,7 @@
 		"ComandoListaMixin",
 		"ComandosMixin",
 		"CongelarMixin",
+		"CongelarJugadorMixin",
 		"ConexionJugadorMixin",
 		"FuenteComandosMixin",
 		"JugadorMixin",
