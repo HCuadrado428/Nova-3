@@ -83,7 +83,10 @@ import java.util.function.Predicate;
 public class ModeracionPruebas implements FabricGameTest {
 
     private static void comprobar(boolean condicion, String mensaje) {
-        if (!condicion) throw new GameTestAssertException(mensaje);
+        if (condicion) return;
+        // en el registro también: lo que falla dentro de un runAfterDelay no sale con su mensaje en el resumen
+        com.nova3.Nova3.LOG.error("Prueba de moderación: {}", mensaje);
+        throw new GameTestAssertException(mensaje);
     }
 
     private static FriendlyByteBuf buf(Consumer<FriendlyByteBuf> escribir) {
@@ -288,6 +291,20 @@ public class ModeracionPruebas implements FabricGameTest {
     public void congeladoDeVerdad(GameTestHelper h) {
         ServerPlayer op = jugador(h, "op_hielo"), hielo = jugador(h, "hielo");
         montar(h, Set.of(op), List.of(op, hielo), m -> {
+            // el control, antes de nada: sin congelar sí pone y rompe (después ya no se puede: al devolverle a su sitio, el
+            // juego espera a que su cliente lo confirme y hasta entonces no le deja poner nada)
+            BlockPos control = h.absolutePos(new BlockPos(1, 2, 2));
+            h.getLevel().setBlockAndUpdate(control, Blocks.STONE.defaultBlockState());
+            hielo.setGameMode(GameType.CREATIVE);
+            hielo.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.OAK_PLANKS, 4));
+            hielo.connection.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(control).add(0, 0.5D, 0), Direction.UP, control, false), 1));
+            comprobar(h.getLevel().getBlockState(control.above()).is(Blocks.OAK_PLANKS), "sin congelar no pone bloques: la prueba de poner no sirve");
+            hielo.connection.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, control, Direction.UP, 2));
+            comprobar(h.getLevel().getBlockState(control).isAir(), "sin congelar no rompe bloques: la prueba de romper no sirve");
+            hielo.setGameMode(GameType.SURVIVAL);
+            hielo.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+
             // (sin congelar no se puede probar el movimiento con un jugador de mentira: el juego no lo tiene en el mapa de
             // chunks y falla al moverlo; congelado, el paquete se tira antes de llegar ahí)
             comprobar(Moderar.congelar(op, hielo.getUUID(), true), "no se congela");
@@ -326,15 +343,6 @@ public class ModeracionPruebas implements FabricGameTest {
             hielo.connection.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS, BlockPos.ZERO, Direction.DOWN, 0));
             comprobar(hielo.getMainHandItem().isEmpty(), "descongelado no puede soltar: la prueba de soltar no sirve");
             comprobar(Moderacion.permitirComando(hielo, "tp ~ ~10 ~"), "descongelado no le deja usar comandos");
-            // y romper y poner, también (el control de que las pruebas de arriba sirven)
-            hielo.setGameMode(GameType.CREATIVE);
-            hielo.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.OAK_PLANKS, 4));
-            hielo.connection.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND,
-                    new BlockHitResult(Vec3.atCenterOf(bloque).add(0, 0.5D, 0), Direction.UP, bloque, false), 3));
-            comprobar(h.getLevel().getBlockState(encima).is(Blocks.OAK_PLANKS), "descongelado no pone bloques: la prueba de poner no sirve");
-            hielo.connection.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, bloque, Direction.UP, 4));
-            comprobar(h.getLevel().getBlockState(bloque).isAir(), "descongelado no rompe bloques: la prueba de romper no sirve");
-            hielo.setGameMode(GameType.SURVIVAL);
             comprobar(apuntadas(h, op, "descongelar").size() == 1, "descongelar no queda apuntado");
         });
         h.succeed();
@@ -999,21 +1007,21 @@ public class ModeracionPruebas implements FabricGameTest {
         h.succeed();
     }
 
-    /** Congelar le baja de la montura y le hace soltar lo que usaba; congelado, no cruza portales ni coge con la rueda. */
+    /**
+     * Congelar le hace soltar lo que usaba; congelado, no cruza portales ni coge con la rueda. (Lo de bajarle de la montura
+     * no se puede probar aquí: un jugador de mentira de Fabric no se monta en nada.)
+     */
     @GameTest(template = EMPTY_STRUCTURE)
     public void congelarDelTodo(GameTestHelper h) {
         ServerPlayer op = jugador(h, "op_del_todo"), jinete = jugador(h, "jinete");
         MinecraftServer s = h.getLevel().getServer();
         montar(h, Set.of(op), List.of(op, jinete), m -> {
-            Pig cerdo = h.spawn(EntityType.PIG, new BlockPos(1, 2, 1));
             try {
-                comprobar(jinete.startRiding(cerdo, true), "no se monta: la prueba no sirve");
                 jinete.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
                 jinete.getInventory().setItem(20, new ItemStack(Items.ARROW, 16));
                 jinete.startUsingItem(InteractionHand.MAIN_HAND);
                 comprobar(jinete.isUsingItem(), "no tensa el arco: la prueba no sirve");
                 comprobar(Moderar.congelar(op, jinete.getUUID(), true), "no se congela");
-                comprobar(!jinete.isPassenger(), "congelado sigue montado");
                 comprobar(!jinete.isUsingItem(), "congelado sigue tensando el arco");
                 // los portales no le llevan a otra dimensión
                 ServerLevel nether = s.getLevel(Level.NETHER);
@@ -1027,8 +1035,7 @@ public class ModeracionPruebas implements FabricGameTest {
                 jinete.connection.handlePickItem(new ServerboundPickItemPacket(20));
                 comprobar(!jinete.getInventory().getItem(20).is(Items.ARROW), "descongelado no coge con la rueda: la prueba no sirve");
             } finally {
-                jinete.stopRiding();
-                cerdo.discard();
+                jinete.stopUsingItem();
             }
         });
         h.succeed();
@@ -1040,7 +1047,9 @@ public class ModeracionPruebas implements FabricGameTest {
         ServerPlayer pintor = jugador(h, "pintor");
         MinecraftServer s = h.getLevel().getServer();
         BlockPos pos = h.absolutePos(new BlockPos(2, 2, 1));
+        h.getLevel().setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
         h.getLevel().setBlockAndUpdate(pos, Blocks.OAK_SIGN.defaultBlockState());
+        comprobar(h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity, "no hay cartel: la prueba no sirve");
         pintor.getInventory().setItem(0, new ItemStack(Items.WRITABLE_BOOK));
         DatosModeracion.Castigo c = DatosModeracion.de(s).castigoDe(pintor.getUUID());
         Runnable escribir = () -> {
