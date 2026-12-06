@@ -28,7 +28,8 @@ public final class Ui {
 
     // iconos de apps (24×24): del 0 al 9 en la fila de arriba de la hoja; del 10 en adelante, en la fila y=64
     public static final int APP_CHATS = 0, APP_LLAMAR = 1, APP_AGENDA = 2, APP_CAMARA = 3, APP_FOTOS = 4, APP_RELOJ = 5,
-            APP_LINTERNA = 6, APP_AJUSTES = 7, APP_MINEGRAM = 8, APP_MAPA = 9, APP_BANCO = 10, APP_CAMARAS = 11;
+            APP_LINTERNA = 6, APP_AJUSTES = 7, APP_MINEGRAM = 8, APP_MAPA = 9, APP_BANCO = 10, APP_CAMARAS = 11,
+            APP_AYUDA = 12;
 
     // glifos blancos de 9×9 (fila y=32 de la hoja, uno cada 10 px, 25 por fila)
     public static final int G_ATRAS = 0, G_MAS = 2, G_OK = 9, G_ALARMA = 18, G_DERECHA = 19, G_MENOS = 20, G_LINTERNA = 22,

@@ -26,6 +26,7 @@ public class Nova3Cliente implements ClientModInitializer {
         com.nova3.client.movil.minegram.MinegramCliente.registrar();
         MapaCliente.registrar();
         PeluchesCliente.registrar();
+        com.nova3.client.admin.reportes.ReportesCliente.registrar();
         // la prueba automática de la CI: solo con -Dnova3.prueba=true
         PruebaCI.registrar();
     }

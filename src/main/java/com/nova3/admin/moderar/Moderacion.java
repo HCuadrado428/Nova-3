@@ -74,8 +74,8 @@ public final class Moderacion {
     /** Lo más largo que puede ser lo que se escribe para buscar a alguien. */
     public static final int MAX_BUSCAR = 16;
 
-    /** Los comandos que un congelado sí puede usar (ninguno mueve). Los demás, no: así tampoco valen los de otros mods. */
-    public static final Set<String> COMANDOS_CONGELADO = Set.of("msg", "tell", "w", "me", "teammsg", "tm", "list", "help");
+    /** Los comandos que un congelado sí puede usar (ninguno mueve; {@code ayuda} es para pedir ayuda a los admins). Los demás, no: así tampoco valen los de otros mods. */
+    public static final Set<String> COMANDOS_CONGELADO = Set.of("msg", "tell", "w", "me", "teammsg", "tm", "list", "help", "ayuda");
     /** Los comandos que un silenciado no puede usar: los que escriben a otros. */
     public static final Set<String> COMANDOS_SILENCIO = Set.of("msg", "tell", "w", "me", "teammsg", "tm", "say");
 

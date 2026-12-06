@@ -36,6 +36,8 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
     /** La vista montada ahora y las secciones que había al montar (si cambian, se rehace todo). */
     private VistaPanel montada;
     private List<String> montadas = List.of();
+    /** Los avisos de cada pestaña al montar (si cambian, se rehace todo para que la pestaña lo diga). */
+    private List<Integer> avisosMontados = List.of();
 
     public PanelScreen() {
         super(Component.translatable("panel.nova3.titulo"));
@@ -50,12 +52,17 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
         return SeccionesCliente.disponibles().stream().map(s -> s.seccion().id()).toList();
     }
 
+    private static List<Integer> avisos() {
+        return SeccionesCliente.disponibles().stream().map(s -> s.avisos().getAsInt()).toList();
+    }
+
     @Override
     protected void init() {
         if (montada != null) montada.desmontar();
         montada = null;
         List<SeccionCliente> disponibles = SeccionesCliente.disponibles();
         montadas = ids();
+        avisosMontados = avisos();
         if (disponibles.isEmpty()) return;
         SeccionCliente suya = disponibles.get(0);
         for (SeccionCliente s : disponibles)
@@ -91,6 +98,8 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
         Component[] textos = new Component[n];
         for (int i = 0; i < n; i++) {
             textos[i] = Component.translatable("panel.nova3.seccion." + disponibles.get(i).seccion().id());
+            int avisos = disponibles.get(i).avisos().getAsInt();
+            if (avisos > 0) textos[i] = Component.empty().append(textos[i]).append(" (" + avisos + ")");
             natural[i] = font.width(textos[i]) + RELLENO;
         }
         int filas = suma(natural, 0, n) + (n - 1) * hueco <= ancho ? 1 : 2;
@@ -154,7 +163,7 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
 
     /** La vista de la sección elegida, o null si no queda ninguna. */
     public VistaPanel vista() {
-        if (!ids().equals(montadas)) rebuildWidgets();
+        if (!ids().equals(montadas) || !avisos().equals(avisosMontados)) rebuildWidgets();
         return montada;
     }
 
