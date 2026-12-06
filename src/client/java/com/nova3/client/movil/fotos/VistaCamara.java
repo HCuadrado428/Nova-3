@@ -14,7 +14,8 @@ import org.lwjgl.glfw.GLFW;
  * La app Cámara: arriba y abajo, franjas negras con los controles; en medio, el visor, que es un hueco por el que se
  * ve el mundo (no se copia nada). Se maneja como una mira: el ratón mueve la cabeza (sin puntero), clic izquierdo (o
  * Espacio) dispara, la rueda hace zoom, A/D (o las flechas) cambian el filtro, R pasa al selfie, G abre la galería y
- * el clic derecho (o Esc) sale. Mientras se mantiene Alt, el puntero queda suelto y los botones dibujados (disparar,
+ * el clic derecho (o Esc) sale. En el selfie la rueda acerca o aleja el móvil y P salta entre la mano y el palo (la
+ * pastilla de arriba a la derecha dice cuál). Mientras se mantiene Alt, el puntero queda suelto y los botones dibujados (disparar,
  * selfie, galería, flechas del filtro) se pueden pulsar con el ratón. El primer clic después de volver a la ventana
  * no dispara (es el que la devuelve al juego).
  */
@@ -89,8 +90,12 @@ public class VistaCamara extends Vista {
             return true;
         }
         if (Ui.enCirculo(mx, my, GIRAR_X, OBTURADOR_Y, 10)) {
+            girar();
+            return true;
+        }
+        if (CamaraCliente.selfie && Ui.dentro(mx, my, W - 2 - anchoModo(), yModo(), anchoModo(), 9)) {
             Ui.clic();
-            CamaraCliente.selfie = !CamaraCliente.selfie;
+            CamaraCliente.alternarPalo();
             return true;
         }
         if (Ui.dentro(mx, my, MINI_X - 1, OBTURADOR_Y - 12, 24, 24) && MovilCliente.APPS_ACTIVAS.contains(Fotos.APP.id())) {
@@ -108,7 +113,8 @@ public class VistaCamara extends Vista {
 
     @Override
     public boolean rueda(double mx, double my, double cuanto) {
-        CamaraCliente.cambiarZoom(cuanto);
+        if (CamaraCliente.selfie) CamaraCliente.cambiarDistancia(cuanto);
+        else CamaraCliente.cambiarZoom(cuanto);
         return true;
     }
 
@@ -117,9 +123,11 @@ public class VistaCamara extends Vista {
         switch (codigo) {
             case GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_LEFT -> filtro(-1);
             case GLFW.GLFW_KEY_D, GLFW.GLFW_KEY_RIGHT -> filtro(1);
-            case GLFW.GLFW_KEY_R -> {
+            case GLFW.GLFW_KEY_R -> girar();
+            case GLFW.GLFW_KEY_P -> {
+                if (!CamaraCliente.selfie) return false;
                 Ui.clic();
-                CamaraCliente.selfie = !CamaraCliente.selfie;
+                CamaraCliente.alternarPalo();
             }
             case GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> disparar();
             case GLFW.GLFW_KEY_G -> {
@@ -132,6 +140,40 @@ public class VistaCamara extends Vista {
             }
         }
         return true;
+    }
+
+    /** Cambia de cámara (la de atrás o el selfie) y vuelve a enseñar la ayuda, que cambia con ella. */
+    private void girar() {
+        Ui.clic();
+        CamaraCliente.alternarSelfie();
+        ayuda = AYUDA_TICS;
+    }
+
+    /** Las líneas de la ayuda: en el selfie, con sus controles. */
+    private static String[] lineasAyuda() {
+        return CamaraCliente.selfie
+                ? new String[]{"movil.nova3.camara.ayuda1.selfie", "movil.nova3.camara.ayuda2.selfie", "movil.nova3.camara.ayuda3.selfie",
+                "movil.nova3.camara.ayuda3", "movil.nova3.camara.ayuda4"}
+                : new String[]{"movil.nova3.camara.ayuda1", "movil.nova3.camara.ayuda2", "movil.nova3.camara.ayuda3", "movil.nova3.camara.ayuda4"};
+    }
+
+    /** Si se está enseñando la ayuda (arriba del visor). */
+    private boolean conAyuda() {
+        return (ayuda > 0 || !mira()) && !(CamaraCliente.avisoTics > 0 && !CamaraCliente.aviso.isEmpty());
+    }
+
+    /** Dónde va la pastilla de arriba a la derecha (zoom o mano/palo): debajo de la ayuda, si se ve. */
+    private int yModo() {
+        return VISOR_Y + 5 + (conAyuda() ? lineasAyuda().length * 11 : 11);
+    }
+
+    /** El texto de la pastilla del selfie: «Mano» o «Palo», con la tecla. */
+    private static String textoModo() {
+        return I18n.get(CamaraCliente.palo() ? "movil.nova3.camara.palo" : "movil.nova3.camara.mano");
+    }
+
+    private static int anchoModo() {
+        return Ui.anchoMini(textoModo()) + 8;
     }
 
     private void filtro(int cuanto) {
@@ -158,7 +200,7 @@ public class VistaCamara extends Vista {
 
     @Override
     public void dibujar(GuiGraphics g, int mx, int my, float parcial) {
-        CamaraCliente.mantener();
+        CamaraCliente.mantener(movil.enVentana(0, VISOR_Y, W, VISOR_H));
         // las franjas de arriba y abajo; el visor se queda sin pintar
         Ui.rect(g, 0, 0, W, VISOR_Y, NEGRO);
         Ui.rect(g, 0, BARRA_Y, W, H - BARRA_Y, NEGRO);
@@ -186,13 +228,23 @@ public class VistaCamara extends Vista {
             String clave = CamaraCliente.aviso;
             String texto = I18n.exists(clave) ? I18n.get(clave) : I18n.get("movil.nova3.camara.error");
             pastilla(g, Ui.cortarMini(texto, W - 24), W / 2, VISOR_Y + 5, CamaraCliente.avisoMalo ? 0xFFFF8080 : Ui.BLANCO);
-        } else if (ayuda > 0 || !mira()) {
-            for (int i = 1; i <= 4; i++)
-                pastilla(g, Ui.cortarMini(I18n.get("movil.nova3.camara.ayuda" + i), W - 20), W / 2, VISOR_Y + 5 + (i - 1) * 11, Ui.BLANCO);
+        } else if (conAyuda()) {
+            String[] lineas = lineasAyuda();
+            for (int i = 0; i < lineas.length; i++)
+                pastilla(g, Ui.cortarMini(I18n.get(lineas[i]), W - 20), W / 2, VISOR_Y + 5 + i * 11, Ui.BLANCO);
         }
-        if (CamaraCliente.zoom > 1F) {
+        if (CamaraCliente.selfie) {
+            // con la mano o con el palo (se toca con Alt para cambiar), y lo lejos que está el móvil
+            String t = textoModo();
+            int ancho = anchoModo(), x = W - 2 - ancho, y = yModo();
+            Ui.redondo(g, x, y, ancho, 9, 4, 0x99000000);
+            Ui.miniCentrado(g, t, x + ancho / 2, y + 2, Ui.AMARILLO);
+            double fr = (CamaraCliente.distancia - CamaraCliente.DIST_MIN) / (CamaraCliente.DIST_MAX - CamaraCliente.DIST_MIN);
+            Ui.rect(g, x + 2, y + 10, ancho - 4, 1, 0x80FFFFFF);
+            Ui.rect(g, x + 2 + (int) Math.round(fr * (ancho - 6)), y + 9, 2, 3, Ui.AMARILLO);
+        } else if (CamaraCliente.zoom > 1F) {
             String z = String.format("%.1fx", CamaraCliente.zoom).replace(',', '.');
-            pastilla(g, z, W - 18, VISOR_Y + 5 + (ayuda > 0 && CamaraCliente.avisoTics == 0 ? 44 : 11), Ui.AMARILLO);
+            pastilla(g, z, W - 18, yModo(), Ui.AMARILLO);
         }
 
         // abajo del visor: el filtro elegido, con las flechas y sus bolitas

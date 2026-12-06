@@ -2,6 +2,7 @@
 
 ## 0.1.0 (en curso)
 
+- **Selfie de verdad con la cámara del móvil**: la cámara de delante ya no es la vista frontal de lejos, sino el móvil que sujetas: sale de tu mano, a un brazo de la cara y un poco por encima, mirándote (cara y hombros, con el fondo detrás). Al mover el ratón te giras con el móvil delante para elegir el fondo. **P** (o tocar la pastilla «Mano»/«Palo selfie» con Alt) cambia a **palo selfie**: más lejos y más alto, para salir de cuerpo entero y que quepa gente al lado; la **rueda** acerca o aleja el móvil. La cámara no atraviesa paredes ni techos: si no cabe, se acerca. Mientras te haces el selfie se te ve con el brazo levantado y el móvil (de su color) en la mano, también **los que estén cerca** (hasta 48 bloques). La foto sale igual que el visor.
 - **El panel de admins se ve como una pantalla del juego**: botones, cajas de texto, interruptores y listas de Minecraft sobre la tierra de las pantallas de opciones, con las secciones en una fila de botones arriba y «Hecho» abajo. Borrar un rango pide confirmación con la pantalla de siempre del juego. Todo hace lo mismo que antes.
 - **Primera versión de Nova 3**, para Fabric y Minecraft 1.20.1. Hace falta en el servidor y en todos los clientes, junto con Fabric API.
 - **Peluches del staff** (pestaña «Nova 3» del creativo): Doug, Nikki, Aaron, Nova, Yayi, Cloud y Kyo, traídos de Miscelánea y con el mismo manejo.

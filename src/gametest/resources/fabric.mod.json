@@ -16,7 +16,8 @@
 			"com.nova3.pruebas.ChatsPruebas",
 			"com.nova3.pruebas.FotosPruebas",
 			"com.nova3.pruebas.MinegramPruebas",
-			"com.nova3.pruebas.MapaPruebas"
+			"com.nova3.pruebas.MapaPruebas",
+			"com.nova3.pruebas.SelfiesPruebas"
 		]
 	},
 	"depends": {

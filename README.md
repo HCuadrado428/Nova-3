@@ -64,9 +64,12 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
 
 - **El visor no copia nada**: con la Cámara abierta, la pantalla del móvil tiene un hueco por el que se ve el mundo tal
   como lo dibuja tu juego (sin HUD ni mano). Se usa como una mira: el ratón mueve la cabeza, **clic izquierdo** (o
-  Espacio) dispara, la **rueda** hace zoom, **A/D** cambia el filtro, **R** el selfie (vista frontal en tercera
-  persona), **G** abre la galería y **clic derecho** o Escape sale. Con **Alt** pulsado el puntero se suelta para
-  tocar los botones de la pantalla.
+  Espacio) dispara, la **rueda** hace zoom, **A/D** cambia el filtro, **R** el selfie, **G** abre la galería y
+  **clic derecho** o Escape sale. Con **Alt** pulsado el puntero se suelta para tocar los botones de la pantalla.
+- **Selfie**: la cámara sale del móvil que sujetas, a un brazo de la cara, mirándote (no atraviesa bloques: si no cabe,
+  se acerca). **P** alterna **mano** y **palo selfie** (más lejos y más alto, de cuerpo entero) y la **rueda** acerca
+  o aleja el móvil. Se te ve con el brazo levantado y el móvil en la mano; el servidor se lo cuenta a quien está cerca
+  (48 bloques, a los 24 más cercanos, como mucho 4 avisos por segundo) para que también lo vean.
 - **La foto** se hace como F2: es la imagen final de un fotograma en el que no se dibujan ni el móvil ni el HUD, y en
   el que el mundo lleva el zoom justo para que el encuadre del visor ocupe toda la altura de la ventana (se mantiene
   unos fotogramas bajo el destello antes de leerla). Sale en 3:4, a la resolución de tu pantalla (hasta 1280 px), con el

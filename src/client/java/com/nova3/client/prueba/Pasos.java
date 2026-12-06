@@ -42,6 +42,7 @@ final class Pasos {
         chats();
         banco();
         camara();
+        selfie();
         minegram();
         mapa();
         mapaRevision();
@@ -1680,6 +1681,134 @@ final class Pasos {
             PruebaCI.comprobar("el GPS sale sin llevar el móvil", com.nova3.client.movil.mapa.Gps.ultimaY == -1);
             com.nova3.client.movil.mapa.MapaCliente.destino = null;
             enServidor(sp -> sp.getInventory().setItem(0, new ItemStack(Movil.MOVIL)));
+        });
+    }
+
+    // ------------------------------------------------------------------ el selfie de la cámara (capturas 200 a 219)
+
+    /** Un móvil rosa (para ver que en la mano sale el móvil de cada uno, de su color). */
+    private static ItemStack movilRosa() {
+        ItemStack m = new ItemStack(Movil.MOVIL);
+        m.getOrCreateTag().putInt(MovilItem.COLOR, MovilItem.colorDeTinte(net.minecraft.world.item.DyeColor.PINK));
+        return m;
+    }
+
+    /** Dónde está ahora la cámara del juego. */
+    private static net.minecraft.world.phys.Vec3 camaraDelJuego() {
+        return Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+    }
+
+    private static void selfie() {
+        Minecraft mc = Minecraft.getInstance();
+        final java.util.UUID ana = persona("Ana"), beto = persona("Beto");
+        // de espaldas a las columnas de colores (mirando al sur), con un móvil rosa en la mano y una espada en la otra
+        sin("selfie_preparar", 30, () -> {
+            mc.setScreen(null);
+            com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
+            enServidor(sp -> {
+                BlockPos o = origen(sp);
+                sp.getInventory().setItem(0, movilRosa());
+                sp.getInventory().selected = 0;
+                sp.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() - 1.5D, 0.0F, 0.0F);
+            });
+        });
+        // con la mano: cara y hombros, el fondo detrás y la ayuda del selfie
+        paso("200_selfie_mano", 40, () -> {
+            abrirApp("camara");
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0);
+        });
+        paso("201_selfie_palo", 30, () -> {
+            PruebaCI.comprobar("con R no se pasa al selfie con la mano", com.nova3.client.movil.fotos.CamaraCliente.modoSelfie() == com.nova3.movil.fotos.Selfies.MANO
+                    && mc.options.getCameraType() == CameraType.THIRD_PERSON_FRONT);
+            var c = camaraDelJuego();
+            double d = c.distanceTo(mc.player.getEyePosition(1.0F));
+            PruebaCI.comprobar("con la mano la cámara está a " + d + " de los ojos", d > 0.5D && d < 1.0D);
+            PruebaCI.comprobar("con la mano la cámara no está delante de la cara: " + c, c.z > mc.player.getZ() + 0.4D);
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0);
+        });
+        // la rueda: un paso más lejos
+        paso("202_selfie_palo_rueda", 30, () -> {
+            PruebaCI.comprobar("con P no se pasa al palo", com.nova3.client.movil.fotos.CamaraCliente.modoSelfie() == com.nova3.movil.fotos.Selfies.PALO);
+            double d = camaraDelJuego().distanceTo(mc.player.getEyePosition(1.0F));
+            PruebaCI.comprobar("con el palo la cámara está a " + d + " de los ojos", d > 1.6D && d < 2.4D);
+            PruebaCI.comprobar("con el palo la cámara no está más alta que los ojos", camaraDelJuego().y > mc.player.getEyeY() + 0.4D);
+            pantallaMovil().mouseScrolled(0, 0, -1);
+            PruebaCI.comprobar("la rueda no aleja el móvil", Math.abs(com.nova3.client.movil.fotos.CamaraCliente.distancia
+                    - com.nova3.client.movil.fotos.CamaraCliente.DIST_PALO - com.nova3.client.movil.fotos.CamaraCliente.PASO_DISTANCIA) < 1.0E-6D);
+        });
+        sin("selfie_palo_foto", 6, () -> pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE, 0, 0));
+        sin("selfie_palo_guardada", 80, () -> {
+        });
+        sin("selfie_palo_comprobar", 5, () -> {
+            PruebaCI.comprobar("el servidor no ha guardado el selfie con palo", com.nova3.client.movil.fotos.CamaraCliente.guardadas == 3);
+            comprobarUltimaFoto(10, "203_foto_selfie_palo", 10);
+            // una pared detrás de donde iría el palo
+            enServidor(sp -> {
+                BlockPos o = origen(sp);
+                for (int x = -3; x <= 3; x++)
+                    for (int y = 0; y < 5; y++) sp.serverLevel().setBlockAndUpdate(o.offset(x, y, 0), Blocks.BRICKS.defaultBlockState());
+            });
+        });
+        // pegado a una pared (a un bloque de la cara): la cámara se acerca y no se mete en los ladrillos
+        paso("204_selfie_pared", 30, () -> {
+            var c = camaraDelJuego();
+            double pared = Math.floor(mc.player.getZ()) + 2.0D;
+            PruebaCI.comprobar("la cámara del selfie se mete en la pared: z " + c.z + ", la pared empieza en " + pared, c.z < pared - 0.05D);
+            PruebaCI.comprobar("con la pared delante la cámara no se acerca: z " + c.z, c.z < mc.player.getZ() + 1.45D);
+            // con la mano y la cara a medio bloque de la pared
+            pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0);
+            enServidor(sp -> {
+                BlockPos o = origen(sp);
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() - 0.55D, 0.0F, 0.0F);
+            });
+        });
+        paso("205_selfie_pared_mano", 30, () -> {
+            var c = camaraDelJuego();
+            double pared = Math.floor(mc.player.getZ()) + 1.0D;
+            PruebaCI.comprobar("con la mano la cámara se mete en la pared: z " + c.z + ", la pared empieza en " + pared, c.z < pared - 0.05D);
+        });
+        // al salir, todo como estaba
+        sin("selfie_salir", 10, () -> pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+        sin("selfie_otros_preparar", 20, () -> {
+            PruebaCI.comprobar("al salir del selfie no vuelve todo como estaba", mc.options.getCameraType() == CameraType.FIRST_PERSON
+                    && com.nova3.client.movil.fotos.CamaraCliente.modoSelfie() == com.nova3.movil.fotos.Selfies.NADA
+                    && com.nova3.client.movil.fotos.CamaraCliente.distancia == com.nova3.client.movil.fotos.CamaraCliente.DIST_MANO);
+            com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
+            mc.setScreen(null);
+            enServidor(sp -> {
+                BlockPos o = origen(sp);
+                for (int x = -3; x <= 3; x++)
+                    for (int y = 0; y < 5; y++) sp.serverLevel().setBlockAndUpdate(o.offset(x, y, 0), Blocks.AIR.defaultBlockState());
+                // la foto del palo, fuera (las pruebas de después cuentan con las fotos de antes)
+                var d = com.nova3.movil.fotos.DatosFotos.de(sp.server);
+                com.nova3.movil.fotos.Fotos.borrar(sp, d.pagina(sp.getUUID(), Long.MAX_VALUE, 1).get(0).id);
+                sp.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+                mirar(sp, 5.0F);
+            });
+        });
+        // vistos por otro: Ana con su móvil rosa en la mano, Beto (con una espada) con el palo; así se les ve cuando el
+        // servidor avisa de que se están haciendo un selfie
+        paso("206_selfie_visto_por_otros", 30, () -> {
+            vecino(900007, ana, "Ana", -1.0D);
+            vecino(900008, beto, "Beto", 1.0D);
+            ((net.minecraft.world.entity.player.Player) mc.level.getEntity(900007)).setItemSlot(EquipmentSlot.MAINHAND, movilRosa());
+            ((net.minecraft.world.entity.player.Player) mc.level.getEntity(900008)).setItemSlot(EquipmentSlot.MAINHAND,
+                    new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
+            com.nova3.client.movil.fotos.SelfiesCliente.recibir(ana, com.nova3.movil.fotos.Selfies.MANO);
+            com.nova3.client.movil.fotos.SelfiesCliente.recibir(beto, com.nova3.movil.fotos.Selfies.PALO);
+        });
+        // de lado
+        paso("207_selfie_visto_de_lado", 30, () -> enServidor(sp -> {
+            BlockPos o = origen(sp);
+            sp.teleportTo(sp.serverLevel(), o.getX() + 3.5D, ALTURA, o.getZ() - 0.5D, 130.0F, 10.0F);
+        }));
+        sin("selfie_fin", 5, () -> {
+            com.nova3.client.movil.fotos.SelfiesCliente.recibir(ana, com.nova3.movil.fotos.Selfies.NADA);
+            com.nova3.client.movil.fotos.SelfiesCliente.recibir(beto, com.nova3.movil.fotos.Selfies.NADA);
+            mc.level.removeEntity(900007, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            mc.level.removeEntity(900008, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            enServidor(sp -> mirar(sp, 8.0F));
         });
     }
 }

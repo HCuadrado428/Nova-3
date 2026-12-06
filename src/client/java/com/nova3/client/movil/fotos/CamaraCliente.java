@@ -21,12 +21,18 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
  *
  * <p><b>El visor no copia nada.</b> Mientras la app Cámara está a la vista, el móvil deja un hueco por el que se ve el
  * mundo que el juego ya está dibujando (a sus FPS, con su calidad y sus shaders), sin el HUD, sin la mano ni el
- * recuadro del bloque ({@code options.hideGui}). El ratón mueve la cabeza como una mira; el selfie pone la vista
- * frontal en tercera persona. Al salir de la cámara, todo vuelve a como estaba.
+ * recuadro del bloque ({@code options.hideGui}). El ratón mueve la cabeza como una mira. Al salir de la cámara, todo
+ * vuelve a como estaba.
+ *
+ * <p><b>El selfie</b> sale del móvil que el jugador sostiene: la cámara se pone delante de su cara, a la distancia del
+ * brazo ({@link #DIST_MANO}) o del palo ({@link #DIST_PALO}), mirándole ({@link EncuadreSelfie}), con un gran angular
+ * fijo ({@link #FOV_SELFIE}), y el jugador se dibuja con el brazo levantado y el móvil en la mano
+ * ({@link SelfiesCliente}). La rueda acerca o aleja el móvil; P salta entre mano y palo. Por debajo es la vista
+ * frontal en tercera persona de vanilla, con la cámara cambiada de sitio.
  *
  * <p><b>La foto</b> se hace con el mismo mecanismo que F2: la imagen final del fotograma
  * ({@link Screenshot#takeScreenshot}). Al disparar se marca que el fotograma siguiente es «de foto»: en él el móvil no
- * se dibuja, el HUD tampoco, y el mundo se dibuja con más zoom ({@link #zoomDelFotograma}), justo el que hace que lo
+ * se dibuja, el HUD tampoco, y el mundo se dibuja con más zoom ({@link #fovDelMundo}), justo el que hace que lo
  * que se veía por el visor ocupe todo el alto de la ventana. Así la foto es exactamente el encuadre del visor, pero a
  * toda la resolución de la pantalla. Ese zoom se mantiene {@link #FOTOGRAMAS_CAPTURA} fotogramas, tapados por el
  * destello blanco, y se lee en el último, al empezar a dibujar el móvil (el mundo, y con shaders su última pasada, ya
@@ -64,6 +70,15 @@ public final class CamaraCliente {
     // lo que elige el jugador
     public static boolean selfie;
     public static float zoom = 1F;
+    /** Distancias del selfie: la más corta, con la mano, desde la que cuenta como palo, con el palo y la más larga. */
+    public static final double DIST_MIN = 0.55D, DIST_MANO = 0.75D, DIST_CAMBIO = 1.3D, DIST_PALO = 2.0D, DIST_MAX = 2.45D;
+    /** Lo que se acerca o aleja el móvil con cada paso de la rueda. */
+    public static final double PASO_DISTANCIA = 0.15D;
+    /** Lo que se ve de alto por el visor en el selfie (grados): la cámara de delante es un gran angular. */
+    public static final double FOV_SELFIE = 64.0D;
+
+    /** En el selfie: lo lejos que está el móvil de los ojos (bloques). */
+    public static double distancia = DIST_MANO;
     public static Filtro filtro = Filtro.NORMAL;
 
     // el modo cámara (lo que se cambia del juego mientras se usa, y cómo estaba)
@@ -74,6 +89,8 @@ public final class CamaraCliente {
     private static boolean disparando;
     private static int fotogramasQuedan;
     private static long ultimoDisparo;
+    /** Lo que ocupa el visor del alto de la ventana (para el gran angular del selfie). */
+    private static double fraccionVisor = 0.5D;
     private static double zoomCaptura = 1;
     private static int[] recorte;
     private static int procesando;
@@ -100,11 +117,17 @@ public final class CamaraCliente {
             disparando = false;
             ultimaMiniatura = null;
         }));
+        SelfiesCliente.registrar();
     }
 
-    /** Lo llama el visor en cada fotograma: pone el juego en modo cámara si no lo estaba. */
-    static void mantener() {
+    /**
+     * Lo llama el visor en cada fotograma: pone el juego en modo cámara si no lo estaba. {@code visor} es dónde está el
+     * visor en la ventana ({@code {x0, y0, x1, y1}}).
+     */
+    static void mantener(int[] visor) {
         Minecraft mc = Minecraft.getInstance();
+        int alto = mc.getMainRenderTarget().height;
+        if (alto > 0) fraccionVisor = Math.max(0.2D, Math.min(1.0D, (visor[3] - visor[1]) / (double) alto));
         if (!aplicado) {
             aplicado = true;
             hideGuiAntes = mc.options.hideGui;
@@ -125,6 +148,7 @@ public final class CamaraCliente {
         Minecraft mc = Minecraft.getInstance();
         mc.options.hideGui = hideGuiAntes;
         mc.options.setCameraType(camaraAntes);
+        distancia = DIST_MANO;
     }
 
     /** Si el juego está ahora en modo cámara. */
@@ -132,10 +156,36 @@ public final class CamaraCliente {
         return aplicado;
     }
 
-    /** El zoom con que se dibuja el mundo en este fotograma (1 = sin zoom). */
-    public static double zoomDelFotograma() {
-        if (!aplicado) return 1.0D;
-        return disparando ? zoom * zoomCaptura : zoom;
+    /** Si ahora mismo la cámara está en selfie (la de delante, a la vista). */
+    public static boolean selfieActivo() {
+        return aplicado && selfie;
+    }
+
+    /** Si el selfie es con el palo (lejos) y no con la mano. */
+    public static boolean palo() {
+        return distancia >= DIST_CAMBIO;
+    }
+
+    /** Cómo me estoy haciendo un selfie ahora: nada, con la mano o con el palo ({@link com.nova3.movil.fotos.Selfies}). */
+    public static int modoSelfie() {
+        if (!selfieActivo()) return com.nova3.movil.fotos.Selfies.NADA;
+        return palo() ? com.nova3.movil.fotos.Selfies.PALO : com.nova3.movil.fotos.Selfies.MANO;
+    }
+
+    /**
+     * El campo de visión (grados) con que se dibuja el mundo en este fotograma: el del juego con el zoom de la cámara
+     * o, en el selfie, el gran angular fijo; y en el fotograma de la foto, con el zoom que hace que el visor llene la
+     * ventana.
+     */
+    public static double fovDelMundo(double fov) {
+        if (!aplicado) return fov;
+        double base = selfie ? fovSelfie() : conZoom(fov, zoom);
+        return disparando ? conZoom(base, zoomCaptura) : base;
+    }
+
+    /** El campo de visión de toda la ventana con el que por el visor se ven {@link #FOV_SELFIE} grados de alto. */
+    static double fovSelfie() {
+        return Math.min(150.0D, Math.toDegrees(2.0D * Math.atan(Math.tan(Math.toRadians(FOV_SELFIE) / 2.0D) / fraccionVisor)));
     }
 
     /** El campo de visión (grados) con ese zoom: lo que se ve se amplía por {@code zoom} alrededor del centro. */
@@ -147,15 +197,34 @@ public final class CamaraCliente {
         zoom = Math.max(1F, Math.min(ZOOM_MAX, zoom + (cuanto > 0 ? 0.5F : -0.5F)));
     }
 
+    /** En el selfie, la rueda: hacia arriba acerca el móvil (como el zoom), hacia abajo lo aleja. */
+    public static void cambiarDistancia(double cuanto) {
+        double d = distancia + (cuanto > 0 ? -PASO_DISTANCIA : PASO_DISTANCIA);
+        distancia = Math.max(DIST_MIN, Math.min(DIST_MAX, Math.round(d * 100.0D) / 100.0D));
+    }
+
+    /** Salta entre el selfie con la mano y con el palo. */
+    public static void alternarPalo() {
+        distancia = palo() ? DIST_MANO : DIST_PALO;
+    }
+
+    /** Cambia entre la cámara de atrás y la de delante (el selfie). */
+    public static void alternarSelfie() {
+        selfie = !selfie;
+        zoom = 1F;
+        distancia = DIST_MANO;
+    }
+
     /** Gira la cabeza del jugador lo que se ha movido el ratón, como al jugar (más despacio con zoom). */
     static void girar(double dx, double dy) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
         double s = mc.options.sensitivity().get() * 0.6D + 0.2D;
-        double f = s * s * s * 8.0D / zoom;
+        double f = s * s * s * 8.0D / (selfie ? 1.0F : zoom);
         int invertir = mc.options.invertYMouse().get() ? -1 : 1;
-        // en selfie la cámara mira hacia el jugador: mover el ratón a la derecha lo gira hacia su izquierda
-        mc.player.turn(dx * f * (selfie ? -1 : 1), dy * f * invertir);
+        // en selfie el jugador se gira con el móvil delante: a la derecha, el encuadre va a la derecha; y para ver más
+        // cielo (ratón hacia arriba) mira hacia abajo, así que baja el móvil y la cámara le mira desde abajo
+        mc.player.turn(dx * f, dy * f * invertir * (selfie ? -1 : 1));
     }
 
     /** Si se puede disparar ahora. */
@@ -163,9 +232,10 @@ public final class CamaraCliente {
         return aplicado && !disparando && procesando + SubidasCliente.enMarcha() < 2 && Util.getMillis() - ultimoDisparo >= MS_ENTRE_FOTOS;
     }
 
-    /** Al abrir la cámara: sin zoom. */
+    /** Al abrir la cámara: sin zoom y, en el selfie, con la mano. */
     static void abrir() {
         zoom = 1F;
+        distancia = DIST_MANO;
     }
 
     /**

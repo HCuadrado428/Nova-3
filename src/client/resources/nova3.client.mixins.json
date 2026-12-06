@@ -8,7 +8,10 @@
 		"CreativoPestanaMixin",
 		"HudCamaraMixin",
 		"InteraccionesSocialesMixin",
+		"MovilEnLaManoMixin",
 		"NombreSobreCabezaMixin",
+		"PoseSelfieMixin",
+		"SelfieCamaraMixin",
 		"SugerenciasMixin",
 		"ZoomCamaraMixin"
 	],
