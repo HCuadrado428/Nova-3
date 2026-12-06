@@ -164,6 +164,16 @@ public final class Banco {
      * @return si se ha hecho: no, si el cambio es cero, si dejaría el saldo en negativo o si pasaría del máximo
      */
     public static boolean mover(MinecraftServer servidor, UUID cuenta, long cambio, String motivo) {
+        return mover(servidor, cuenta, cambio, motivo, null);
+    }
+
+    /**
+     * Como {@link #mover(MinecraftServer, UUID, long, String)}, apuntando en el registro quién lo ha hecho (un admin desde
+     * el panel). En el historial de la cuenta solo sale el motivo.
+     *
+     * @param autor quién lo hace (null: el servidor)
+     */
+    public static boolean mover(MinecraftServer servidor, UUID cuenta, long cambio, String motivo, String autor) {
         if (cuenta == null || cambio == 0 || cerrado(servidor)) return false;
         DatosBanco d = DatosBanco.de(servidor);
         DatosBanco.Cuenta c = d.cuenta(cuenta);
@@ -174,7 +184,7 @@ public final class Banco {
         d.anotar(c, Movimiento.AJUSTE, null, "", cambio, limpio, tope());
         d.cambiado();
         apuntar("Ajuste a " + nombre(servidor, cuenta) + ": " + (cambio > 0 ? "+" : "") + cambio + " (saldo " + c.saldo + "). Motivo: "
-                + (limpio.isEmpty() ? "sin motivo" : limpio));
+                + (limpio.isEmpty() ? "sin motivo" : limpio) + (autor == null ? "" : ". Lo ha hecho " + autor));
         ServerPlayer j = Agenda.conectado(cuenta);
         if (j != null) enviarEstado(j);
         return true;

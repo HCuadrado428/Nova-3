@@ -1,0 +1,359 @@
+package com.nova3.admin.moderar;
+
+import com.nova3.admin.Panel;
+import com.nova3.admin.PanelRed;
+import com.nova3.admin.Rangos;
+import com.nova3.banco.Banco;
+import com.nova3.banco.Movimiento;
+import com.nova3.config.Config;
+import com.nova3.movil.chats.Agenda;
+import com.nova3.movil.chats.Chat;
+import com.nova3.movil.chats.Chats;
+import com.nova3.movil.chats.DatosChats;
+import com.nova3.movil.fotos.DatosFotos;
+import com.nova3.movil.fotos.Fotos;
+import com.nova3.movil.minegram.DatosMinegram;
+import com.nova3.movil.minegram.Minegram;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+/**
+ * La sección «Móvil» del panel (solo op): de un jugador elegido, sus chats (leerlos por páginas), su banco (ver y
+ * ajustar el saldo), sus fotos (verlas y borrarlas), lo que ha publicado y comentado en Minegram (borrarlo) y quitarle
+ * el móvil un tiempo. Lo que se lee de otro se apunta siempre en el registro de moderación, también si quien mira es op,
+ * y el jugador no se entera.
+ *
+ * <p>Lo que se puede pedir: {@code pedir_chats}, {@code leer_chat}, {@code pedir_banco}, {@code ajustar},
+ * {@code pedir_fotos}, {@code pedir_foto}, {@code borrar_foto}, {@code pedir_publicaciones}, {@code pedir_comentarios},
+ * {@code borrar_publicacion}, {@code borrar_comentario}, {@code quitar_movil} y {@code pedir_lecturas} (el registro de
+ * lecturas de todos los admins).
+ */
+public final class Moviles {
+
+    private Moviles() {}
+
+    public static final int CHATS_POR_PAGINA = 20, MOVIMIENTOS_POR_PAGINA = 15, PUBLICACIONES_POR_PAGINA = 10,
+            COMENTARIOS_POR_PAGINA = 15, LECTURAS_POR_PAGINA = 15;
+    /** Una misma foto vista por el mismo admin se apunta una vez cada tanto (la galería la pide al volver a dibujarla). */
+    public static final long FOTO_CADA_MS = 10 * 60_000L;
+
+    /** Las fotos que cada admin ya tiene apuntadas como vistas, y cuándo: «admin/foto» → hora. */
+    private static final Map<String, Long> FOTOS_VISTAS = new HashMap<>();
+
+    static void vaciar() {
+        FOTOS_VISTAS.clear();
+    }
+
+    private static final String S = Moderacion.MOVILES;
+
+    static void registrar() {
+        PanelRed.alRecibir(S, "pedir_chats", (j, b) -> enviarChats(j, b.readUUID(), b.readVarInt()));
+        PanelRed.alRecibir(S, "leer_chat", (j, b) -> leerChat(j, b.readUUID(), b.readVarInt(), b.readLong()));
+        PanelRed.alRecibir(S, "pedir_banco", (j, b) -> enviarBanco(j, b.readUUID(), b.readLong()));
+        PanelRed.alRecibir(S, "ajustar", (j, b) -> ajustar(j, b.readUUID(), b.readLong(), b.readUtf(Moderacion.MAX_MOTIVO * 4)));
+        PanelRed.alRecibir(S, "pedir_fotos", (j, b) -> enviarFotos(j, b.readUUID(), b.readLong()));
+        PanelRed.alRecibir(S, "pedir_foto", (j, b) -> pedirFoto(j, b.readUtf(Fotos.LARGO_ID), b.readBoolean()));
+        PanelRed.alRecibir(S, "borrar_foto", (j, b) -> borrarFoto(j, b.readUtf(Fotos.LARGO_ID), b.readUtf(Moderacion.MAX_MOTIVO * 4)));
+        PanelRed.alRecibir(S, "pedir_publicaciones", (j, b) -> enviarPublicaciones(j, b.readUUID(), b.readLong()));
+        PanelRed.alRecibir(S, "pedir_comentarios", (j, b) -> enviarComentarios(j, b.readUUID(), b.readVarInt()));
+        PanelRed.alRecibir(S, "borrar_publicacion", (j, b) -> borrarPublicacion(j, b.readVarLong(), b.readUtf(Moderacion.MAX_MOTIVO * 4)));
+        PanelRed.alRecibir(S, "borrar_comentario", (j, b) -> borrarComentario(j, b.readVarLong(), b.readVarLong(), b.readUtf(Moderacion.MAX_MOTIVO * 4)));
+        PanelRed.alRecibir(S, "quitar_movil", (j, b) -> quitarMovil(j, b.readUUID(), b.readVarInt()));
+        PanelRed.alRecibir(S, "pedir_lecturas", (j, b) -> enviarLecturas(j, b.readLong()));
+    }
+
+    /** El motivo que ha escrito el admin, limpio; null (y se le avisa) si no vale o está vacío. */
+    private static String motivo(ServerPlayer j, String texto) {
+        String m = Rangos.limpiar(texto, Moderacion.MAX_MOTIVO, false);
+        if (m == null) Moderacion.aviso(j, S, "panel.nova3.moviles.falta_motivo");
+        return m;
+    }
+
+    // ------------------------------------------------------------------ chats
+
+    /** La lista de los chats de alguien, del más reciente al más viejo, por páginas. Sin mensajes. */
+    static void enviarChats(ServerPlayer j, UUID dueno, int desde) {
+        Rangos.exigir(desde >= 0 && desde <= 100000, "página fuera de rango");
+        MinecraftServer s = j.server;
+        List<Chat> suyos = new ArrayList<>(DatosChats.de(s).de(dueno));
+        suyos.sort(Comparator.comparingLong((Chat c) -> c.ultimo() == null ? c.creado : c.ultimo().cuando()).reversed());
+        List<Chat> trozo = suyos.subList(Math.min(desde, suyos.size()), Math.min(suyos.size(), desde + CHATS_POR_PAGINA));
+        PanelRed.enviar(j, S, "chats", b -> {
+            b.writeUUID(dueno);
+            b.writeVarInt(desde);
+            b.writeVarInt(suyos.size());
+            b.writeCollection(trozo, (x, c) -> {
+                x.writeVarInt(c.id);
+                x.writeBoolean(c.grupo);
+                x.writeUtf(Chats.resumen(s, c, dueno).nombre());
+                x.writeVarInt(c.miembros.size());
+                x.writeVarInt(c.mensajes.size());
+                x.writeLong(c.ultimo() == null ? c.creado : c.ultimo().cuando());
+            });
+        });
+    }
+
+    /**
+     * Una página de un chat de alguien, sin estar en él: por la puerta de lectura de {@link Chats}, que deja siempre la
+     * lectura apuntada (quién, qué chat, cuándo). El jugador no recibe ningún aviso.
+     *
+     * @return si se ha leído
+     */
+    public static boolean leerChat(ServerPlayer j, UUID dueno, int chat, long antesDe) {
+        MinecraftServer s = j.server;
+        Chat c = DatosChats.de(s).chat(chat);
+        // solo los chats de quien se está mirando: así la lectura queda apuntada a su nombre
+        if (c == null || !c.es(dueno)) {
+            Moderacion.aviso(j, S, "panel.nova3.moviles.no_hay");
+            return false;
+        }
+        String detalle = "chat " + chat + " «" + Chats.resumen(s, c, dueno).nombre() + "»" + (antesDe == Long.MAX_VALUE ? "" : ", anteriores");
+        Chats.Lectura l = Chats.leerSinSerMiembro(s, chat, antesDe, () -> Moderacion.apuntar(s, j, "leer_chat", dueno, detalle));
+        PanelRed.enviar(j, S, "mensajes", b -> {
+            b.writeUUID(dueno);
+            b.writeVarInt(chat);
+            b.writeBoolean(antesDe == Long.MAX_VALUE);
+            b.writeBoolean(l.hayMas());
+            b.writeCollection(l.mensajes(), (x, m) -> m.escribir(x));
+        });
+        return true;
+    }
+
+    // ------------------------------------------------------------------ banco
+
+    /** El saldo de alguien y una página de su historial. La primera página queda apuntada como lectura. */
+    static void enviarBanco(ServerPlayer j, UUID id, long antesDe) {
+        MinecraftServer s = j.server;
+        if (antesDe == Long.MAX_VALUE) Moderacion.apuntar(s, j, "ver_banco", id, "");
+        long saldo = Banco.saldo(s, id);
+        List<Movimiento> pagina = Banco.historial(s, id, antesDe, MOVIMIENTOS_POR_PAGINA);
+        boolean hayMas = pagina.size() == MOVIMIENTOS_POR_PAGINA && !Banco.historial(s, id, pagina.get(pagina.size() - 1).n(), 1).isEmpty();
+        boolean cerrado = Banco.cerrado(s);
+        PanelRed.enviar(j, S, "banco", b -> {
+            b.writeUUID(id);
+            b.writeBoolean(cerrado);
+            b.writeLong(saldo);
+            b.writeBoolean(antesDe == Long.MAX_VALUE);
+            b.writeBoolean(hayMas);
+            b.writeCollection(pagina, (x, m) -> m.escribir(x));
+        });
+    }
+
+    /**
+     * Suma (o resta, con {@code cambio} negativo) dinero a la cuenta de alguien, con un motivo obligatorio y sin pasar de
+     * {@link Moderacion#AJUSTE_MAX} de una vez. Queda en el historial de la cuenta, en {@code [Banco]} y en el registro
+     * de moderación con quién lo hizo.
+     *
+     * @return si se ha hecho
+     */
+    public static boolean ajustar(ServerPlayer j, UUID id, long cambio, String texto) {
+        MinecraftServer s = j.server;
+        if (cambio == 0 || cambio == Long.MIN_VALUE || Math.abs(cambio) > Config.SERVIDOR.entero(Moderacion.AJUSTE_MAX)) {
+            Moderacion.aviso(j, S, "panel.nova3.moviles.tope");
+            return false;
+        }
+        String motivo = motivo(j, texto);
+        if (motivo == null) return false;
+        if (!Banco.mover(s, id, cambio, motivo, j.getGameProfile().getName())) {
+            Moderacion.aviso(j, S, "panel.nova3.moviles.no_ajustado");
+            return false;
+        }
+        Moderacion.apuntar(s, j, "ajustar_saldo", id, (cambio > 0 ? "+" : "") + cambio + ": " + motivo);
+        Moderacion.aviso(j, S, "panel.nova3.moviles.ajustado");
+        enviarBanco(j, id, Long.MAX_VALUE);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ fotos
+
+    /** Una página de la galería de alguien (solo los datos: las imágenes se piden aparte). La primera, apuntada. */
+    static void enviarFotos(ServerPlayer j, UUID id, long antesDe) {
+        MinecraftServer s = j.server;
+        if (antesDe == Long.MAX_VALUE) Moderacion.apuntar(s, j, "ver_galeria", id, "");
+        DatosFotos d = DatosFotos.de(s);
+        List<DatosFotos.Foto> pagina = d.pagina(id, antesDe, Fotos.POR_PAGINA);
+        boolean hayMas = !pagina.isEmpty() && d.hayAntes(id, pagina.get(pagina.size() - 1).n);
+        int total = d.cuantas(id);
+        PanelRed.enviar(j, S, "fotos", b -> {
+            b.writeUUID(id);
+            b.writeBoolean(antesDe == Long.MAX_VALUE);
+            b.writeBoolean(hayMas);
+            b.writeVarInt(total);
+            b.writeCollection(pagina, (x, f) -> f.info().escribir(x));
+        });
+    }
+
+    /** Pide una foto (miniatura o entera) como la pediría el móvil: llega por el mismo sitio, a la caché de fotos. */
+    static void pedirFoto(ServerPlayer j, String id, boolean entera) {
+        Rangos.exigir(Fotos.idValido(id), "id de foto que no vale");
+        Fotos.pedir(j, id, entera);
+    }
+
+    /**
+     * La ampliación de {@link Fotos#puedeVer} para los admins: quien puede usar la sección Móvil ve cualquier foto, y
+     * cada foto que no podría ver de otra manera queda apuntada (la misma, una vez cada {@link #FOTO_CADA_MS}).
+     */
+    static boolean verFotoComoAdmin(ServerPlayer j, DatosFotos.Foto f) {
+        if (j.server == null || !Panel.puede(j, S)) return false;
+        String clave = j.getUUID() + "/" + f.id;
+        long ahora = Moderacion.ahora.getAsLong();
+        Long antes = FOTOS_VISTAS.get(clave);
+        if (antes == null || ahora - antes >= FOTO_CADA_MS) {
+            FOTOS_VISTAS.put(clave, ahora);
+            if (FOTOS_VISTAS.size() > 5000) FOTOS_VISTAS.values().removeIf(t -> ahora - t >= FOTO_CADA_MS);
+            Moderacion.apuntar(j.server, j, "ver_foto", f.dueno, f.id);
+        }
+        return true;
+    }
+
+    /** Borra una foto de quien sea, con motivo: se va de la galería, de Minegram y de los chats. @return si se ha borrado */
+    public static boolean borrarFoto(ServerPlayer j, String id, String texto) {
+        Rangos.exigir(Fotos.idValido(id), "id de foto que no vale");
+        String motivo = motivo(j, texto);
+        if (motivo == null) return false;
+        DatosFotos.Foto f = Fotos.borrarPorModeracion(j.server, id);
+        if (f == null) {
+            Moderacion.aviso(j, S, "panel.nova3.moviles.no_hay");
+            return false;
+        }
+        Moderacion.apuntar(j.server, j, "borrar_foto", f.dueno, id + ": " + motivo);
+        Moderacion.aviso(j, S, "panel.nova3.moviles.borrada");
+        PanelRed.enviar(j, S, "foto_borrada", b -> b.writeUtf(id, Fotos.LARGO_ID));
+        return true;
+    }
+
+    // ------------------------------------------------------------------ Minegram
+
+    static void enviarPublicaciones(ServerPlayer j, UUID id, long antesDe) {
+        DatosMinegram d = DatosMinegram.de(j.server);
+        List<DatosMinegram.Publicacion> pagina = d.paginaDe(id, antesDe, PUBLICACIONES_POR_PAGINA);
+        boolean hayMas = pagina.size() == PUBLICACIONES_POR_PAGINA && !d.paginaDe(id, pagina.get(pagina.size() - 1).n, 1).isEmpty();
+        PanelRed.enviar(j, S, "publicaciones", b -> {
+            b.writeUUID(id);
+            b.writeBoolean(antesDe == Long.MAX_VALUE);
+            b.writeBoolean(hayMas);
+            b.writeCollection(pagina, (x, p) -> {
+                x.writeVarLong(p.n);
+                x.writeUtf(p.foto, Fotos.LARGO_ID);
+                x.writeUtf(p.pie);
+                x.writeLong(p.cuando);
+                x.writeVarInt(p.megusta.size());
+                x.writeVarInt(p.comentarios.size());
+            });
+        });
+    }
+
+    /** Un comentario de alguien, con la publicación en la que está. */
+    private record SuComentario(long publicacion, DatosMinegram.Comentario comentario) {}
+
+    static void enviarComentarios(ServerPlayer j, UUID id, int desde) {
+        Rangos.exigir(desde >= 0 && desde <= 100000, "página fuera de rango");
+        List<SuComentario> suyos = new ArrayList<>();
+        for (DatosMinegram.Publicacion p : DatosMinegram.de(j.server).todas())
+            for (DatosMinegram.Comentario c : p.comentarios.values())
+                if (c.autor.equals(id)) suyos.add(new SuComentario(p.n, c));
+        suyos.sort(Comparator.comparingLong((SuComentario c) -> c.comentario().cuando).reversed());
+        List<SuComentario> trozo = suyos.subList(Math.min(desde, suyos.size()), Math.min(suyos.size(), desde + COMENTARIOS_POR_PAGINA));
+        PanelRed.enviar(j, S, "comentarios", b -> {
+            b.writeUUID(id);
+            b.writeVarInt(desde);
+            b.writeVarInt(suyos.size());
+            b.writeCollection(trozo, (x, c) -> {
+                x.writeVarLong(c.publicacion());
+                x.writeVarLong(c.comentario().n);
+                x.writeUtf(c.comentario().texto);
+                x.writeLong(c.comentario().cuando);
+            });
+        });
+    }
+
+    public static boolean borrarPublicacion(ServerPlayer j, long n, String texto) {
+        String motivo = motivo(j, texto);
+        if (motivo == null) return false;
+        DatosMinegram.Publicacion p = DatosMinegram.de(j.server).publicacion(n);
+        if (p == null || !Minegram.borrarPublicacion(j.server, n)) {
+            Moderacion.aviso(j, S, "panel.nova3.moviles.no_hay");
+            return false;
+        }
+        Moderacion.apuntar(j.server, j, "borrar_publicacion", p.autor, "publicación " + n + ": " + motivo);
+        Moderacion.aviso(j, S, "panel.nova3.moviles.borrada");
+        PanelRed.enviar(j, S, "publicacion_borrada", b -> b.writeVarLong(n));
+        return true;
+    }
+
+    public static boolean borrarComentario(ServerPlayer j, long n, long cn, String texto) {
+        String motivo = motivo(j, texto);
+        if (motivo == null) return false;
+        DatosMinegram.Publicacion p = DatosMinegram.de(j.server).publicacion(n);
+        DatosMinegram.Comentario c = p == null ? null : p.comentarios.get(cn);
+        if (c == null || !Minegram.moderarComentario(j.server, n, cn)) {
+            Moderacion.aviso(j, S, "panel.nova3.moviles.no_hay");
+            return false;
+        }
+        Moderacion.apuntar(j.server, j, "borrar_comentario", c.autor, "«" + c.texto + "» en la publicación " + n + ": " + motivo);
+        Moderacion.aviso(j, S, "panel.nova3.moviles.borrado");
+        PanelRed.enviar(j, S, "comentario_borrado", b -> {
+            b.writeVarLong(n);
+            b.writeVarLong(cn);
+        });
+        return true;
+    }
+
+    // ------------------------------------------------------------------ quitar el móvil
+
+    /**
+     * Le quita el móvil a alguien durante la duración número {@code duracion} de {@link Moderacion#DURACIONES}, o se lo
+     * devuelve (con -1). Mientras dure, la red del móvil no le atiende nada y su móvil enseña un aviso.
+     *
+     * @return si se ha hecho
+     */
+    public static boolean quitarMovil(ServerPlayer j, UUID id, int duracion) {
+        Rangos.exigir(duracion >= -1 && duracion < Moderacion.DURACIONES.length, "duración fuera de rango");
+        boolean poner = duracion >= 0;
+        MinecraftServer s = j.server;
+        if (poner ? !Moderacion.puedeCastigar(j, id) : !Moderacion.puedePerdonar(j, id)) {
+            Moderacion.aviso(j, S, "panel.nova3.moderar.no_puedes");
+            return false;
+        }
+        DatosModeracion d = DatosModeracion.de(s);
+        DatosModeracion.Castigo c = d.castigoDe(id);
+        c.sinMovilHasta = poner ? Moderacion.hasta(duracion) : 0;
+        c.nombre = Moderacion.nombre(s, id);
+        d.cambiado();
+        ServerPlayer otro = Agenda.conectado(id);
+        if (otro != null) {
+            Moderacion.enviarCastigoMovil(otro);
+            otro.sendSystemMessage(poner
+                    ? Component.translatable("moderar.nova3.movil.quitado", Moderacion.tiempo(Moderacion.DURACIONES[duracion])).withStyle(ChatFormatting.RED)
+                    : Component.translatable("moderar.nova3.movil.devuelto").withStyle(ChatFormatting.GREEN));
+        }
+        Moderacion.apuntar(s, j, poner ? "quitar_movil" : "devolver_movil", id, poner ? Moderar.duracionTexto(duracion) : "");
+        Moderar.enviarEstado(j, S, id);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ lecturas
+
+    /** Una página del registro de lecturas de todos los admins (chats, fotos, galerías y bancos de otros). */
+    static void enviarLecturas(ServerPlayer j, long antesDe) {
+        Predicate<DatosModeracion.Entrada> lecturas = e -> Moderacion.LECTURAS.contains(e.tipo());
+        DatosModeracion d = DatosModeracion.de(j.server);
+        List<DatosModeracion.Entrada> pagina = d.pagina(lecturas, antesDe, LECTURAS_POR_PAGINA);
+        boolean hayMas = !pagina.isEmpty() && d.hayAntes(lecturas, pagina.get(pagina.size() - 1).n());
+        PanelRed.enviar(j, S, "lecturas", b -> {
+            b.writeBoolean(antesDe == Long.MAX_VALUE);
+            b.writeBoolean(hayMas);
+            b.writeCollection(pagina, Moderacion::escribir);
+        });
+    }
+}

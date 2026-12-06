@@ -57,6 +57,12 @@ public final class MovilRed {
     /** Quién lleva un móvil encima. Lo rellena el registro del móvil; por defecto, nadie. */
     public static Predicate<ServerPlayer> llevaMovil = j -> false;
 
+    /**
+     * A quién no se le atiende ninguna acción del móvil aunque lo lleve (un admin se lo ha quitado como castigo). Por
+     * defecto, a nadie. Quien lo cambie debe encadenar con el que hubiera: {@code MovilRed.bloqueado = MovilRed.bloqueado.or(...)}.
+     */
+    public static Predicate<ServerPlayer> bloqueado = j -> false;
+
     private static final Map<String, BiConsumer<ServerPlayer, FriendlyByteBuf>> MANEJADORES = new HashMap<>();
 
     /** Lo que hace el servidor cuando un jugador pide esa acción de esa app. Se ejecuta en el hilo del servidor. */
@@ -108,6 +114,8 @@ public final class MovilRed {
         BiConsumer<ServerPlayer, FriendlyByteBuf> manejador = MANEJADORES.get(app + "/" + accion);
         if (manejador == null) return false;
         if (!llevaMovil.test(jugador)) return false;
+        // un único punto para todas las apps: sin móvil por castigo, no le funciona ninguna
+        if (bloqueado.test(jugador)) return false;
         try {
             manejador.accept(jugador, datos);
             return true;

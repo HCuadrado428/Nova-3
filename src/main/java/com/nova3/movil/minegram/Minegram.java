@@ -126,6 +126,12 @@ public final class Minegram {
     /** Cuántos comentarios ha escrito cada uno hoy: {día, cuántos}. */
     private static final Map<UUID, long[]> COMENTADOS_HOY = new HashMap<>();
 
+    /**
+     * El enganche para otros sistemas: «¿puede {@code quien} comentar ahora?». Por defecto, sí. Los admins lo usan para
+     * silenciar. Quien lo cambie debe encadenar con el que hubiera: {@code Minegram.puedeComentar = Minegram.puedeComentar.and(...)}.
+     */
+    public static java.util.function.Predicate<ServerPlayer> puedeComentar = quien -> true;
+
     public static void registrar() {
         Config.SERVIDOR.definirEntero(COMENTARIOS_POR_PUBLICACION, 500, 10, 5000,
                 "Minegram: cuántos comentarios se guardan en cada publicación. Al pasar de ahí se van borrando los más viejos.");
@@ -404,6 +410,7 @@ public final class Minegram {
      * @return el comentario, o null si no ha entrado
      */
     public static DatosMinegram.Comentario comentar(ServerPlayer j, long n, String texto) {
+        if (!puedeComentar.test(j)) return null;
         DatosMinegram d = DatosMinegram.de(j.server);
         DatosMinegram.Publicacion p = d.publicacion(n);
         if (p == null) {

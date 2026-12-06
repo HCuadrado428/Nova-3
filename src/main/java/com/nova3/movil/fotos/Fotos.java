@@ -365,6 +365,31 @@ public final class Fotos {
     }
 
     /**
+     * Borra una foto de quien sea (moderación): sale del índice, se borran sus archivos y se avisa a quien se entere de
+     * cada borrado (Minegram quita su publicación; en los chats donde se mandó deja de poder verse). Si su dueño está
+     * conectado, su galería se entera. No comprueba quién lo pide: eso es cosa de quien llama.
+     *
+     * @return la foto borrada, o null si no existía
+     */
+    public static DatosFotos.Foto borrarPorModeracion(MinecraftServer s, String id) {
+        DatosFotos d = DatosFotos.de(s);
+        DatosFotos.Foto f = d.foto(id);
+        if (f == null) return null;
+        d.quitar(f);
+        borrarArchivos(s, f.id);
+        avisarBorrada(s, f.id);
+        MINIS.remove(f.id);
+        Nova3.LOG.info("[Fotos] Borrada la foto {} de {} (moderación)", f.id, f.dueno);
+        ServerPlayer j = com.nova3.movil.chats.Agenda.conectado(f.dueno);
+        if (j != null) {
+            MovilRed.enviar(j, APP.id(), "borrada", b -> b.writeUtf(f.id, LARGO_ID));
+            enviarEstado(j, APP.id());
+            enviarEstado(j, CAMARA.id());
+        }
+        return f;
+    }
+
+    /**
      * Borra de la carpeta de fotos lo que no está en el índice: archivos de fotos que no llegaron a apuntarse (un
      * cierre brusco) y temporales a medias. Solo con el índice leído bien: si estaba roto o no estaba, no se toca nada
      * (las fotos se recuperan arreglando el índice).

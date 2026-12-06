@@ -46,6 +46,7 @@ final class Pasos {
         minegram();
         mapa();
         mapaRevision();
+        PasosModeracion.definir();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */

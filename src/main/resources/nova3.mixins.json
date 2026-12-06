@@ -4,6 +4,8 @@
 	"compatibilityLevel": "JAVA_17",
 	"mixins": [
 		"ComandoListaMixin",
+		"ComandosMixin",
+		"CongelarMixin",
 		"ConexionJugadorMixin",
 		"FuenteComandosMixin",
 		"JugadorMixin",

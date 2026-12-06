@@ -1,0 +1,304 @@
+package com.nova3.client.admin.moderar;
+
+import com.nova3.admin.moderar.Moderacion;
+import com.nova3.banco.Movimiento;
+import com.nova3.client.admin.PanelCliente;
+import com.nova3.client.admin.SeccionCliente;
+import com.nova3.client.admin.SeccionesCliente;
+import com.nova3.client.movil.fotos.FotosCliente;
+import com.nova3.movil.chats.Mensaje;
+import com.nova3.movil.fotos.FotoInfo;
+import com.nova3.movil.fotos.Fotos;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.minecraft.Util;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Lo que el servidor le cuenta al panel de un admin en las secciones Moderar y Móvil: la búsqueda de jugadores, el
+ * estado del elegido y lo que se ha pedido de él (inventario, historial, chats, banco, fotos, Minegram, lecturas). Todo
+ * llega por páginas, cuando la vista lo pide. Aquí no se decide nada: el servidor ya ha comprobado los permisos.
+ */
+public final class ModeracionCliente {
+
+    private ModeracionCliente() {}
+
+    public record Jugador(UUID id, String nombre, boolean conectado, int marcas) {}
+
+    /**
+     * Lo que se sabe del elegido. Los castigos, como hora de este cliente ({@link Util#getMillis}) hasta la que duran:
+     * 0 si no hay, {@link Long#MAX_VALUE} si es hasta que se quite.
+     */
+    public record Estado(UUID id, String nombre, boolean conectado, boolean op, boolean congelado, long silencioHasta, long sinMovilHasta) {}
+
+    public record Linea(long n, long cuando, String autor, String tipo, String objetivo, String detalle) {}
+
+    public record Objeto(int zona, int hueco, String id, Item item, int cuantos, String nombre) {}
+
+    public record ChatDe(int id, boolean grupo, String nombre, int miembros, int mensajes, long ultimo) {}
+
+    public record Publicacion(long n, String foto, String pie, long cuando, int megusta, int comentarios) {}
+
+    public record Comentario(long publicacion, long n, String texto, long cuando) {}
+
+    /** Sube cada vez que llega algo: las vistas lo miran para saber si tienen que rehacerse. */
+    public static int version;
+
+    public static String filtro = "";
+    public static int jugadoresTotal;
+    public static final List<Jugador> JUGADORES = new ArrayList<>();
+    public static Estado estado;
+
+    public static UUID inventarioDe;
+    public static boolean inventarioPuede;
+    public static final List<Objeto> OBJETOS = new ArrayList<>();
+
+    public static UUID historialDe;
+    public static boolean historialMas;
+    public static final List<Linea> HISTORIAL = new ArrayList<>();
+
+    public static UUID chatsDe;
+    public static int chatsTotal;
+    public static final List<ChatDe> CHATS = new ArrayList<>();
+    public static int mensajesChat = -1;
+    public static boolean mensajesMas;
+    /** Los mensajes del chat que se lee, del más viejo al más nuevo. */
+    public static final List<Mensaje> MENSAJES = new ArrayList<>();
+
+    public static UUID bancoDe;
+    public static boolean bancoCerrado, bancoMas;
+    public static long saldo;
+    public static final List<Movimiento> MOVIMIENTOS = new ArrayList<>();
+
+    public static UUID fotosDe;
+    public static boolean fotosMas;
+    public static int fotosTotal;
+    public static final List<FotoInfo> FOTOS = new ArrayList<>();
+
+    public static UUID publicacionesDe;
+    public static boolean publicacionesMas;
+    public static final List<Publicacion> PUBLICACIONES = new ArrayList<>();
+
+    public static UUID comentariosDe;
+    public static int comentariosTotal;
+    public static final List<Comentario> COMENTARIOS = new ArrayList<>();
+
+    public static boolean lecturasMas;
+    public static final List<Linea> LECTURAS = new ArrayList<>();
+
+    /** El último aviso del servidor (una clave de idioma) y cuándo llegó. */
+    public static String aviso = "";
+    public static long avisoCuando;
+
+    /** Las fotos que este panel ha visto nombrar: solo esas se piden por el panel (las demás, por el móvil, como siempre). */
+    private static final Set<String> FOTOS_PANEL = new HashSet<>();
+
+    public static void registrar() {
+        SeccionesCliente.registrar(new SeccionCliente(Moderacion.SECCION_MODERAR, VistaModerar::new));
+        SeccionesCliente.registrar(new SeccionCliente(Moderacion.SECCION_MOVILES, VistaMoviles::new));
+        ClientPlayConnectionEvents.DISCONNECT.register((conexion, mc) -> mc.execute(ModeracionCliente::olvidar));
+
+        // las fotos que se miran desde el panel se piden por el panel: llegan a la misma caché que las del móvil
+        FotosCliente.pedirAparte = (id, entera) -> {
+            if (!FOTOS_PANEL.contains(id) || !PanelCliente.SECCIONES.contains(Moderacion.MOVILES)) return false;
+            PanelCliente.accion(Moderacion.MOVILES, "pedir_foto", b -> {
+                b.writeUtf(id, Fotos.LARGO_ID);
+                b.writeBoolean(entera);
+            });
+            return true;
+        };
+
+        for (String s : new String[]{Moderacion.MODERAR, Moderacion.MOVILES}) {
+            PanelCliente.alRecibir(s, "jugadores", b -> {
+                String f = b.readUtf();
+                int pagina = b.readVarInt();
+                jugadoresTotal = b.readVarInt();
+                if (pagina == 0 || !f.equals(filtro)) JUGADORES.clear();
+                filtro = f;
+                int n = b.readVarInt();
+                for (int i = 0; i < n; i++) JUGADORES.add(new Jugador(b.readUUID(), b.readUtf(), b.readBoolean(), b.readVarInt()));
+                version++;
+            });
+            PanelCliente.alRecibir(s, "estado", b -> {
+                UUID id = b.readUUID();
+                String nombre = b.readUtf();
+                boolean conectado = b.readBoolean(), op = b.readBoolean(), congelado = b.readBoolean();
+                estado = new Estado(id, nombre, conectado, op, congelado, hasta(b.readLong()), hasta(b.readLong()));
+                version++;
+            });
+            PanelCliente.alRecibir(s, "aviso", b -> {
+                aviso = b.readUtf();
+                avisoCuando = Util.getMillis();
+                version++;
+            });
+        }
+        String m = Moderacion.MODERAR, v = Moderacion.MOVILES;
+        PanelCliente.alRecibir(m, "inventario", b -> {
+            inventarioDe = b.readUUID();
+            inventarioPuede = b.readBoolean();
+            OBJETOS.clear();
+            if (inventarioPuede) {
+                int n = b.readVarInt();
+                for (int i = 0; i < n; i++) {
+                    int zona = b.readVarInt(), hueco = b.readVarInt();
+                    String id = b.readUtf();
+                    int cuantos = b.readVarInt();
+                    String nombre = b.readUtf();
+                    ResourceLocation rl = ResourceLocation.tryParse(id);
+                    OBJETOS.add(new Objeto(zona, hueco, id, rl == null ? null : BuiltInRegistries.ITEM.get(rl), cuantos, nombre));
+                }
+            }
+            version++;
+        });
+        PanelCliente.alRecibir(m, "historial", b -> {
+            historialDe = b.readUUID();
+            if (b.readBoolean()) HISTORIAL.clear();
+            historialMas = b.readBoolean();
+            HISTORIAL.addAll(b.readList(ModeracionCliente::linea));
+            version++;
+        });
+        PanelCliente.alRecibir(v, "chats", b -> {
+            chatsDe = b.readUUID();
+            if (b.readVarInt() == 0) CHATS.clear();
+            chatsTotal = b.readVarInt();
+            int n = b.readVarInt();
+            for (int i = 0; i < n; i++)
+                CHATS.add(new ChatDe(b.readVarInt(), b.readBoolean(), b.readUtf(), b.readVarInt(), b.readVarInt(), b.readLong()));
+            version++;
+        });
+        PanelCliente.alRecibir(v, "mensajes", b -> {
+            b.readUUID();
+            int chat = b.readVarInt();
+            boolean primera = b.readBoolean();
+            if (primera || chat != mensajesChat) MENSAJES.clear();
+            mensajesChat = chat;
+            mensajesMas = b.readBoolean();
+            List<Mensaje> pagina = b.readList(Mensaje::leer);
+            for (Mensaje x : pagina)
+                if ("foto".equals(x.tipoAdjunto())) FOTOS_PANEL.add(x.adjunto().getString("id"));
+            MENSAJES.addAll(0, pagina);
+            version++;
+        });
+        PanelCliente.alRecibir(v, "banco", b -> {
+            bancoDe = b.readUUID();
+            bancoCerrado = b.readBoolean();
+            saldo = b.readLong();
+            if (b.readBoolean()) MOVIMIENTOS.clear();
+            bancoMas = b.readBoolean();
+            MOVIMIENTOS.addAll(b.readList(Movimiento::leer));
+            version++;
+        });
+        PanelCliente.alRecibir(v, "fotos", b -> {
+            fotosDe = b.readUUID();
+            if (b.readBoolean()) FOTOS.clear();
+            fotosMas = b.readBoolean();
+            fotosTotal = b.readVarInt();
+            List<FotoInfo> pagina = b.readList(FotoInfo::leer);
+            for (FotoInfo f : pagina) FOTOS_PANEL.add(f.id());
+            FOTOS.addAll(pagina);
+            version++;
+        });
+        PanelCliente.alRecibir(v, "foto_borrada", b -> {
+            String id = b.readUtf(Fotos.LARGO_ID);
+            FOTOS.removeIf(f -> f.id().equals(id));
+            PUBLICACIONES.removeIf(p -> p.foto().equals(id));
+            version++;
+        });
+        PanelCliente.alRecibir(v, "publicaciones", b -> {
+            publicacionesDe = b.readUUID();
+            if (b.readBoolean()) PUBLICACIONES.clear();
+            publicacionesMas = b.readBoolean();
+            int n = b.readVarInt();
+            for (int i = 0; i < n; i++) {
+                Publicacion p = new Publicacion(b.readVarLong(), b.readUtf(Fotos.LARGO_ID), b.readUtf(), b.readLong(), b.readVarInt(), b.readVarInt());
+                FOTOS_PANEL.add(p.foto());
+                PUBLICACIONES.add(p);
+            }
+            version++;
+        });
+        PanelCliente.alRecibir(v, "publicacion_borrada", b -> {
+            long n = b.readVarLong();
+            PUBLICACIONES.removeIf(p -> p.n() == n);
+            COMENTARIOS.removeIf(c -> c.publicacion() == n);
+            version++;
+        });
+        PanelCliente.alRecibir(v, "comentarios", b -> {
+            comentariosDe = b.readUUID();
+            if (b.readVarInt() == 0) COMENTARIOS.clear();
+            comentariosTotal = b.readVarInt();
+            int n = b.readVarInt();
+            for (int i = 0; i < n; i++) COMENTARIOS.add(new Comentario(b.readVarLong(), b.readVarLong(), b.readUtf(), b.readLong()));
+            version++;
+        });
+        PanelCliente.alRecibir(v, "comentario_borrado", b -> {
+            long n = b.readVarLong(), cn = b.readVarLong();
+            if (COMENTARIOS.removeIf(c -> c.publicacion() == n && c.n() == cn)) comentariosTotal--;
+            version++;
+        });
+        PanelCliente.alRecibir(v, "lecturas", b -> {
+            if (b.readBoolean()) LECTURAS.clear();
+            lecturasMas = b.readBoolean();
+            LECTURAS.addAll(b.readList(ModeracionCliente::linea));
+            version++;
+        });
+    }
+
+    private static Linea linea(FriendlyByteBuf b) {
+        return new Linea(b.readLong(), b.readLong(), b.readUtf(), b.readUtf(), b.readUtf(), b.readUtf());
+    }
+
+    /** Lo que queda de un castigo (ms; 0 nada; -1 siempre), como hora de este cliente. */
+    private static long hasta(long queda) {
+        return queda < 0 ? Long.MAX_VALUE : queda == 0 ? 0 : Util.getMillis() + queda;
+    }
+
+    /** Si el aviso del servidor es reciente (se enseña unos segundos). */
+    public static boolean hayAviso() {
+        return !aviso.isEmpty() && Util.getMillis() - avisoCuando < 4000L;
+    }
+
+    // ------------------------------------------------------------------ lo que se pide
+
+    public static void accion(String seccion, String accion, java.util.function.Consumer<FriendlyByteBuf> escribir) {
+        PanelCliente.accion(seccion, accion, escribir);
+    }
+
+    public static void pedirJugadores(String seccion, String texto, int pagina) {
+        String t = texto.length() > Moderacion.MAX_BUSCAR ? texto.substring(0, Moderacion.MAX_BUSCAR) : texto;
+        accion(seccion, "pedir_jugadores", b -> {
+            b.writeUtf(t);
+            b.writeVarInt(pagina);
+        });
+    }
+
+    public static void pedirEstado(String seccion, UUID id) {
+        accion(seccion, "pedir_estado", b -> b.writeUUID(id));
+    }
+
+    private static void olvidar() {
+        JUGADORES.clear();
+        estado = null;
+        OBJETOS.clear();
+        HISTORIAL.clear();
+        CHATS.clear();
+        MENSAJES.clear();
+        MOVIMIENTOS.clear();
+        FOTOS.clear();
+        PUBLICACIONES.clear();
+        COMENTARIOS.clear();
+        LECTURAS.clear();
+        FOTOS_PANEL.clear();
+        filtro = aviso = "";
+        inventarioDe = historialDe = chatsDe = bancoDe = fotosDe = publicacionesDe = comentariosDe = null;
+        mensajesChat = -1;
+        version++;
+    }
+}

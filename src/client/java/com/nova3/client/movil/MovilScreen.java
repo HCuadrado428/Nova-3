@@ -46,7 +46,8 @@ public class MovilScreen extends Screen {
     public MovilScreen(int color) {
         super(Component.translatable("item.nova3.movil"));
         this.color = color;
-        poner(new VistaInicio());
+        // sin móvil por castigo, solo el aviso: las apps no le funcionarían (el servidor no le atiende nada)
+        poner(MovilCliente.castigado() ? new VistaCastigo() : new VistaInicio());
     }
 
     private void poner(Vista v) {

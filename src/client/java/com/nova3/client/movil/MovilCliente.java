@@ -41,6 +41,17 @@ public final class MovilCliente {
 
     public static KeyMapping TECLA;
 
+    /**
+     * Hasta cuándo (hora de este cliente, {@link net.minecraft.Util#getMillis}) tiene el móvil quitado por un admin: 0 si
+     * no lo tiene, {@link Long#MAX_VALUE} si es hasta que se lo devuelvan. Mientras, el móvil solo enseña un aviso.
+     */
+    public static long castigoHasta;
+
+    /** Si un admin le ha quitado el móvil y todavía no se lo ha devuelto. */
+    public static boolean castigado() {
+        return castigoHasta != 0 && (castigoHasta == Long.MAX_VALUE || net.minecraft.Util.getMillis() < castigoHasta);
+    }
+
     /** Los datos guardados de esa app (vacíos si el servidor aún no ha mandado nada). Son de solo lectura. */
     public static CompoundTag datos(String app) {
         return DATOS.computeIfAbsent(app, a -> new CompoundTag());
@@ -102,7 +113,16 @@ public final class MovilCliente {
         ClientPlayConnectionEvents.DISCONNECT.register((conexion, mc) -> mc.execute(() -> {
             APPS_ACTIVAS.clear();
             DATOS.clear();
+            castigoHasta = 0;
         }));
+        alRecibir(Movil.BASE, "castigo", b -> {
+            long queda = b.readLong();
+            boolean antes = castigado();
+            castigoHasta = queda < 0 ? Long.MAX_VALUE : queda == 0 ? 0 : net.minecraft.Util.getMillis() + queda;
+            // si estaba mirando el móvil cuando se lo quitan (o se lo devuelven), se vuelve a abrir como toca
+            Minecraft mc = Minecraft.getInstance();
+            if (antes != castigado() && mc.screen instanceof MovilScreen) mc.setScreen(null);
+        });
 
         alRecibir(Movil.BASE, "apps", b -> {
             APPS_ACTIVAS.clear();

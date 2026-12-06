@@ -273,6 +273,12 @@ public final class FotosCliente {
         return NO_HAY.contains(id);
     }
 
+    /**
+     * Otra forma de pedir una foto que no es la del móvil (el panel de admins pide por el suyo las fotos que está
+     * mirando). Si dice que sí, ya la ha pedido; las fotos llegan igual, a esta caché. Por defecto, nunca.
+     */
+    public static java.util.function.BiPredicate<String, Boolean> pedirAparte = (id, entera) -> false;
+
     private static void pedir(String id, boolean entera) {
         if (!Fotos.idValido(id) || NO_HAY.contains(id)) return;
         String clave = (entera ? "f:" : "m:") + id;
@@ -282,6 +288,7 @@ public final class FotosCliente {
         PEDIDAS.values().removeIf(t -> ahora - t >= PEDIDA_MS);
         if (PEDIDAS.size() >= PEDIDAS_A_LA_VEZ) return;
         PEDIDAS.put(clave, ahora);
+        if (pedirAparte.test(id, entera)) return;
         String app = appParaPedir();
         // Minegram tiene sus propios nombres para esto («ver» es ver una publicación)
         String accion = app.equals(MINEGRAM) ? (entera ? "foto_entera" : "foto_mini") : entera ? "ver" : "mini";

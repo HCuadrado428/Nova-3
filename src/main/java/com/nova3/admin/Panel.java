@@ -58,6 +58,7 @@ public final class Panel {
         Mundo.registrar();
         Creativo.registrar();
         Eventos.registrar();
+        com.nova3.admin.moderar.Moderacion.registrar();
 
         ServerLifecycleEvents.SERVER_STARTING.register(s -> servidor = s);
         ServerLifecycleEvents.SERVER_STARTED.register(s -> servidor = s);

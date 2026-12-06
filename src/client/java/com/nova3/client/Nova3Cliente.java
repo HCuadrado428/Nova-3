@@ -18,6 +18,7 @@ public class Nova3Cliente implements ClientModInitializer {
     public void onInitializeClient() {
         PanelCliente.registrar();
         SeccionesBase.registrar();
+        com.nova3.client.admin.moderar.ModeracionCliente.registrar();
         MovilCliente.registrar();
         AppsBase.registrar();
         BancoCliente.registrar();

@@ -61,6 +61,13 @@ public final class Chats {
      */
     public static BiPredicate<ServerPlayer, UUID> permisoAbrir = (quien, aQuien) -> true;
 
+    /**
+     * El enganche para otros sistemas: «¿puede {@code quien} escribir ahora en los chats?». Por defecto, sí. Los admins
+     * lo usan para silenciar. Se pregunta en {@link #enviarCon}, por donde pasa todo lo que se escribe (texto, fotos...).
+     * Quien lo cambie debe encadenar con el que hubiera: {@code Chats.puedeEscribir = Chats.puedeEscribir.and(...)}.
+     */
+    public static java.util.function.Predicate<ServerPlayer> puedeEscribir = quien -> true;
+
     public static void registrar() {
         Config.SERVIDOR.definirEntero(LARGO, 256, 16, LARGO_MAXIMO, "Chats: cuántas letras puede tener un mensaje como mucho.");
         Config.SERVIDOR.definirEntero(HISTORIAL, 500, 10, 5000, "Chats: cuántos mensajes se guardan en cada chat. Al pasar de ahí se van borrando los más viejos.");
@@ -247,6 +254,7 @@ public final class Chats {
         if (!Apps.activa(APP.id())) return null;
         Chat c = suyo(a, chat);
         if (c == null || !Movil.tieneMovil(a) || !sePuedeEscribir(a.server, c, a.getUUID())) return null;
+        if (!puedeEscribir.test(a)) return null;
         String limpio = limpiar(texto);
         if ((limpio.isEmpty() && adjunto == null) || limpio.length() > Config.SERVIDOR.entero(LARGO)) return null;
         if (!dentroDelTope(a)) return null;
@@ -312,6 +320,26 @@ public final class Chats {
             b.writeCollection(pagina, (x, m) -> m.escribir(x));
         });
         return true;
+    }
+
+    /** Una página de un chat leída desde fuera: los mensajes (del más viejo al más nuevo) y si hay más antiguos. */
+    public record Lectura(List<Mensaje> mensajes, boolean hayMas) {}
+
+    /**
+     * La puerta de lectura para moderar: una página de cualquier chat (los {@link #POR_PAGINA} mensajes anteriores a
+     * {@code antesDe}) sin ser de él, sin pasar por las reglas de miembro y sin que nadie del chat se entere (no cambia
+     * lo leído de nadie ni manda nada). No comprueba quién lo pide: eso es cosa de quien llama. Por eso pide
+     * {@code apuntar}, que se ejecuta siempre antes de devolver nada: una lectura sin registro no se puede hacer.
+     *
+     * @return la página (vacía si el chat no existe)
+     */
+    public static Lectura leerSinSerMiembro(MinecraftServer servidor, int chat, long antesDe, Runnable apuntar) {
+        if (apuntar == null) throw new IllegalArgumentException("una lectura de moderación tiene que quedar apuntada");
+        apuntar.run();
+        Chat c = DatosChats.de(servidor).chat(chat);
+        if (c == null) return new Lectura(List.of(), false);
+        List<Mensaje> pagina = c.pagina(antesDe, POR_PAGINA);
+        return new Lectura(pagina, !pagina.isEmpty() && c.hayAntes(pagina.get(0).n()));
     }
 
     /** Ese jugador ha visto todo lo que hay en un chat suyo. */
