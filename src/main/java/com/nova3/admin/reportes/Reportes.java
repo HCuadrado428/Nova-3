@@ -74,7 +74,7 @@ public final class Reportes {
 
     public static final String REPORTES = "reportes";
     public static final Seccion SECCION = Secciones.registrar(new Seccion(REPORTES, 65, false));
-    public static final AppMovil APP = Apps.registrar(new AppMovil("ayuda", 90));
+    public static final AppMovil APP = Apps.registrar(new AppMovil("ayuda", 85));
 
     /** Lo más largo que puede ser el texto de un reporte y el de una respuesta. */
     public static final int MAX_TEXTO = 300;
