@@ -35,8 +35,8 @@ import org.joml.Vector3f;
  * <p><b>Cómo se coloca.</b> Al posar el modelo ({@link SelfiesCliente#posar}) se calcula, en el mundo, dónde está el
  * móvil: el mismo encuadre del selfie ({@link EncuadreSelfie}), a la distancia elegida con la rueda (la propia) o a la
  * del palo de siempre (la de los demás, que no se reparte). El móvil se pone de forma que su cámara de delante quede
- * justo ahí, y el palo se engancha por detrás del móvil, un poco por debajo de la cámara (por eso, visto desde ella,
- * el palo entra por abajo). Todo se pasa al espacio del modelo del jugador. El brazo no apunta a la punta, sino algo por
+ * justo ahí, y el palo se engancha a la pinza por debajo del móvil (como los de verdad: la pantalla mira al jugador y
+ * el palo llega por abajo), así que, visto desde la cámara, el palo entra por abajo. Todo se pasa al espacio del modelo del jugador. El brazo no apunta a la punta, sino algo por
  * debajo y hacia fuera ({@link #BRAZO_BAJA}, {@link #BRAZO_FUERA}), con la muñeca doblada: así, visto desde el móvil, el
  * puño queda junto al hombro, por debajo de la cara, en vez de taparla. La capa ({@link Capa}) dibuja desde la mano
  * hasta la punta: el mango, tres tramos cada vez más finos y, a los demás,
@@ -53,8 +53,10 @@ public final class PaloSelfieCliente {
     static final float ESCALA_MOVIL = 0.42F;
     /** Dónde tiene el móvil la cámara de delante respecto a su centro (bloques): hacia arriba y hacia la pantalla. */
     static final double LENTE_ARRIBA = 6.0D / 16.0D * ESCALA_MOVIL * MODELO, LENTE_DELANTE = 0.6D / 16.0D * ESCALA_MOVIL * MODELO;
-    /** Lo que hay de la pantalla del móvil a donde se engancha el palo, por detrás (bloques). */
-    static final double PINZA_DETRAS = 0.04D;
+    /** Medio alto y medio ancho del móvil de la punta, en el espacio del modelo. */
+    static final float MEDIO_ALTO = 6.5F / 16.0F * ESCALA_MOVIL, MEDIO_ANCHO = 3.5F / 16.0F * ESCALA_MOVIL;
+    /** Dónde se engancha el palo: por debajo del borde de abajo del móvil y un poco por detrás de la pantalla (bloques). */
+    static final double PINZA_DEBAJO = (MEDIO_ALTO + 0.035F) * MODELO, PINZA_DETRAS = 0.015D;
     /** Adónde apunta el brazo: lo que queda por debajo de la punta del palo y hacia fuera (bloques). */
     static final double BRAZO_BAJA = 0.6D, BRAZO_FUERA = 0.35D;
 
@@ -90,7 +92,7 @@ public final class PaloSelfieCliente {
         Vec3 adelante = new Vec3(-Math.sin(y) * Math.cos(p), -Math.sin(p), Math.cos(y) * Math.cos(p));
         Vec3 arriba = new Vec3(-Math.sin(y) * Math.sin(p), Math.cos(p), Math.cos(y) * Math.sin(p));
         Vec3 centro = e.posicion().subtract(arriba.scale(LENTE_ARRIBA)).subtract(adelante.scale(LENTE_DELANTE));
-        Vec3 punta = centro.subtract(adelante.scale(PINZA_DETRAS));
+        Vec3 punta = centro.subtract(arriba.scale(PINZA_DEBAJO)).subtract(adelante.scale(PINZA_DETRAS));
 
         float cuerpo = Mth.rotLerp(parcial, j.yBodyRotO, j.yBodyRot);
         Vector3f puntaM = aModelo(j, parcial, cuerpo, punta), centroM = aModelo(j, parcial, cuerpo, centro);
@@ -173,14 +175,17 @@ public final class PaloSelfieCliente {
 
             // en mi propio selfie el móvil es la cámara: ni pinza ni móvil (se verían por dentro)
             if (j == Minecraft.getInstance().player) return;
-            float ancho = 3.5F / 16.0F * ESCALA_MOVIL + 0.02F;
+            // la pinza: una barra bajo el móvil, que llega a la punta del palo, y dos mordazas que suben por los lados
+            float ancho = MEDIO_ANCHO + 0.014F;
             Vector3f derecha = new Vector3f(p.arriba()).cross(p.adelante()).normalize();
-            Vector3f pinza = new Vector3f(p.movil()).sub(new Vector3f(p.adelante()).mul(0.028F));
-            caja(vc, pose, new Vector3f(pinza).sub(new Vector3f(derecha).mul(ancho)), new Vector3f(pinza).add(new Vector3f(derecha).mul(ancho)),
-                    0.022F, p.adelante(), U_PINZA, luz);
+            Vector3f base = new Vector3f(p.movil()).sub(new Vector3f(p.arriba()).mul(MEDIO_ALTO + 0.014F))
+                    .sub(new Vector3f(p.adelante()).mul(0.01F));
+            caja(vc, pose, new Vector3f(base).sub(new Vector3f(derecha).mul(ancho)), new Vector3f(base).add(new Vector3f(derecha).mul(ancho)),
+                    0.014F, p.adelante(), U_PINZA, luz);
+            caja(vc, pose, p.punta(), base, 0.018F, p.adelante(), U_PINZA, luz);
             for (int s = -1; s <= 1; s += 2) {
-                Vector3f lado = new Vector3f(pinza).add(new Vector3f(derecha).mul(s * ancho));
-                caja(vc, pose, lado, new Vector3f(lado).add(new Vector3f(p.adelante()).mul(0.05F)), 0.016F, p.arriba(), U_PINZA, luz);
+                Vector3f lado = new Vector3f(base).add(new Vector3f(derecha).mul(s * ancho));
+                caja(vc, pose, lado, new Vector3f(lado).add(new Vector3f(p.arriba()).mul(MEDIO_ALTO)), 0.012F, p.adelante(), U_PINZA, luz);
             }
             ps.pushPose();
             ps.translate(p.movil().x, p.movil().y, p.movil().z);
