@@ -449,13 +449,12 @@
   "panel.nova3.moderar.duracion.2": "1 hora",
   "panel.nova3.moderar.duracion.3": "1 día",
   "panel.nova3.moderar.duracion.4": "Hasta quitarlo",
-  "panel.nova3.moderar.ir": "Ir a él",
-  "panel.nova3.moderar.traer": "Traerlo",
+  "panel.nova3.moderar.ir": "Ir a su lado",
+  "panel.nova3.moderar.traer": "Traer aquí",
   "panel.nova3.moderar.ver_inventario": "Inventario",
   "panel.nova3.moderar.ver_ender": "Cofre de ender",
   "panel.nova3.moderar.quitar": "Quitar",
-  "panel.nova3.moderar.en_inventario": "hueco %s",
-  "panel.nova3.moderar.en_ender": "ender %s",
+  "panel.nova3.moderar.en_ender": "cofre de ender",
   "panel.nova3.moderar.anteriores": "Más antiguos",
   "panel.nova3.moderar.conectado": "Conectado",
   "panel.nova3.moderar.desconectado": "Desconectado",
@@ -532,5 +531,9 @@
   "movil.nova3.castigo.texto": "Un admin te lo ha quitado",
   "movil.nova3.castigo.hasta_devolver": "Hasta que te lo devuelvan",
   "movil.nova3.castigo.min": "Quedan %s min",
-  "movil.nova3.castigo.h": "Quedan %s h"
+  "movil.nova3.castigo.h": "Quedan %s h",
+  "panel.nova3.moderar.en_barra": "barra %s",
+  "panel.nova3.moderar.en_mochila": "mochila",
+  "panel.nova3.moderar.en_mano": "mano izquierda",
+  "panel.nova3.moderar.en_armadura": "armadura"
 }

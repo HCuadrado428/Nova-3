@@ -532,7 +532,8 @@ public class ModeracionPruebas implements FabricGameTest {
             comprobar(Banco.saldo(s, cliente.getUUID()) == antes + 500 && "panel.nova3.moviles.no_ajustado".equals(m.aviso(op, V)), "deja el saldo en negativo");
             pedir(op, V, "ajustar", b -> { b.writeUUID(cliente.getUUID()); b.writeLong(-500); b.writeUtf("devolución"); });
             comprobar(Banco.saldo(s, cliente.getUUID()) == antes, "no resta");
-            comprobar(apuntadas(h, op, "ver_banco").size() >= 2, "ver el banco de otro no queda apuntado");
+            comprobar(pedir(op, V, "pedir_banco", b -> { b.writeUUID(cliente.getUUID()); b.writeLong(Long.MAX_VALUE); }), "no deja ver el banco");
+            comprobar(apuntadas(h, op, "ver_banco").size() == 1, "ver el banco de otro no queda apuntado (o se apunta al ajustar)");
         });
         h.succeed();
     }

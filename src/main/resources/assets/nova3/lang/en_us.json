@@ -449,13 +449,12 @@
   "panel.nova3.moderar.duracion.2": "1 hour",
   "panel.nova3.moderar.duracion.3": "1 day",
   "panel.nova3.moderar.duracion.4": "Until lifted",
-  "panel.nova3.moderar.ir": "Go to",
+  "panel.nova3.moderar.ir": "Go to them",
   "panel.nova3.moderar.traer": "Bring here",
   "panel.nova3.moderar.ver_inventario": "Inventory",
   "panel.nova3.moderar.ver_ender": "Ender chest",
   "panel.nova3.moderar.quitar": "Take",
-  "panel.nova3.moderar.en_inventario": "slot %s",
-  "panel.nova3.moderar.en_ender": "ender %s",
+  "panel.nova3.moderar.en_ender": "ender chest",
   "panel.nova3.moderar.anteriores": "Older",
   "panel.nova3.moderar.conectado": "Online",
   "panel.nova3.moderar.desconectado": "Offline",
@@ -532,5 +531,9 @@
   "movil.nova3.castigo.texto": "An admin took it from you",
   "movil.nova3.castigo.hasta_devolver": "Until it is given back",
   "movil.nova3.castigo.min": "%s min left",
-  "movil.nova3.castigo.h": "%s h left"
+  "movil.nova3.castigo.h": "%s h left",
+  "panel.nova3.moderar.en_barra": "hotbar %s",
+  "panel.nova3.moderar.en_mochila": "backpack",
+  "panel.nova3.moderar.en_mano": "offhand",
+  "panel.nova3.moderar.en_armadura": "armor"
 }

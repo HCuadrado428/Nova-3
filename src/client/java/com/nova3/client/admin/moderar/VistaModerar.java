@@ -111,7 +111,7 @@ public class VistaModerar extends VistaModeracion {
         List<PanelUi.Fila> filas = new ArrayList<>();
         for (ModeracionCliente.Objeto o : ModeracionCliente.OBJETOS) {
             int clave = o.zona() * 100 + o.hueco();
-            String donde = I18n.get(o.zona() == Moderar.ENDER ? "panel.nova3.moderar.en_ender" : "panel.nova3.moderar.en_inventario", o.hueco());
+            String donde = donde(o.zona(), o.hueco());
             filas.add(new PanelUi.Fila(clave, Component.literal(o.nombre()), (g, fx, fy, fw, fh, mx, my, encima) -> {
                 if (o.item() != null) g.renderItem(new ItemStack(o.item()), fx + 2, fy + 1);
                 int ad = PanelUi.letra().width(donde) + 6;
@@ -130,6 +130,15 @@ public class VistaModerar extends VistaModeracion {
     public void elegirObjeto(int zona, int hueco) {
         objeto = zona * 100 + hueco;
         rehacer();
+    }
+
+    /** Dónde lleva algo: en la barra (y en qué hueco), la mochila, la armadura, la mano izquierda o el cofre de ender. */
+    static String donde(int zona, int hueco) {
+        if (zona == Moderar.ENDER) return I18n.get("panel.nova3.moderar.en_ender");
+        if (hueco < 9) return I18n.get("panel.nova3.moderar.en_barra", hueco + 1);
+        if (hueco < 36) return I18n.get("panel.nova3.moderar.en_mochila");
+        if (hueco == 40) return I18n.get("panel.nova3.moderar.en_mano");
+        return I18n.get("panel.nova3.moderar.en_armadura");
     }
 
     private ModeracionCliente.Objeto elObjeto() {

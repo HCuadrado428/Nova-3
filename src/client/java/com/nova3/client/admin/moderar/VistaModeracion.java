@@ -67,6 +67,7 @@ abstract class VistaModeracion extends VistaPanel {
     public void elegir(UUID id) {
         if (id.equals(elegido)) return;
         elegido = id;
+        ModeracionCliente.aviso = "";
         alElegir();
         rehacer();
     }
@@ -74,6 +75,7 @@ abstract class VistaModeracion extends VistaPanel {
     /** Cambia lo que se ve del elegido (como si se pulsara el botón de arriba). */
     public void modo(int m) {
         modo = m;
+        ModeracionCliente.aviso = "";
         if (elegido != null) alElegir();
         rehacer();
     }
@@ -156,10 +158,12 @@ abstract class VistaModeracion extends VistaPanel {
         for (ModeracionCliente.Jugador j : ModeracionCliente.JUGADORES)
             filas.add(new PanelUi.Fila(j.id(), Component.literal(j.nombre()), (g, fx, fy, fw, fh, mx, my, encima) -> {
                 PanelUi.cara(g, j.id(), fx + 2, fy + 2, 16);
-                String marcas = marcas(j.marcas());
-                int am = PanelUi.letra().width(marcas);
+                int am = PanelUi.letra().width(marcas(j.marcas()));
                 PanelUi.texto(g, j.nombre(), fx + 22, fy + 6, fw - 26 - am, j.conectado() ? PanelUi.BLANCO : PanelUi.APAGADO);
-                if (!marcas.isEmpty()) PanelUi.derecha(g, marcas, fx + fw - 3, fy + 6, PanelUi.AMARILLO);
+                // cada marca con su color, de derecha a izquierda
+                int mx2 = fx + fw - 3;
+                for (int k = MARCAS.length - 1; k >= 0; k--)
+                    if ((j.marcas() & MARCAS[k]) != 0) mx2 = PanelUi.derecha(g, SIMBOLOS[k], mx2, fy + 6, COLORES[k]) - 1;
             }, (mx, my, fx, fy, fw) -> elegir(j.id())));
         jugadores.poner(filas, elegido);
         jugadores.seguir(antes);
@@ -174,14 +178,16 @@ abstract class VistaModeracion extends VistaPanel {
         iniciarDerecha(dx, y + CABEZA, dw, h - CABEZA);
     }
 
-    /** Las marcas de los castigos de alguien, para su fila: congelado, silenciado, sin móvil y op. */
+    /** Las marcas de cada jugador en su fila: congelado, silenciado, sin móvil y op; su símbolo y su color. */
+    private static final int[] MARCAS = {Moderar.CONGELADO, Moderar.SILENCIADO, Moderar.SIN_MOVIL, Moderar.OP};
+    private static final String[] SIMBOLOS = {"❄", "✎", "☎", "★"};
+    private static final int[] COLORES = {0x55FFFF, PanelUi.ROJO, PanelUi.DORADO, PanelUi.AMARILLO};
+
     static String marcas(int m) {
         StringBuilder s = new StringBuilder();
-        if ((m & Moderar.CONGELADO) != 0) s.append("❄");
-        if ((m & Moderar.SILENCIADO) != 0) s.append("✎");
-        if ((m & Moderar.SIN_MOVIL) != 0) s.append("☎");
-        if ((m & Moderar.OP) != 0) s.append("★");
-        return s.toString();
+        for (int k = 0; k < MARCAS.length; k++)
+            if ((m & MARCAS[k]) != 0) s.append(SIMBOLOS[k]).append(' ');
+        return s.toString().strip();
     }
 
     @Override

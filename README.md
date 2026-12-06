@@ -150,8 +150,7 @@ en el servidor.
   registro, y a los op al entrar), en vez de seguir con los saldos a cero. Para recuperarlo: parar el servidor, copiar
   `nova3_banco.dat.bien` encima de `nova3_banco.dat` y arrancar (se pierde lo movido desde ese arranque); para empezar
   de cero, borrar `nova3_banco.dat`. A un admin en vanish se le puede hacer un
-  Bizum como a cualquier desconectado, sin que nada lo delate. Ver y cambiar saldos desde el panel llegará más adelante
-  (el código ya tiene la puerta: `Banco.saldo`, `Banco.mover`, `Banco.historial`).
+  Bizum como a cualquier desconectado, sin que nada lo delate. Los op ven y ajustan saldos desde el panel (sección Móvil).
 
 ## Panel de admins
 
@@ -167,6 +166,8 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
 | **Vanish** | Un interruptor para ti (ver abajo) | Op, o un rango que la dé |
 | **Mundo** | Hora (amanecer, mediodía, atardecer, medianoche) y clima (despejado, lluvia, tormenta) | Op, o un rango que la dé |
 | **Eventos** | Piñata, aviso a todos y cuenta atrás (ver abajo) | Op, o un rango que la dé |
+| **Moderar** | Buscar a un jugador y congelarlo, silenciarlo, ver su inventario y su cofre de ender (los op, además, quitarle objetos), ir a su lado o traerlo, y su historial de moderación | Op, o un rango que la dé |
+| **Móvil** | De un jugador: leer sus chats, ver y ajustar su saldo, ver y borrar sus fotos, borrar sus publicaciones y comentarios de Minegram, quitarle el móvil; y el registro de lecturas | Solo op |
 
 - **Rangos:** son de Nova 3 (no hace falta LuckPerms). Hasta 32; un jugador tiene como mucho uno. La **etiqueta** del
   rango sale delante del nombre en el chat, en el tabulador y encima de la cabeza, sin tocar los equipos del marcador.
@@ -200,6 +201,25 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
   jugadores (una caída o un monstruo le hacen daño como siempre) y mientras lo es no puede hacer daño a otros
   jugadores. Entre una piñata y la siguiente hay una espera de 2 minutos, y quien no es op no puede elegirse a sí mismo.
 - **Dónde se guarda:** `data/nova3_rangos.dat`, dentro del mundo (rangos, quién tiene cuál y quién está en vanish).
+- **Moderar y Móvil:** lo decide todo el servidor en el momento de cada acción. Quien no es op no puede ver el
+  inventario de un op, ni ir a él, ni traerlo; nadie congela, silencia ni quita el móvil a un op, ni se quita a sí mismo
+  un castigo. Los castigos se guardan (si sales castigado, vuelves castigado) y el silencio y el móvil caducan solos.
+  - **Congelado:** el servidor tira lo que mande su cliente: si se mueve, vuelve a su sitio; no rompe, no pone, no usa
+    objetos ni entidades, no abre contenedores, no suelta ni mueve objetos y no le echan por «volar». De los comandos
+    solo puede `/msg`, `/tell`, `/w`, `/me`, `/teammsg`, `/list` y `/help` (así tampoco valen los de teletransporte de
+    otros mods). Lo que sí puede pasarle: un portal en el que ya estuviera, o una perla de ender lanzada antes.
+  - **Silenciado:** ni chat del juego ni `/msg`, `/tell`, `/w`, `/me`, `/teammsg`, `/say`; ni chats del móvil (tampoco
+    mandar fotos o ubicaciones) ni comentarios de Minegram. Se le dice cuánto le queda.
+  - **Inventario:** se ve en un cofre del juego que no se puede tocar (el servidor ignora cualquier clic en él). «Quitar»
+    (solo op) es aparte: comprueba que el objeto siga ahí, lo pasa al inventario del op (si no cabe, a sus pies) y queda
+    apuntado.
+  - **Banco:** ajustar pide motivo (40 letras como mucho) y tiene un tope por ajuste (`moderacion.ajuste_maximo`,
+    100.000); sale en el historial de la cuenta como «Ajuste del banco» con el motivo, y en `[Banco]` con quién lo hizo.
+  - **Fotos y Minegram:** borrar una foto la quita de la galería, de su publicación y de los chats donde se mandó.
+  - **Registro:** cada acción va al registro del servidor (`[Moderación] …`) y a `data/nova3_moderacion.dat` (guarda
+    las últimas `moderacion.registro_maximo` líneas, 5.000). Las lecturas de chats, fotos privadas, galerías y bancos
+    de otros se apuntan siempre, también las de los op, y el jugador no se entera; los op las ven en Móvil → «Lecturas»
+    y en el historial de cada jugador (quien no es op no ve las lecturas).
 
 ## Configuración
 

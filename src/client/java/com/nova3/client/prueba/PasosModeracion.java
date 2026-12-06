@@ -96,8 +96,6 @@ final class PasosModeracion {
                 ana.getInventory().setItem(39, new ItemStack(Items.IRON_HELMET));
                 ana.getInventory().setItem(40, new ItemStack(Items.SHIELD));
                 ana.getEnderChestInventory().setItem(0, new ItemStack(Items.EMERALD_BLOCK, 12));
-                PruebaCI.comprobar("no se congela a Beto", Moderar.congelar(sp, beto.getUUID(), true));
-                PruebaCI.comprobar("no se silencia a Beto", Moderar.silenciar(sp, beto.getUUID(), 2));
                 com.nova3.banco.Banco.mover(sp.server, ana.getUUID(), 2500, "Premio del concurso");
                 // un chat entre Ana y Beto, con una foto de Ana
                 Chat c = Chats.abrirPrivado(ana, beto.getUUID());
@@ -111,6 +109,9 @@ final class PasosModeracion {
                 Chats.reiniciarTopes();
                 PruebaCI.comprobar("Ana no puede mandar su foto", Fotos.mandar(ana, f.id, c.id));
                 fotoDelChat = f.id;
+                // los castigos, después de escribir (un silenciado no escribe)
+                PruebaCI.comprobar("no se congela a Beto", Moderar.congelar(sp, beto.getUUID(), true));
+                PruebaCI.comprobar("no se silencia a Beto", Moderar.silenciar(sp, beto.getUUID(), 2));
             });
         });
 

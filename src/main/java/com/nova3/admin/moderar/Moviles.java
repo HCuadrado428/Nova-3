@@ -59,7 +59,7 @@ public final class Moviles {
     static void registrar() {
         PanelRed.alRecibir(S, "pedir_chats", (j, b) -> enviarChats(j, b.readUUID(), b.readVarInt()));
         PanelRed.alRecibir(S, "leer_chat", (j, b) -> leerChat(j, b.readUUID(), b.readVarInt(), b.readLong()));
-        PanelRed.alRecibir(S, "pedir_banco", (j, b) -> enviarBanco(j, b.readUUID(), b.readLong()));
+        PanelRed.alRecibir(S, "pedir_banco", (j, b) -> enviarBanco(j, b.readUUID(), b.readLong(), true));
         PanelRed.alRecibir(S, "ajustar", (j, b) -> ajustar(j, b.readUUID(), b.readLong(), b.readUtf(Moderacion.MAX_MOTIVO * 4)));
         PanelRed.alRecibir(S, "pedir_fotos", (j, b) -> enviarFotos(j, b.readUUID(), b.readLong()));
         PanelRed.alRecibir(S, "pedir_foto", (j, b) -> pedirFoto(j, b.readUtf(Fotos.LARGO_ID), b.readBoolean()));
@@ -132,9 +132,9 @@ public final class Moviles {
     // ------------------------------------------------------------------ banco
 
     /** El saldo de alguien y una página de su historial. La primera página queda apuntada como lectura. */
-    static void enviarBanco(ServerPlayer j, UUID id, long antesDe) {
+    static void enviarBanco(ServerPlayer j, UUID id, long antesDe, boolean apuntar) {
         MinecraftServer s = j.server;
-        if (antesDe == Long.MAX_VALUE) Moderacion.apuntar(s, j, "ver_banco", id, "");
+        if (apuntar && antesDe == Long.MAX_VALUE) Moderacion.apuntar(s, j, "ver_banco", id, "");
         long saldo = Banco.saldo(s, id);
         List<Movimiento> pagina = Banco.historial(s, id, antesDe, MOVIMIENTOS_POR_PAGINA);
         boolean hayMas = pagina.size() == MOVIMIENTOS_POR_PAGINA && !Banco.historial(s, id, pagina.get(pagina.size() - 1).n(), 1).isEmpty();
@@ -170,7 +170,8 @@ public final class Moviles {
         }
         Moderacion.apuntar(s, j, "ajustar_saldo", id, (cambio > 0 ? "+" : "") + cambio + ": " + motivo);
         Moderacion.aviso(j, S, "panel.nova3.moviles.ajustado");
-        enviarBanco(j, id, Long.MAX_VALUE);
+        // lo que ya estaba mirando, al día (no es otra lectura)
+        enviarBanco(j, id, Long.MAX_VALUE, false);
         return true;
     }
 

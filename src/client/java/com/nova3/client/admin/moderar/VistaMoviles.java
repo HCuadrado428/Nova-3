@@ -29,7 +29,6 @@ import java.util.Objects;
 public class VistaMoviles extends VistaModeracion {
 
     public static final int CHATS = 0, BANCO = 1, FOTOS = 2, PUBLICACIONES = 3, COMENTARIOS = 4, MOVIL = 5, LECTURAS = 6;
-    private static final int CELDA = 34;
 
     /** El chat que se está leyendo (-1: la lista de chats) y la foto que se ve en grande (null: ninguna). */
     private int chat = -1;
@@ -285,7 +284,8 @@ public class VistaMoviles extends VistaModeracion {
         boolean hay = elegida instanceof String id && ModeracionCliente.FOTOS.stream().anyMatch(f -> f.id().equals(id));
         bs[0].active = bs[1].active = hay;
         if (!elegido.equals(ModeracionCliente.fotosDe)) return;
-        int porFila = Math.max(1, (dw - 14) / CELDA);
+        // las miniaturas, más grandes cuanto más sitio hay (de 34 a 64), y las que quepan por fila
+        int celda = Math.max(34, Math.min(64, (dw - 14) / 5)), porFila = Math.max(1, (dw - 14) / celda);
         List<PanelUi.Fila> filas = new ArrayList<>();
         List<FotoInfo> todas = ModeracionCliente.FOTOS;
         for (int i = 0; i < todas.size(); i += porFila) {
@@ -293,14 +293,14 @@ public class VistaMoviles extends VistaModeracion {
             filas.add(new PanelUi.Fila("f" + i, Component.literal(trozo.size() + ""), (g, fx, fy, fw, fh, mx, my, encima) -> {
                 for (int k = 0; k < trozo.size(); k++) {
                     FotoInfo f = trozo.get(k);
-                    int cx = fx + 1 + k * CELDA;
-                    if (f.id().equals(fila)) g.fill(cx - 1, fy - 1, cx + CELDA - 1, fy + CELDA - 1, 0xFFFFFFFF);
+                    int cx = fx + 1 + k * celda;
+                    if (f.id().equals(fila)) g.fill(cx - 1, fy - 1, cx + celda - 1, fy + celda - 1, 0xFFFFFFFF);
                     FotosCliente.Imagen im = FotosCliente.imagen(f.id(), FotosCliente.Forma.CUADRADO);
-                    if (im != null) im.llenar(g, cx, fy, CELDA - 2, CELDA - 2);
-                    else g.fill(cx, fy, cx + CELDA - 2, fy + CELDA - 2, 0xFF000000);
+                    if (im != null) im.llenar(g, cx, fy, celda - 2, celda - 2);
+                    else g.fill(cx, fy, cx + celda - 2, fy + celda - 2, 0xFF000000);
                 }
             }, (mx, my, fx, fy, fw) -> {
-                int k = (int) ((mx - fx - 1) / CELDA);
+                int k = (int) ((mx - fx - 1) / celda);
                 if (k < 0 || k >= trozo.size()) return;
                 String id = trozo.get(k).id();
                 if (id.equals(fila)) verFoto(id);
@@ -314,7 +314,7 @@ public class VistaMoviles extends VistaModeracion {
             long antesDe = todas.get(todas.size() - 1).n();
             filas.add(filaMas(() -> pedirFotos(antesDe)));
         }
-        lista = anadir(new PanelUi.Lista(dx, dy, dw, dh, CELDA + 2));
+        lista = anadir(new PanelUi.Lista(dx, dy, dw, dh, celda + 2));
         lista.poner(filas, null);
         lista.seguir(antes);
     }
