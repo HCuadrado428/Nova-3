@@ -200,7 +200,7 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
   en el registro del servidor quién lanza cada uno. La piñata no da ventaja: solo se le anulan los golpes de otros
   jugadores (una caída o un monstruo le hacen daño como siempre) y mientras lo es no puede hacer daño a otros
   jugadores. Entre una piñata y la siguiente hay una espera de 2 minutos, y quien no es op no puede elegirse a sí mismo.
-- **Búsqueda del tesoro y carrera** (también en Eventos). En «Preparar», la búsqueda pone **cofres del tesoro** (hasta
+- **Búsqueda del tesoro y carrera** (también en Eventos, como «Tesoro» y «Carrera»). En «Preparar», la búsqueda pone **cofres del tesoro** (hasta
   10) donde miras, y la carrera marca la **salida**, hasta 8 **puntos de control** (en orden) y la **meta** donde
   estás. En «Premios», para los tres primeros: un objeto de la lista de la configuración (con tope de cantidad) y/o
   dinero del banco (con tope; sale en el registro `[Banco]` con quien la lanzó como autor). Al lanzarla todos ven un

@@ -179,8 +179,12 @@ final class PasosCompeticion {
         sin("carrera_ya", 2, () -> enServidor(sp -> PruebaCI.comprobar("la carrera no ha empezado", Carrera.EVENTO.fase() == Competicion.Fase.MARCHA)));
         // al punto (-6, -8) en tres pasos y a la meta (6, -12) en cuatro
         for (int i = 0; i < 3; i++) sin("carrera_paso_" + i, 3, () -> andar(-2.0D, -8.0D / 3.0D));
-        paso("313_carrera_punto", 5, () -> enServidor(sp -> PruebaCI.comprobar("no cuenta el punto",
-                Carrera.EVENTO.progreso(sp.getUUID()) == 2)));
+        paso("313_carrera_punto", 8, () -> enServidor(sp -> {
+            PruebaCI.comprobar("no cuenta el punto", Carrera.EVENTO.progreso(sp.getUUID()) == 2);
+            // se gira hacia la meta (sin moverse), para que se vea su haz
+            double dx = origen.getX() + 6.5D - sp.getX(), dz = origen.getZ() - 11.5D - sp.getZ();
+            sp.teleportTo(sp.serverLevel(), sp.getX(), sp.getY(), sp.getZ(), (float) Math.toDegrees(Math.atan2(-dx, dz)), 0.0F);
+        }));
         for (int i = 0; i < 4; i++) sin("carrera_meta_" + i, 3, () -> andar(3.0D, -1.0D));
         paso("314_carrera_ganador", 12, () -> enServidor(sp -> PruebaCI.comprobar("no gana la carrera",
                 Carrera.EVENTO.podio().size() == 1 && sp.getInventory().countItem(Items.EMERALD) == 2)));
