@@ -34,6 +34,8 @@ import net.minecraft.network.protocol.game.ServerboundEditBookPacket;
 import net.minecraft.network.protocol.game.ServerboundPickItemPacket;
 import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.network.FilteredText;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -1041,9 +1043,13 @@ public class ModeracionPruebas implements FabricGameTest {
         h.succeed();
     }
 
-    /** Ni congelado ni silenciado escribe en un cartel o en un libro; sin castigos, sí (el control). */
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 100)
-    public void cartelesYLibros(GameTestHelper h) {
+    /**
+     * Ni congelado ni silenciado escribe en un cartel o en un libro; sin castigos, sí (el control). El juego filtra el texto
+     * y lo escribe después, en otra tarea que el servidor de pruebas no llega a ejecutar: se llama directamente a lo que
+     * escribe (donde está el enganche), por su nombre.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void cartelesYLibros(GameTestHelper h) throws ReflectiveOperationException {
         ServerPlayer pintor = jugador(h, "pintor");
         MinecraftServer s = h.getLevel().getServer();
         BlockPos pos = h.absolutePos(new BlockPos(2, 2, 1));
@@ -1051,47 +1057,36 @@ public class ModeracionPruebas implements FabricGameTest {
         h.getLevel().setBlockAndUpdate(pos, Blocks.OAK_SIGN.defaultBlockState());
         comprobar(h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity, "no hay cartel: la prueba no sirve");
         pintor.getInventory().setItem(0, new ItemStack(Items.WRITABLE_BOOK));
+        java.lang.reflect.Method cartelM = ServerGamePacketListenerImpl.class.getDeclaredMethod("updateSignText", ServerboundSignUpdatePacket.class, List.class);
+        java.lang.reflect.Method libroM = ServerGamePacketListenerImpl.class.getDeclaredMethod("updateBookContents", List.class, int.class);
+        cartelM.setAccessible(true);
+        libroM.setAccessible(true);
+        List<FilteredText> lineas = List.of(FilteredText.passThrough("hola"), FilteredText.passThrough(""), FilteredText.passThrough(""), FilteredText.passThrough(""));
         DatosModeracion.Castigo c = DatosModeracion.de(s).castigoDe(pintor.getUUID());
-        Runnable escribir = () -> {
-            if (h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity cartel) cartel.setAllowedPlayerEditor(pintor.getUUID());
-            pintor.connection.handleSignUpdate(new ServerboundSignUpdatePacket(pos, true, "hola", "", "", ""));
-            pintor.connection.handleEditBook(new ServerboundEditBookPacket(0, List.of("mi libro"), java.util.Optional.empty()));
-        };
         java.util.function.BooleanSupplier escrito = () -> h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity cartel
                 && cartel.getFrontText().getMessage(0, false).getString().equals("hola");
         java.util.function.BooleanSupplier libro = () -> pintor.getInventory().getItem(0).hasTag() && pintor.getInventory().getItem(0).getTag().contains("pages");
-        c.congelado = true;
-        escribir.run();
-        h.runAfterDelay(5, () -> {
-            try {
-                comprobar(!escrito.getAsBoolean(), "un congelado escribe en un cartel");
-                comprobar(!libro.getAsBoolean(), "un congelado escribe en un libro");
-            } catch (GameTestAssertException e) {
-                c.congelado = false;
-                throw e;
-            }
-            c.congelado = false;
-            c.silencioHasta = Long.MAX_VALUE;
-            escribir.run();
-            h.runAfterDelay(5, () -> {
-                try {
-                    comprobar(!escrito.getAsBoolean(), "un silenciado escribe en un cartel");
-                    comprobar(!libro.getAsBoolean(), "un silenciado escribe en un libro");
-                } finally {
-                    c.silencioHasta = 0;
-                }
-                escribir.run();
-                com.nova3.Nova3.LOG.info("Prueba de moderación: cartel justo después: «{}», editor {}", h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity x
-                        ? x.getFrontText().getMessage(0, false).getString() + "» / editor " + x.getPlayerWhoMayEdit() : "sin cartel", pintor.getUUID());
-                h.runAfterDelay(5, () -> {
-                    com.nova3.Nova3.LOG.info("Prueba de moderación: cartel 5 tics después: «{}», libro {}", h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity x
-                            ? x.getFrontText().getMessage(0, false).getString() : "sin cartel", libro.getAsBoolean());
-                    comprobar(libro.getAsBoolean(), "sin castigos no escribe en el libro: la prueba no sirve");
+        try {
+            for (int fase = 0; fase < 3; fase++) {
+                c.congelado = fase == 0;
+                c.silencioHasta = fase == 1 ? Long.MAX_VALUE : 0;
+                if (h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity cartel) cartel.setAllowedPlayerEditor(pintor.getUUID());
+                cartelM.invoke(pintor.connection, new ServerboundSignUpdatePacket(pos, true, "hola", "", "", ""), lineas);
+                libroM.invoke(pintor.connection, List.of(FilteredText.passThrough("mi libro")), 0);
+                String quien = fase == 0 ? "un congelado" : fase == 1 ? "un silenciado" : null;
+                if (quien != null) {
+                    comprobar(!escrito.getAsBoolean(), quien + " escribe en un cartel");
+                    comprobar(!libro.getAsBoolean(), quien + " escribe en un libro");
+                } else {
                     comprobar(escrito.getAsBoolean(), "sin castigos no escribe en el cartel: la prueba no sirve");
-                    h.succeed();
-                });
-            });
-        });
+                    comprobar(libro.getAsBoolean(), "sin castigos no escribe en el libro: la prueba no sirve");
+                }
+            }
+        } finally {
+            c.congelado = false;
+            c.silencioHasta = 0;
+        }
+        h.succeed();
     }
 
     /** Silenciado: tampoco el pie de una publicación, ni su presentación de Minegram, ni el nombre de un grupo. */
