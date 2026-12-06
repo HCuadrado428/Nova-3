@@ -182,9 +182,9 @@ public final class TicPociones {
     /** Pies de hielo: como el Paso helado de vanilla (solo sobre agua; el hielo se derrite solo) y escarcha al andar. */
     private static void piesDeHielo(LivingEntity e, ServerLevel nivel, DatosPociones datos) {
         BlockPos aqui = e.blockPosition();
-        if (aqui.equals(datos.ultimoBloque)) return;
+        // solo pisando (si se apunta el bloque en el aire, al aterrizar en él ya no se hielaría nada)
+        if (!e.onGround() || aqui.equals(datos.ultimoBloque)) return;
         datos.ultimoBloque = aqui;
-        if (!e.onGround()) return;
         int nivelEf = e.getEffect(Pociones.PIES_DE_HIELO.efecto).getAmplifier();
         FrostWalkerEnchantment.onEntityMoved(e, nivel, aqui, 1 + nivelEf);
         nivel.sendParticles(ParticleTypes.SNOWFLAKE, e.getX(), e.getY() + 0.1D, e.getZ(), 3, 0.25D, 0.02D, 0.25D, 0.01D);

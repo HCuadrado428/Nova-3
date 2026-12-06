@@ -2,6 +2,7 @@ package com.nova3.pociones;
 
 import com.nova3.config.Config;
 import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.alchemy.Potion;
 
@@ -18,7 +19,7 @@ public final class PocionNova {
     public final EfectoNova efecto;
     /** Cuánto duran (tics) la normal, la larga y la fuerte (0: no hay). */
     int corta = 3600, larga = 9600, fuerte;
-    boolean soloAdmin, seVe;
+    boolean soloAdmin, seVe, particulas = true;
     /** Con qué se fabrica en el soporte de pociones (null: no se fabrica así). */
     Potion base;
     Item ingrediente;
@@ -49,6 +50,17 @@ public final class PocionNova {
     public PocionNova seVe() {
         this.seVe = true;
         return this;
+    }
+
+    /** Sin las burbujitas del efecto (se ve de otra manera, y alrededor de la cámara molestarían). */
+    public PocionNova sinParticulas() {
+        this.particulas = false;
+        return this;
+    }
+
+    /** El efecto que da: con sus burbujitas o sin ellas, siempre con su icono. */
+    public MobEffectInstance instancia(int tics, int nivel) {
+        return new MobEffectInstance(efecto, tics, nivel, false, particulas, true);
     }
 
     /** Solo para admins: sin receta y fuera del creativo de los rangos con límite. */

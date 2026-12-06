@@ -59,9 +59,9 @@ public final class Pociones {
 
     // ------------------------------------------------------------------ del cuerpo
     public static final PocionNova GIGANTE = registrar(new PocionNova("gigante", MobEffectCategory.BENEFICIAL, 0xE0892E)
-            .fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.RED_MUSHROOM));
+            .fuerte(90 * SEGUNDO).sinParticulas().receta(Potions.AWKWARD, Items.RED_MUSHROOM));
     public static final PocionNova ENANO = registrar(new PocionNova("enano", MobEffectCategory.NEUTRAL, 0x6FBF5A)
-            .fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.BROWN_MUSHROOM));
+            .fuerte(90 * SEGUNDO).sinParticulas().receta(Potions.AWKWARD, Items.BROWN_MUSHROOM));
     public static final PocionNova ESPEJISMO = registrar(new PocionNova("espejismo", MobEffectCategory.NEUTRAL, 0x9C6BFF)
             .seVe().soloAdmin());
     public static final PocionNova ECOLOCALIZACION = registrar(new PocionNova("ecolocalizacion", MobEffectCategory.NEUTRAL, 0x3FA9E0)
@@ -83,7 +83,7 @@ public final class Pociones {
     public static final PocionNova PIES_DE_HIELO = registrar(new PocionNova("pies_de_hielo", MobEffectCategory.BENEFICIAL, 0x9FE3FF)
             .fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.PACKED_ICE));
     public static final PocionNova BURBUJA = registrar(new PocionNova("burbuja", MobEffectCategory.NEUTRAL, 0x7FD8F0)
-            .dura(45 * SEGUNDO, 90 * SEGUNDO).seVe().receta(Potions.AWKWARD, Items.SEA_PICKLE));
+            .dura(45 * SEGUNDO, 90 * SEGUNDO).seVe().sinParticulas().receta(Potions.AWKWARD, Items.SEA_PICKLE));
 
     static {
         // sed de sangre: a puño limpio, golpes muy fuertes y más rápidos (lo demás, en Golpes)
@@ -110,9 +110,9 @@ public final class Pociones {
      */
     public static PocionNova registrar(PocionNova p) {
         Registry.register(BuiltInRegistries.MOB_EFFECT, Nova3.id(p.id), p.efecto);
-        p.normal = botella(p.id, p.id, new MobEffectInstance(p.efecto, p.corta), p.soloAdmin);
-        p.pocionLarga = botella(p.id + "_larga", p.id, new MobEffectInstance(p.efecto, p.larga), p.soloAdmin);
-        if (p.fuerte > 0) p.pocionFuerte = botella(p.id + "_fuerte", p.id, new MobEffectInstance(p.efecto, p.fuerte, 1), p.soloAdmin);
+        p.normal = botella(p.id, p.id, p.instancia(p.corta, 0), p.soloAdmin);
+        p.pocionLarga = botella(p.id + "_larga", p.id, p.instancia(p.larga, 0), p.soloAdmin);
+        if (p.fuerte > 0) p.pocionFuerte = botella(p.id + "_fuerte", p.id, p.instancia(p.fuerte, 1), p.soloAdmin);
         if (p.seVe) {
             if (marcas >= MAX_MARCAS) throw new IllegalStateException("no caben más pociones que se vean: " + p.id);
             p.bit = marcas++;

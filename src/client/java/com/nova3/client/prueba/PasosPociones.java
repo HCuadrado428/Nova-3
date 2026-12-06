@@ -139,6 +139,7 @@ final class PasosPociones {
         });
         // uno mismo gigante, con una normal y una enana al lado, en tercera persona de frente
         paso("331_gigante_tercera", 40, () -> {
+            mc.gui.getChat().clearMessages(false);
             quitarOtros();
             otro(1, "Normal", 2.0D, 1.5D, 180.0F, 0);
             otro(2, "Enana", 3.2D, 1.5D, 180.0F, -1);
@@ -179,6 +180,7 @@ final class PasosPociones {
 
         // ---------------------------------------------------------------- espejismo
         paso("335_espejismo", 30, () -> {
+            mc.gui.getChat().clearMessages(false);
             quitarOtros();
             mc.options.hideGui = false;
             enServidor(sp -> {
@@ -212,6 +214,7 @@ final class PasosPociones {
             });
         });
         sin("eco_sonidos", 8, () -> {
+            mc.gui.getChat().clearMessages(false);
             comprobar("no tengo ecolocalización", EcoCliente.activo());
             BlockPos o = origen;
             // unos sonidos (en la CI no hay audio: se lanzan las ondas como las lanzaría el sonido)
@@ -233,6 +236,7 @@ final class PasosPociones {
 
         // ---------------------------------------------------------------- burbuja
         paso("339_burbuja", 50, () -> {
+            mc.gui.getChat().clearMessages(false);
             quitarOtros();
             RemotePlayer cris = otro(1, "Cris", 2.2D, 2.0D, 180.0F, 0);
             marcar(cris, Pociones.BURBUJA);
@@ -266,6 +270,7 @@ final class PasosPociones {
             sin("hielo_andar_" + i, 12, () -> enServidor(sp -> ir(sp, 0.5D, z, 0.0F, 30.0F)));
         }
         paso("340_pies_de_hielo", 10, () -> enServidor(sp -> {
+            Minecraft.getInstance().execute(() -> Minecraft.getInstance().gui.getChat().clearMessages(false));
             int hielo = 0;
             BlockPos o = origen;
             for (int x = -4; x <= 4; x++)
@@ -276,8 +281,13 @@ final class PasosPociones {
         }));
 
         // ---------------------------------------------------------------- iconos, botellas y soporte
-        paso("341_iconos_efectos", 20, () -> {
+        sin("iconos_supervivencia", 10, () -> {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
+            // en supervivencia, para que el inventario enseñe los efectos con su nombre y las botellas
+            enServidor(sp -> sp.setGameMode(GameType.SURVIVAL));
+        });
+        paso("341_iconos_efectos", 20, () -> {
+            mc.gui.getChat().clearMessages(false);
             enServidor(sp -> {
                 ordenar(sp, "nova3 pocion quitar @s");
                 for (String p : new String[]{"rebote", "luna", "cupido", "enemigo", "niebla_viviente", "pies_de_hielo", "sed_de_sangre", "espejismo"})
@@ -334,6 +344,7 @@ final class PasosPociones {
             enServidor(sp -> {
                 ordenar(sp, "nova3 pocion quitar @s");
                 sp.getInventory().clearContent();
+                sp.setGameMode(GameType.CREATIVE);
                 for (Entity e : sp.serverLevel().getEntitiesOfClass(Pig.class, sp.getBoundingBox().inflate(30.0D))) e.discard();
             });
         });

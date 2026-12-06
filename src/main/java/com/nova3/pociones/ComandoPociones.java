@@ -11,7 +11,6 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -61,7 +60,7 @@ final class ComandoPociones {
         int tics = segundos > 0 ? segundos * 20 : p.corta;
         int hechos = 0;
         for (Entity e : EntityArgument.getEntities(c, "objetivos"))
-            if (e instanceof LivingEntity v && v.addEffect(new MobEffectInstance(p.efecto, tics, nivel - 1), c.getSource().getEntity())) hechos++;
+            if (e instanceof LivingEntity v && v.addEffect(p.instancia(tics, nivel - 1), c.getSource().getEntity())) hechos++;
         int n = hechos;
         c.getSource().sendSuccess(() -> Component.translatable("comando.nova3.pocion.dada", nombre(p), n), true);
         return hechos;
