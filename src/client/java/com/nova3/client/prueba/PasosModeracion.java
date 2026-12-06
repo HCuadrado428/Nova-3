@@ -4,7 +4,11 @@ import com.nova3.admin.moderar.DatosModeracion;
 import com.nova3.admin.moderar.Moderacion;
 import com.nova3.admin.moderar.Moderar;
 import com.nova3.client.admin.PanelCliente;
+import com.nova3.admin.Seccion;
 import com.nova3.client.admin.PanelScreen;
+import com.nova3.client.admin.SeccionCliente;
+import com.nova3.client.admin.SeccionesCliente;
+import com.nova3.client.admin.VistaPanel;
 import com.nova3.client.admin.moderar.ModeracionCliente;
 import com.nova3.client.admin.moderar.VistaModerar;
 import com.nova3.client.admin.moderar.VistaMoviles;
@@ -79,6 +83,10 @@ final class PasosModeracion {
             throw new IllegalStateException("no está abierta la sección Móvil");
         return v;
     }
+
+    /** Una sección de mentira, solo de este cliente, para ver cómo caben ocho pestañas (sin traducción: un nombre largo). */
+    private static final String OCTAVA = "prueba_octava_seccion";
+    private static boolean octavaRegistrada;
 
     private static String fotoDelChat;
     private static int escalaAntes;
@@ -234,7 +242,33 @@ final class PasosModeracion {
             moviles().leer(c.id(), Long.MAX_VALUE);
         });
         paso("262_escala2_moviles_fotos", 40, () -> moviles().modo(VistaMoviles.FOTOS));
+
+        // la fila de pestañas: con 7 secciones en escala 4, y con una octava de nombre larguísimo en escala 4 y en la de siempre
+        paso("263_pestanas_escala4", 20, () -> {
+            escala(4);
+            PruebaCI.comprobar("no se abre la sección Moderar", PanelCliente.abrir(Moderacion.MODERAR));
+            moderar().elegir(BETO);
+        });
+        paso("264_pestanas_ocho_escala4", 20, () -> {
+            if (!octavaRegistrada) {
+                octavaRegistrada = true;
+                SeccionesCliente.registrar(new SeccionCliente(new Seccion(OCTAVA, 999, true), () -> new VistaPanel() {
+                    @Override
+                    protected void iniciar() {}
+                }));
+            }
+            PanelCliente.SECCIONES.add(OCTAVA);
+            PruebaCI.comprobar("no se abre la sección Moderar", PanelCliente.abrir(Moderacion.MODERAR));
+        });
+        paso("265_pestanas_ocho", 20, () -> escala(escalaAntes));
+        // por qué no se puede: a uno mismo no se le castiga (los botones, apagados y con su motivo)
+        paso("266_moderar_a_si_mismo", 20, () -> {
+            PanelCliente.SECCIONES.remove(OCTAVA);
+            PruebaCI.comprobar("no se abre la sección Moderar", PanelCliente.abrir(Moderacion.MODERAR));
+            moderar().elegir(mc.player.getUUID());
+        });
         sin("moderacion_fin", 10, () -> {
+            PanelCliente.SECCIONES.remove(OCTAVA);
             mc.setScreen(null);
             escala(escalaAntes);
             enServidor(sp -> {

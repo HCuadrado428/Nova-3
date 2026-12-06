@@ -103,6 +103,25 @@ abstract class VistaModeracion extends VistaPanel {
         return j == null ? "?" : j.nombre();
     }
 
+    /**
+     * Por qué este admin no puede poner (con {@code puesto} false) o quitar (con {@code puesto} true) un castigo al
+     * elegido: la clave de idioma del motivo, o null si sí puede. Lo decide el servidor; esto es para explicarlo.
+     */
+    protected String porQueNo(ModeracionCliente.Estado e, boolean puesto, boolean porOp, boolean soyOp) {
+        if (e == null) return null;
+        if (elegido.equals(net.minecraft.client.Minecraft.getInstance().player.getUUID())) return "panel.nova3.moderar.porque.tu";
+        if (!puesto && e.op()) return "panel.nova3.moderar.porque.op";
+        if (puesto && porOp && !soyOp) return "panel.nova3.moderar.porque.de_op";
+        return null;
+    }
+
+    /** Apaga ese botón si hay un motivo, y lo explica al pasar el ratón por encima. */
+    protected static void explicar(net.minecraft.client.gui.components.AbstractWidget b, String motivo) {
+        if (motivo == null) return;
+        b.active = false;
+        b.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(motivo)));
+    }
+
     /** El estado del elegido, si ha llegado. */
     protected ModeracionCliente.Estado estado() {
         ModeracionCliente.Estado e = ModeracionCliente.estado;
@@ -180,7 +199,7 @@ abstract class VistaModeracion extends VistaPanel {
 
     /** Las marcas de cada jugador en su fila: congelado, silenciado, sin móvil y op; su símbolo y su color. */
     private static final int[] MARCAS = {Moderar.CONGELADO, Moderar.SILENCIADO, Moderar.SIN_MOVIL, Moderar.OP};
-    private static final String[] SIMBOLOS = {"❄", "✎", "☎", "★"};
+    private static final String[] SIMBOLOS = {"[C]", "[S]", "[M]", "★"};
     private static final int[] COLORES = {0x55FFFF, PanelUi.ROJO, PanelUi.DORADO, PanelUi.AMARILLO};
 
     static String marcas(int m) {

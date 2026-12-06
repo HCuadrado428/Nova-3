@@ -4,6 +4,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
@@ -22,8 +23,13 @@ import java.util.Map;
  */
 public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
 
-    /** Alto de la banda de arriba y de la de abajo, margen de los lados y ancho máximo del contenido. */
-    private static final int CABECERA = 46, PIE = 32, MARGEN = 8, MAX_ANCHO = 520, MAX_PESTANA = 100;
+    /** Alto de la banda de arriba (con una fila de pestañas) y de la de abajo, margen de los lados y ancho máximo del contenido. */
+    private static final int CABECERA = 46, PIE = 32, MARGEN = 8, MAX_ANCHO = 520;
+    /** Dónde empieza la primera fila de pestañas, lo que se separan dos filas y el relleno de cada pestaña a los lados de su texto. */
+    private static final int Y_PESTANAS = 20, ENTRE_FILAS = 2, RELLENO = 12;
+
+    /** El alto de la banda de arriba ahora: crece si las pestañas no caben en una fila. */
+    private int cabecera = CABECERA;
 
     private final Map<String, VistaPanel> vistas = new HashMap<>();
     private String elegida;
@@ -58,14 +64,8 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
 
         int ancho = Math.min(width - 2 * MARGEN, MAX_ANCHO), x = (width - ancho) / 2;
         // las secciones, como los botones de categoría de las estadísticas: la elegida, apagada
-        int n = disponibles.size(), anchoP = Math.min(MAX_PESTANA, (ancho - VistaPanel.HUECO * (n - 1)) / n);
-        int px = (width - n * anchoP - (n - 1) * VistaPanel.HUECO) / 2;
-        for (int i = 0; i < n; i++) {
-            String id = disponibles.get(i).seccion().id();
-            Button b = addRenderableWidget(Button.builder(Component.translatable("panel.nova3.seccion." + id), btn -> ir(id))
-                    .bounds(px + i * (anchoP + VistaPanel.HUECO), 20, anchoP, VistaPanel.BOTON).build());
-            b.active = !id.equals(elegida);
-        }
+        int filas = colocarPestanas(disponibles, ancho);
+        cabecera = CABECERA + (filas - 1) * (VistaPanel.BOTON + ENTRE_FILAS);
 
         SeccionCliente s = suya;
         VistaPanel v = vistas.computeIfAbsent(elegida, k -> s.abrir().get());
@@ -75,7 +75,53 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
         else
             addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 - 100, yPie, 200, VistaPanel.BOTON).build());
         montada = v;
-        v.montar(this, x, CABECERA + 6, ancho, height - PIE - 6 - (CABECERA + 6), x, yPie, ancho - anchoHecho - VistaPanel.HUECO);
+        v.montar(this, x, cabecera + 6, ancho, height - PIE - 6 - (cabecera + 6), x, yPie, ancho - anchoHecho - VistaPanel.HUECO);
+    }
+
+    /**
+     * Pone un botón por sección, cada uno del ancho de su texto, centrados en una fila. Si no caben en {@code ancho}, en
+     * dos filas (la mitad en cada una); y si aun así no caben, los de esa fila se reparten el sitio a partes iguales y el
+     * texto que no quepa se corta con «…» (entero, al pasar el ratón por encima).
+     *
+     * @return cuántas filas han hecho falta
+     */
+    private int colocarPestanas(List<SeccionCliente> disponibles, int ancho) {
+        int n = disponibles.size(), hueco = VistaPanel.HUECO;
+        int[] natural = new int[n];
+        Component[] textos = new Component[n];
+        for (int i = 0; i < n; i++) {
+            textos[i] = Component.translatable("panel.nova3.seccion." + disponibles.get(i).seccion().id());
+            natural[i] = font.width(textos[i]) + RELLENO;
+        }
+        int filas = suma(natural, 0, n) + (n - 1) * hueco <= ancho ? 1 : 2;
+        int porFila = (n + filas - 1) / filas;
+        for (int f = 0; f < filas; f++) {
+            int desde = f * porFila, hasta = Math.min(n, desde + porFila), k = hasta - desde;
+            if (k <= 0) continue;
+            boolean caben = suma(natural, desde, hasta) + (k - 1) * hueco <= ancho;
+            int igual = (ancho - (k - 1) * hueco) / k;
+            int total = caben ? suma(natural, desde, hasta) + (k - 1) * hueco : k * igual + (k - 1) * hueco;
+            int px = (width - total) / 2, y = Y_PESTANAS + f * (VistaPanel.BOTON + ENTRE_FILAS);
+            for (int i = desde; i < hasta; i++) {
+                String id = disponibles.get(i).seccion().id();
+                int w = caben ? natural[i] : igual;
+                Component texto = textos[i];
+                boolean cortado = font.width(texto) > w - 8;
+                if (cortado) texto = Component.literal(font.plainSubstrByWidth(textos[i].getString(), Math.max(0, w - 8 - font.width("…"))) + "…");
+                Button.Builder bb = Button.builder(texto, btn -> ir(id)).bounds(px, y, w, VistaPanel.BOTON);
+                if (cortado) bb.tooltip(Tooltip.create(textos[i]));
+                Button b = addRenderableWidget(bb.build());
+                b.active = !id.equals(elegida);
+                px += w + hueco;
+            }
+        }
+        return filas;
+    }
+
+    private static int suma(int[] v, int desde, int hasta) {
+        int s = 0;
+        for (int i = desde; i < hasta; i++) s += v[i];
+        return s;
     }
 
     // ------------------------------------------------------------------ lo que la vista le pide a la pantalla
@@ -130,7 +176,7 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
         VistaPanel v = vista();
         if (v != null) v.ponerAlDia();
         renderBackground(g);
-        PanelUi.marco(g, width, height, CABECERA, PIE);
+        PanelUi.marco(g, width, height, cabecera, PIE);
         g.drawCenteredString(font, title, width / 2, 7, PanelUi.BLANCO);
         if (v != null) v.dibujar(g, ratonX, ratonY);
         super.render(g, ratonX, ratonY, parcial);

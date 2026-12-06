@@ -70,26 +70,29 @@ public class VistaModerar extends VistaModeracion {
         ModeracionCliente.Estado e = estado();
         int mitad = (dw - HUECO) / 2, fila = dy + 12;
         boolean congelado = e != null && e.congelado(), silenciado = e != null && e.silencioHasta() != 0;
-        boolean castigable = e != null && !e.op() && !elegido.equals(Minecraft.getInstance().player.getUUID());
         Button congelar = boton(dx, fila, dw, Component.translatable(congelado ? "panel.nova3.moderar.descongelar" : "panel.nova3.moderar.congelar"),
                 "panel.nova3.moderar.congelar.ayuda", b -> ModeracionCliente.accion(seccion, "congelar", x -> {
                     x.writeUUID(elegido);
                     x.writeBoolean(!congelado);
                 }));
-        congelar.active = e != null && (congelado || castigable);
+        congelar.active = e != null;
+        explicar(congelar, porQueNo(e, congelado, congelado && e.congeladoPorOp(), soyOp()));
         List<Integer> valores = new ArrayList<>();
         for (int i = 0; i < Moderacion.DURACIONES.length; i++) valores.add(i);
         CycleButton<Integer> dur = anadir(CycleButton.<Integer>builder(VistaModeracion::duracion).withValues(valores).withInitialValue(duracion)
                 .displayOnlyValue().create(dx, fila + BOTON + HUECO, mitad, BOTON, Component.translatable("panel.nova3.moderar.duracion"),
                         (b, v) -> duracion = v));
-        dur.active = !silenciado && castigable;
+        dur.active = e != null;
+        String noSilencio = porQueNo(e, silenciado, silenciado && e.silencioPorOp(), soyOp());
+        explicar(dur, silenciado ? "panel.nova3.moderar.porque.ya_silenciado" : noSilencio);
         Button silenciar = boton(dx + mitad + HUECO, fila + BOTON + HUECO, dw - mitad - HUECO,
                 Component.translatable(silenciado ? "panel.nova3.moderar.quitar_silencio" : "panel.nova3.moderar.silenciar"),
                 "panel.nova3.moderar.silenciar.ayuda", b -> ModeracionCliente.accion(seccion, "silenciar", x -> {
                     x.writeUUID(elegido);
                     x.writeVarInt(silenciado ? -1 : duracion);
                 }));
-        silenciar.active = e != null && (silenciado || castigable);
+        silenciar.active = e != null;
+        explicar(silenciar, noSilencio);
 
         boolean conectado = e != null && e.conectado();
         botonPie(0, 2, Component.translatable("panel.nova3.moderar.ir"), b -> ModeracionCliente.accion(seccion, "ir", x -> x.writeUUID(elegido))).active = conectado;
@@ -199,6 +202,10 @@ public class VistaModerar extends VistaModeracion {
             if (e.silencioHasta() != 0) partes.add(I18n.get("panel.nova3.moderar.esta_silenciado", queda(e.silencioHasta())));
             int color = e.congelado() || e.silencioHasta() != 0 ? PanelUi.AMARILLO : e.conectado() ? PanelUi.VERDE : PanelUi.GRIS;
             PanelUi.texto(g, String.join(" · ", partes), dx, dy, dw, color);
+            // y, si algún botón está apagado, por qué (también al pasar el ratón por encima)
+            String no = porQueNo(e, e.congelado(), e.congelado() && e.congeladoPorOp(), soyOp());
+            if (no == null) no = porQueNo(e, e.silencioHasta() != 0, e.silencioHasta() != 0 && e.silencioPorOp(), soyOp());
+            if (no != null) PanelUi.texto(g, I18n.get(no), dx, dy + 12 + 2 * (BOTON + HUECO) + 4, dw, PanelUi.GRIS);
             return;
         }
         if (modo == INVENTARIO) {

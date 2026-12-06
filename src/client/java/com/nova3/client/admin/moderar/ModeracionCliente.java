@@ -37,7 +37,9 @@ public final class ModeracionCliente {
      * Lo que se sabe del elegido. Los castigos, como hora de este cliente ({@link Util#getMillis}) hasta la que duran:
      * 0 si no hay, {@link Long#MAX_VALUE} si es hasta que se quite.
      */
-    public record Estado(UUID id, String nombre, boolean conectado, boolean op, boolean congelado, long silencioHasta, long sinMovilHasta) {}
+    /** Cómo está el elegido; {@code ...PorOp}: si ese castigo lo puso un op (entonces solo un op lo quita). */
+    public record Estado(UUID id, String nombre, boolean conectado, boolean op, boolean congelado, long silencioHasta, long sinMovilHasta,
+                         boolean congeladoPorOp, boolean silencioPorOp, boolean sinMovilPorOp) {}
 
     public record Linea(long n, long cuando, String autor, String tipo, String objetivo, String detalle) {}
 
@@ -131,7 +133,8 @@ public final class ModeracionCliente {
                 UUID id = b.readUUID();
                 String nombre = b.readUtf();
                 boolean conectado = b.readBoolean(), op = b.readBoolean(), congelado = b.readBoolean();
-                estado = new Estado(id, nombre, conectado, op, congelado, hasta(b.readLong()), hasta(b.readLong()));
+                long silencio = hasta(b.readLong()), movil = hasta(b.readLong());
+                estado = new Estado(id, nombre, conectado, op, congelado, silencio, movil, b.readBoolean(), b.readBoolean(), b.readBoolean());
                 version++;
             });
             PanelCliente.alRecibir(s, "aviso", b -> {
