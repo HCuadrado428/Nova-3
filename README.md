@@ -215,7 +215,8 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
     apuntado.
   - **Banco:** ajustar pide motivo (40 letras como mucho) y tiene un tope por ajuste (`moderacion.ajuste_maximo`,
     100.000); sale en el historial de la cuenta como «Ajuste del banco» con el motivo, y en `[Banco]` con quién lo hizo.
-  - **Fotos y Minegram:** borrar una foto la quita de la galería, de su publicación y de los chats donde se mandó.
+  - **Fotos y Minegram:** borrar una foto la quita de la galería y de Minegram, y deja de verse en los chats donde se
+    mandó (el mensaje se queda, sin la foto).
   - **Registro:** cada acción va al registro del servidor (`[Moderación] …`) y a `data/nova3_moderacion.dat` (guarda
     las últimas `moderacion.registro_maximo` líneas, 5.000). Las lecturas de chats, fotos privadas, galerías y bancos
     de otros se apuntan siempre, también las de los op, y el jugador no se entera; los op las ven en Móvil → «Lecturas»
