@@ -1081,9 +1081,13 @@ public class ModeracionPruebas implements FabricGameTest {
                     c.silencioHasta = 0;
                 }
                 escribir.run();
+                com.nova3.Nova3.LOG.info("Prueba de moderación: cartel justo después: «{}», editor {}", h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity x
+                        ? x.getFrontText().getMessage(0, false).getString() + "» / editor " + x.getPlayerWhoMayEdit() : "sin cartel", pintor.getUUID());
                 h.runAfterDelay(5, () -> {
-                    comprobar(escrito.getAsBoolean(), "sin castigos no escribe en el cartel: la prueba no sirve");
+                    com.nova3.Nova3.LOG.info("Prueba de moderación: cartel 5 tics después: «{}», libro {}", h.getLevel().getBlockEntity(pos) instanceof SignBlockEntity x
+                            ? x.getFrontText().getMessage(0, false).getString() : "sin cartel", libro.getAsBoolean());
                     comprobar(libro.getAsBoolean(), "sin castigos no escribe en el libro: la prueba no sirve");
+                    comprobar(escrito.getAsBoolean(), "sin castigos no escribe en el cartel: la prueba no sirve");
                     h.succeed();
                 });
             });
