@@ -55,18 +55,20 @@ public final class EncuadreSelfie {
     public static Encuadre calcular(BlockGetter nivel, Entity jugador, float parcial, double distancia, boolean derecha) {
         Vec3 ojos = jugador.getEyePosition(parcial);
         float yaw = jugador.getViewYRot(parcial), pitch = jugador.getViewXRot(parcial);
-        double t = mezcla(distancia);
         double y = Math.toRadians(yaw), p = Math.toRadians(inclinacionDelMovil(pitch, distancia));
         Vec3 delante = new Vec3(-Math.sin(y) * Math.cos(p), -Math.sin(p), Math.cos(y) * Math.cos(p));
         Vec3 aSuDerecha = new Vec3(-Math.cos(y), 0.0D, -Math.sin(y));
         double lado = lado(distancia) * (derecha ? 1 : -1);
         Vec3 deseada = ojos.add(delante.scale(distancia)).add(aSuDerecha.scale(lado));
-        // la cara (con la mano) o el pecho (con el palo), en medio del cuerpo
-        Vec3 objetivo = ojos.add(0.0D, -entre(t, 0.18D, 0.6D), 0.0D);
-        Vec3 v = objetivo.subtract(deseada);
+        Vec3 posicion = sinAtravesar(nivel, jugador, ojos, deseada);
+        // apunta a la cara (con la mano) o al pecho (con el palo), en medio del cuerpo; si una pared la ha acercado,
+        // encuadra como a la distancia a la que se ha quedado
+        double cerca = Math.min(distancia, posicion.distanceTo(ojos));
+        Vec3 objetivo = ojos.add(0.0D, -entre(mezcla(cerca), 0.18D, 0.6D), 0.0D);
+        Vec3 v = objetivo.subtract(posicion);
         float camYaw = (float) Math.toDegrees(Math.atan2(-v.x, v.z));
         float camPitch = (float) Math.toDegrees(Math.atan2(-v.y, Math.sqrt(v.x * v.x + v.z * v.z)));
-        return new Encuadre(sinAtravesar(nivel, jugador, ojos, deseada), camYaw, camPitch);
+        return new Encuadre(posicion, camYaw, camPitch);
     }
 
     /** Lo más lejos de {@code desde} hacia {@code hasta} que se puede poner la cámara sin meterse en un bloque. */

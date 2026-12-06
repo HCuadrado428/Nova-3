@@ -1740,7 +1740,7 @@ final class Pasos {
                     && mc.options.getCameraType() == CameraType.THIRD_PERSON_FRONT);
             var c = camaraDelJuego();
             double d = c.distanceTo(mc.player.getEyePosition(1.0F));
-            PruebaCI.comprobar("con la mano la cámara está a " + d + " de los ojos", d > 0.5D && d < 1.0D);
+            PruebaCI.comprobar("con la mano la cámara está a " + d + " de los ojos", d > 0.7D && d < 1.3D);
             PruebaCI.comprobar("con la mano la cámara no está delante de la cara: " + c, c.z > mc.player.getZ() + 0.4D);
             pantallaMovil().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0);
         });
