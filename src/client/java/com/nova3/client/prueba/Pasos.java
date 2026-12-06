@@ -37,6 +37,7 @@ final class Pasos {
         peluches();
         admin();
         admins2();
+        panelVanilla();
         movil();
         chats();
         banco();
@@ -254,6 +255,93 @@ final class Pasos {
             PruebaCI.comprobar("no sale del vanish", !com.nova3.client.admin.PanelCliente.yoEnVanish());
             PruebaCI.comprobar("los jugadores de mentira siguen en el mundo", mc.level.getEntity(900001) == null && mc.level.getEntity(900002) == null);
             enServidor(sp -> PruebaCI.comprobar("el servidor lo sigue teniendo en vanish", !com.nova3.admin.Vanish.esta(sp)));
+        });
+    }
+
+    // ------------------------------------------------------------------ el panel con los widgets del juego
+
+    /** Pulsa el botón del juego (de la pantalla abierta) que tenga ese texto, como lo haría un clic. */
+    private static void pulsar(String clave) {
+        String texto = net.minecraft.network.chat.Component.translatable(clave).getString();
+        for (net.minecraft.client.gui.components.events.GuiEventListener l : Minecraft.getInstance().screen.children())
+            if (l instanceof net.minecraft.client.gui.components.AbstractButton b && b.active && b.getMessage().getString().equals(texto)) {
+                b.onPress();
+                return;
+            }
+        PruebaCI.comprobar("no hay un botón «" + texto + "» que se pueda pulsar", false);
+    }
+
+    /** Cambia la escala de la interfaz (0: automática) como lo hacen las opciones de vídeo. */
+    private static void escala(int cual) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.options.guiScale().set(cual);
+        mc.resizeDisplay();
+    }
+
+    private static int escalaAntes;
+
+    private static void panelVanilla() {
+        Minecraft mc = Minecraft.getInstance();
+        sin("panel_abrir", 5, () -> PruebaCI.comprobar("no se abre el panel", com.nova3.client.admin.PanelCliente.abrir("jugadores")));
+        // la fila de secciones de arriba son botones: se pulsa «Rangos»
+        paso("190_panel_pestana_pulsada", 10, () -> {
+            pulsar("panel.nova3.seccion.rangos");
+            PruebaCI.comprobar("el botón de la sección no cambia a Rangos",
+                    ((com.nova3.client.admin.PanelScreen) mc.screen).vista() instanceof com.nova3.client.admin.VistaRangos);
+        });
+        // se escribe en la caja del nombre: «Guardar» se enciende
+        paso("191_rangos_escribiendo", 10, () -> {
+            net.minecraft.client.gui.components.EditBox caja = null;
+            for (net.minecraft.client.gui.components.events.GuiEventListener l : mc.screen.children())
+                if (l instanceof net.minecraft.client.gui.components.EditBox e && caja == null) caja = e;
+            PruebaCI.comprobar("la pestaña Rango no tiene caja para el nombre", caja != null);
+            ((com.nova3.client.admin.PanelScreen) mc.screen).setFocused(caja);
+            caja.setValue("Administración");
+        });
+        // borrar pide confirmación con la pantalla del juego; «No» vuelve al panel sin borrar nada
+        paso("192_rangos_confirmar_borrar", 10, () -> {
+            pulsar("panel.nova3.rangos.borrar");
+            PruebaCI.comprobar("borrar no pide confirmación", mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen);
+        });
+        sin("panel_no_borrar", 10, () -> pulsar("gui.no"));
+        sin("panel_sigue", 5, () -> {
+            PruebaCI.comprobar("«No» no vuelve al panel", mc.screen instanceof com.nova3.client.admin.PanelScreen);
+            PruebaCI.comprobar("«No» ha borrado el rango", com.nova3.client.admin.PanelCliente.RANGOS.size() == 2);
+            mc.setScreen(null);
+        });
+
+        // con más sitio (escala 2) y con la escala 3 puesta a mano (la automática a 1280×720)
+        sin("panel_escala_2", 10, () -> {
+            escalaAntes = mc.options.guiScale().get();
+            escala(2);
+        });
+        paso("193_escala2_jugadores", 10, () -> {
+            PruebaCI.comprobar("no se abre el panel", com.nova3.client.admin.PanelCliente.abrir("jugadores"));
+            ((com.nova3.client.admin.VistaJugadores) ((com.nova3.client.admin.PanelScreen) mc.screen).vista()).elegir(mc.player.getUUID());
+        });
+        paso("194_escala2_rangos_permisos", 15, () -> {
+            PruebaCI.comprobar("no se abre la sección de rangos", com.nova3.client.admin.PanelCliente.abrir("rangos"));
+            vistaRangos().elegir(rangoLlamado("Constructor"));
+            vistaRangos().pestana(com.nova3.client.admin.VistaRangos.PERMISOS);
+        });
+        paso("195_escala2_creativo_objetos", 10, () -> {
+            PruebaCI.comprobar("el servidor no ha mandado el creativo del rango", vistaRangos().creativoListo());
+            vistaRangos().abrirSelector(vistaRangos().pestanaCreativo("minecraft:building_blocks"));
+        });
+        paso("196_escala2_eventos_cuenta", 10, () -> vistaEventos().elegir("cuenta"));
+        sin("panel_escala_3", 10, () -> {
+            mc.setScreen(null);
+            escala(3);
+        });
+        paso("197_escala3_mundo", 10, () -> PruebaCI.comprobar("no se abre la sección del mundo", com.nova3.client.admin.PanelCliente.abrir("mundo")));
+        paso("198_escala3_rangos", 10, () -> {
+            PruebaCI.comprobar("no se abre la sección de rangos", com.nova3.client.admin.PanelCliente.abrir("rangos"));
+            vistaRangos().elegir(rangoLlamado("Constructor"));
+            vistaRangos().pestana(com.nova3.client.admin.VistaRangos.MIEMBROS);
+        });
+        sin("panel_escala_fin", 10, () -> {
+            mc.setScreen(null);
+            escala(escalaAntes);
         });
     }
 

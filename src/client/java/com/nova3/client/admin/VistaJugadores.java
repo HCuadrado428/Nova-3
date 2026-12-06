@@ -2,24 +2,31 @@ package com.nova3.client.admin;
 
 import com.nova3.admin.Panel;
 import com.nova3.admin.Rango;
-import com.nova3.client.movil.ui.Ui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** La sección Jugadores: quién está conectado y con qué rango, y darle o quitarle el rango a cada uno. */
+/**
+ * La sección Jugadores, como la pantalla de paquetes de recursos: a la izquierda, la lista de quién está conectado
+ * (con su cara y la etiqueta de su rango); a la derecha, la lista de rangos, con el suyo elegido. Pulsar otro rango se
+ * lo da.
+ */
 public class VistaJugadores extends VistaPanel {
 
-    private static final int FILA = 18, IZQ = 146, HUECO = 10;
+    private static final int FILA_JUGADOR = 24, FILA_RANGO = 20, ROTULO = 14, ENTRE = 10;
 
-    private final PanelUi.Filas jugadores = new PanelUi.Filas(), rangos = new PanelUi.Filas();
+    private PanelUi.Lista jugadores, rangos;
     private UUID elegido;
+    private int version = -1;
 
     /** Elige a ese jugador (como si se hiciera clic en su fila). */
     public void elegir(UUID jugador) {
         elegido = jugador;
+        rehacer();
     }
 
     private PanelCliente.Conectado elElegido() {
@@ -28,94 +35,87 @@ public class VistaJugadores extends VistaPanel {
         return null;
     }
 
-    /** La etiqueta de un rango tal como se ve junto al nombre, o su nombre en gris si no tiene etiqueta. */
-    static String textoChip(Rango r) {
-        return r == null ? I18n.get("panel.nova3.sin_rango") : r.etiqueta().isEmpty() ? r.nombre() : r.etiqueta();
+    private int anchoColumna() {
+        return (w - ENTRE) / 2;
     }
 
-    /** La pinta pegada a la derecha, recortada a ese ancho. */
-    static void chip(GuiGraphics g, Rango r, int derecha, int y, int ancho) {
-        String texto = Ui.cortar(textoChip(r), ancho);
-        Ui.texto(g, texto, derecha - Ui.ancho(texto), y, r == null ? PanelUi.APAGADO : r.etiqueta().isEmpty() ? Ui.TEXTO2 : PanelUi.color(r.color()));
+    @Override
+    protected void iniciar() {
+        version = PanelCliente.version;
+        int ancho = anchoColumna(), alto = h - ROTULO;
+        PanelUi.Lista antes = jugadores, antesR = rangos;
+        jugadores = anadir(new PanelUi.Lista(x, y + ROTULO, ancho, alto, FILA_JUGADOR));
+        List<PanelUi.Fila> filas = new ArrayList<>();
+        for (PanelCliente.Conectado c : PanelCliente.JUGADORES) {
+            Rango r = PanelCliente.rango(c.rango());
+            filas.add(new PanelUi.Fila(c.id(), Component.literal(c.nombre()), (g, fx, fy, fw, fh, mx, my, encima) -> {
+                PanelUi.cara(g, c.id(), fx + 2, fy + 2, 16);
+                String etiqueta = PanelUi.cortar(PanelUi.textoEtiqueta(r), Math.min(70, fw / 2));
+                int anchoEtiqueta = PanelUi.letra().width(etiqueta);
+                PanelUi.texto(g, c.nombre(), fx + 23, fy + 6, fw - 33 - anchoEtiqueta, PanelUi.BLANCO);
+                PanelUi.derecha(g, etiqueta, fx + fw - 4, fy + 6, PanelUi.colorEtiqueta(r));
+            }, (mx, my, fx, fy, fw) -> {
+                elegido = c.id();
+                rehacer();
+            }));
+        }
+        jugadores.poner(filas, elegido);
+        jugadores.seguir(antes);
+
+        PanelCliente.Conectado c = elElegido();
+        rangos = null;
+        if (c == null) return;
+        rangos = anadir(new PanelUi.Lista(x + ancho + ENTRE, y + ROTULO, w - ancho - ENTRE, alto, FILA_RANGO));
+        List<PanelUi.Fila> filasR = new ArrayList<>();
+        // la primera fila es «Sin rango»
+        filasR.add(filaRango(c, null));
+        for (Rango r : PanelCliente.RANGOS) filasR.add(filaRango(c, r));
+        Rango suyo = PanelCliente.rango(c.rango());
+        rangos.poner(filasR, suyo == null ? "" : suyo.id());
+        rangos.seguir(antesR);
+    }
+
+    private PanelUi.Fila filaRango(PanelCliente.Conectado c, Rango r) {
+        String nombre = r == null ? I18n.get("panel.nova3.sin_rango") : r.nombre(), id = r == null ? "" : r.id();
+        return new PanelUi.Fila(id, Component.literal(nombre), (g, fx, fy, fw, fh, mx, my, encima) -> {
+            if (r == null) {
+                PanelUi.texto(g, nombre, fx + 4, fy + 4, fw - 8, PanelUi.GRIS);
+                return;
+            }
+            g.fill(fx + 3, fy + 4, fx + 11, fy + 12, 0xFF000000);
+            g.fill(fx + 4, fy + 5, fx + 10, fy + 11, PanelUi.colorOpaco(r.color()));
+            // la etiqueta, si queda sitio a la derecha del nombre
+            String n = PanelUi.cortar(nombre, fw - 22);
+            g.drawString(PanelUi.letra(), n, fx + 16, fy + 4, PanelUi.BLANCO);
+            int queda = fw - 22 - PanelUi.letra().width(n) - 8;
+            if (!r.etiqueta().isEmpty() && queda >= 24)
+                PanelUi.derecha(g, PanelUi.cortar(r.etiqueta(), queda), fx + fw - 4, fy + 4, PanelUi.color(r.color()));
+        }, (mx, my, fx, fy, fw) -> {
+            if (id.equals(c.rango())) return;
+            PanelCliente.accion(Panel.JUGADORES, "rango", b -> {
+                b.writeUUID(c.id());
+                b.writeUtf(id);
+            });
+        });
+    }
+
+    @Override
+    public void tic() {
+        // han llegado jugadores o rangos nuevos del servidor
+        if (version != PanelCliente.version) rehacer();
     }
 
     @Override
     public void dibujar(GuiGraphics g, int mx, int my) {
-        List<PanelCliente.Conectado> lista = PanelCliente.JUGADORES;
-        PanelUi.rotulo(g, I18n.get("panel.nova3.jugadores.conectados", lista.size()), x, y);
-        jugadores.colocar(x, y + 13, IZQ, h - 13, FILA, lista.size());
-        int encima = jugadores.filaEn(mx, my);
-        jugadores.dibujar(g, () -> {
-            for (int i = 0; i < lista.size(); i++) {
-                PanelCliente.Conectado c = lista.get(i);
-                int fy = jugadores.yDe(i);
-                boolean actual = c.id().equals(elegido);
-                if (actual || i == encima) Ui.redondo(g, x, fy, IZQ - 4, FILA - 2, 3, actual ? PanelUi.ELEGIDO : PanelUi.ENCIMA);
-                Rango r = PanelCliente.rango(c.rango());
-                // la etiqueta ocupa lo que necesite (hasta un tope) y el nombre, el resto
-                int anchoChip = Math.min(66, Ui.ancho(textoChip(r)));
-                Ui.texto(g, Ui.cortar(c.nombre(), IZQ - 24 - anchoChip), x + 6, fy + 4, Ui.TEXTO);
-                chip(g, r, x + IZQ - 9, fy + 4, anchoChip);
-            }
-        });
-
-        int dx = x + IZQ + HUECO, dw = w - IZQ - HUECO;
-        Ui.rect(g, x + IZQ + HUECO / 2 - 1, y, 1, h, Ui.LINEA);
+        int ancho = anchoColumna(), dx = x + ancho + ENTRE, dw = w - ancho - ENTRE;
+        PanelUi.centrado(g, I18n.get("panel.nova3.jugadores.conectados", PanelCliente.JUGADORES.size()), x + ancho / 2, y + 2, ancho, PanelUi.BLANCO);
         PanelCliente.Conectado c = elElegido();
         if (c == null) {
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.jugadores.elige"), dw), dx, y + 13 + 4, Ui.TEXTO2);
+            PanelUi.centrado(g, I18n.get("panel.nova3.jugadores.elige"), dx + dw / 2, y + h / 2 - 4, dw, PanelUi.GRIS);
             return;
         }
-        PanelUi.rotulo(g, Ui.cortar(I18n.get("panel.nova3.jugadores.rango_de", c.nombre()), dw), dx, y);
-        List<Rango> rs = PanelCliente.RANGOS;
-        // la primera fila es «Sin rango»
-        rangos.colocar(dx, y + 13, dw, h - 13, FILA, rs.size() + 1);
-        int encimaR = rangos.filaEn(mx, my);
-        rangos.dibujar(g, () -> {
-            for (int i = 0; i <= rs.size(); i++) {
-                Rango r = i == 0 ? null : rs.get(i - 1);
-                int fy = rangos.yDe(i);
-                boolean suyo = r == null ? c.rango().isEmpty() || PanelCliente.rango(c.rango()) == null : r.id().equals(c.rango());
-                if (suyo || i == encimaR) Ui.redondo(g, dx, fy, dw - 4, FILA - 2, 3, suyo ? PanelUi.ELEGIDO : PanelUi.ENCIMA);
-                // el botón de elegir: relleno si es el suyo
-                Ui.circulo(g, dx + 10, fy + 8, 4, suyo ? Ui.ACENTO : 0xFF3A444F);
-                if (!suyo) Ui.circulo(g, dx + 10, fy + 8, 3, i == encimaR ? PanelUi.ENCIMA : Ui.FONDO);
-                String nombre = r == null ? I18n.get("panel.nova3.sin_rango") : r.nombre();
-                nombre = Ui.cortar(nombre, dw - 34);
-                Ui.texto(g, nombre, dx + 20, fy + 4, r == null ? Ui.TEXTO2 : Ui.TEXTO);
-                // la etiqueta, si queda sitio a la derecha del nombre
-                int queda = dw - 34 - Ui.ancho(nombre) - 8;
-                if (r != null && !r.etiqueta().isEmpty() && queda >= 24) chip(g, r, dx + dw - 10, fy + 4, queda);
-            }
-        });
-        if (rs.isEmpty())
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.jugadores.sin_rangos"), dw), dx, y + 13 + FILA + 6, PanelUi.APAGADO);
-    }
-
-    @Override
-    public boolean clic(double mx, double my, int boton) {
-        int i = jugadores.filaEn(mx, my);
-        if (i >= 0 && i < PanelCliente.JUGADORES.size()) {
-            Ui.clic();
-            elegido = PanelCliente.JUGADORES.get(i).id();
-            return true;
-        }
-        PanelCliente.Conectado c = elElegido();
-        int k = c == null ? -1 : rangos.filaEn(mx, my);
-        if (k >= 0 && k <= PanelCliente.RANGOS.size()) {
-            String rango = k == 0 ? "" : PanelCliente.RANGOS.get(k - 1).id();
-            Ui.clic();
-            PanelCliente.accion(Panel.JUGADORES, "rango", b -> {
-                b.writeUUID(c.id());
-                b.writeUtf(rango);
-            });
-            return true;
-        }
-        return false;
-    }
-
-    @Override
-    public boolean rueda(double mx, double my, double cuanto) {
-        return jugadores.rueda(mx, my, cuanto) || rangos.rueda(mx, my, cuanto);
+        PanelUi.centrado(g, I18n.get("panel.nova3.jugadores.rango_de", c.nombre()), dx + dw / 2, y + 2, dw, PanelUi.BLANCO);
+        if (PanelCliente.RANGOS.isEmpty())
+            PanelUi.centrado(g, I18n.get("panel.nova3.jugadores.sin_rangos"), dx + dw / 2, y + ROTULO + FILA_RANGO + 10, dw, PanelUi.APAGADO);
     }
 }

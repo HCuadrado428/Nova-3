@@ -6,12 +6,21 @@ import com.nova3.admin.Rango;
 import com.nova3.admin.Rangos;
 import com.nova3.admin.Seccion;
 import com.nova3.admin.Secciones;
-import com.nova3.client.movil.ui.CampoTexto;
-import com.nova3.client.movil.ui.Ui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Checkbox;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarratedElementType;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -24,38 +33,34 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
- * La sección Rangos: la lista de rangos a la izquierda y, a la derecha, el rango elegido en tres pestañas:
+ * La sección Rangos: la lista de rangos a la izquierda y, a la derecha, el rango elegido en tres pestañas (botones de
+ * vanilla; la elegida, apagada):
  * <ul>
- *   <li><b>Rango</b>: nombre, etiqueta y color;</li>
- *   <li><b>Permisos</b>: las secciones del panel que da y lo que deja coger en creativo (con su selector de pestañas
- *       del creativo y objetos sueltos);</li>
+ *   <li><b>Rango</b>: nombre y etiqueta (cajas de texto del juego) y el color de la etiqueta;</li>
+ *   <li><b>Permisos</b>: interruptores con las secciones del panel que da y lo que deja coger en creativo (con su
+ *       selector de pestañas del creativo y objetos sueltos);</li>
  *   <li><b>Miembros</b>: quién lo tiene, esté conectado o no, y quitárselo.</li>
  * </ul>
- * Los cambios de las dos primeras se quedan aquí hasta pulsar «Guardar».
+ * Los cambios de las dos primeras se quedan aquí hasta pulsar «Guardar» (abajo, con «Nuevo rango» y «Borrar»).
  */
 public class VistaRangos extends VistaPanel {
 
-    private static final int FILA = 18, IZQ = 108, HUECO = 10, CAMPO = 16, MUESTRA = 12, BOTON = 16, TIRA = 14, ARRIBA = 21;
-    /** El selector del creativo: alto de la fila de una pestaña, lado de la casilla de un objeto. */
-    private static final int FILA_PESTANA = 20, CELDA = 18;
+    private static final int FILA = 20, FILA_PESTANA = 24, CELDA = 18, ROTULO = 14, ENTRE = 10, MUESTRA = 16;
     /** Las pestañas del rango elegido. */
     public static final int RANGO = 0, PERMISOS = 1, MIEMBROS = 2;
     private static final String[] NOMBRES = {"rango", "permisos", "miembros"};
-    /** El fondo de la casilla de un objeto permitido. */
-    private static final int PERMITIDO = 0xFF1D3A2B;
 
-    private final PanelUi.Filas lista = new PanelUi.Filas(), filasMiembros = new PanelUi.Filas(), filasPestanas = new PanelUi.Filas(),
-            filasObjetos = new PanelUi.Filas();
-    private final CampoTexto nombre = new CampoTexto(Rangos.MAX_NOMBRE, ""), etiqueta = new CampoTexto(Rangos.MAX_ETIQUETA, "");
+    private String nombreTexto = "", etiquetaTexto = "";
     private String elegido;
     private int pestana = RANGO;
     private int color;
     private final Set<String> secciones = new LinkedHashSet<>();
     /** La versión de los datos del servidor con la que se rellenó el borrador, y si se acaba de pedir un rango nuevo. */
-    private int version = -1;
-    private boolean esperandoNuevo, seguro;
+    private int version = -1, versionDetalle = -1;
+    private boolean esperandoNuevo, enfocarNombre;
     /** El rango tal como estaba en el servidor cuando se cargó en el borrador. */
     private Rango cargado;
     private int rangosAntes;
@@ -78,8 +83,18 @@ public class VistaRangos extends VistaPanel {
 
     // ---- quién tiene el rango elegido
     private String miembrosPedidos = "";
+    private UUID miembroElegido;
 
-    /** Las secciones que un rango puede dar: las que no son solo de op. */
+    // ---- los widgets de ahora
+    private PanelUi.Lista lista, listaDerecha;
+    private EditBox cajaNombre, cajaEtiqueta;
+    private Button nuevo, borrar, guardarB, elegirB, quitarB;
+    private CycleButton<Boolean> limitarB;
+    private final Map<String, CycleButton<Boolean>> interruptores = new HashMap<>();
+    private Checkbox entera;
+    /** El objeto que hay bajo el ratón en el selector (para su nombre encima de todo). */
+    private ItemStack bajoElRaton;
+
     private static List<Seccion> repartibles() {
         List<Seccion> l = new ArrayList<>();
         for (Seccion s : Secciones.todas())
@@ -90,7 +105,6 @@ public class VistaRangos extends VistaPanel {
     /** Elige ese rango (como si se hiciera clic en su fila) y carga sus datos en el borrador. */
     public void elegir(String id) {
         elegido = id;
-        seguro = false;
         eligiendo = false;
         dentro = null;
         creativoCargado = null;
@@ -98,7 +112,9 @@ public class VistaRangos extends VistaPanel {
         // lo que el servidor contestó al guardar otro rango (o este, otra vez) ya no viene a cuento
         PanelCliente.creativoGuardado = null;
         miembrosPedidos = "";
+        miembroElegido = null;
         cargar();
+        rehacer();
     }
 
     /** Cambia a esa pestaña del rango elegido ({@link #RANGO}, {@link #PERMISOS} o {@link #MIEMBROS}). */
@@ -106,9 +122,8 @@ public class VistaRangos extends VistaPanel {
         pestana = cual;
         eligiendo = false;
         dentro = null;
-        seguro = false;
-        nombre.foco = etiqueta.foco = false;
         miembrosPedidos = "";
+        rehacer();
     }
 
     private void cargar() {
@@ -119,8 +134,10 @@ public class VistaRangos extends VistaPanel {
             elegido = null;
             return;
         }
-        nombre.poner(r.nombre());
-        etiqueta.poner(r.etiqueta());
+        nombreTexto = r.nombre();
+        etiquetaTexto = r.etiqueta();
+        if (cajaNombre != null) cajaNombre.setValue(nombreTexto);
+        if (cajaEtiqueta != null) cajaEtiqueta.setValue(etiquetaTexto);
         color = r.color();
         secciones.clear();
         secciones.addAll(r.secciones());
@@ -208,7 +225,7 @@ public class VistaRangos extends VistaPanel {
         limitado = true;
         eligiendo = true;
         dentro = enCual;
-        nombre.foco = etiqueta.foco = false;
+        rehacer();
     }
 
     /** Mira si ha llegado el creativo del rango elegido (o si hay que pedirlo) y lo carga en el borrador. */
@@ -227,6 +244,7 @@ public class VistaRangos extends VistaPanel {
         }
         if (c == creativoCargado) return;
         creativoCargado = c;
+        rehacer();
         limitado = c.limitado();
         objetos.clear();
         objetos.addAll(c.objetos());
@@ -260,7 +278,7 @@ public class VistaRangos extends VistaPanel {
 
     private boolean baseCambiada() {
         Rango r = PanelCliente.rango(elegido);
-        return r != null && !(r.nombre().equals(nombre.texto().strip()) && r.etiqueta().equals(etiqueta.texto().strip())
+        return r != null && !(r.nombre().equals(nombreTexto.strip()) && r.etiqueta().equals(etiquetaTexto.strip())
                 && r.color() == color && r.secciones().equals(secciones));
     }
 
@@ -270,7 +288,7 @@ public class VistaRangos extends VistaPanel {
     }
 
     private boolean vale() {
-        return !nombre.texto().isBlank() && objetos.size() <= Creativo.MAX_OBJETOS;
+        return !nombreTexto.isBlank() && objetos.size() <= Creativo.MAX_OBJETOS;
     }
 
     /** Manda el borrador al servidor (como el botón «Guardar»). */
@@ -278,7 +296,7 @@ public class VistaRangos extends VistaPanel {
         if (elegido == null || !cambiado() || !vale()) return;
         String id = elegido;
         if (baseCambiada()) {
-            String n = nombre.texto().strip(), e = etiqueta.texto().strip();
+            String n = nombreTexto.strip(), e = etiquetaTexto.strip();
             int c = color;
             List<String> s = new ArrayList<>(secciones);
             PanelCliente.accion(Panel.RANGOS, "editar", b -> {
@@ -304,31 +322,27 @@ public class VistaRangos extends VistaPanel {
             });
         }
     }
-
     @Override
     public void tic() {
-        nombre.tic();
-        etiqueta.tic();
         if (version != PanelCliente.version) {
             // han llegado datos del servidor: si se acaba de crear un rango, se elige; si no, se refresca el borrador
             if (esperandoNuevo && PanelCliente.RANGOS.size() > rangosAntes) {
                 esperandoNuevo = false;
                 elegir(PanelCliente.RANGOS.get(PanelCliente.RANGOS.size() - 1).id());
                 pestana = RANGO;
-                nombre.foco = true;
-                etiqueta.foco = false;
+                enfocarNombre = true;
             } else {
                 version = PanelCliente.version;
                 Rango r = PanelCliente.rango(elegido);
                 if (r == null) {
                     // no hay ninguno elegido, o el elegido ya no existe: el primero
                     elegido = null;
-                    nombre.foco = etiqueta.foco = false;
                     if (!PanelCliente.RANGOS.isEmpty()) elegir(PanelCliente.RANGOS.get(0).id());
                 } else if (!r.equals(cargado)) cargar();
                 // si el rango elegido no ha cambiado en el servidor, lo que se esté escribiendo se queda como está
                 miembrosPedidos = "";
             }
+            rehacer();
         }
         ponerAlDiaElCreativo();
         // quién lo tiene: se pide al abrir la pestaña y cada vez que cambian los datos del servidor
@@ -336,174 +350,319 @@ public class VistaRangos extends VistaPanel {
             miembrosPedidos = elegido;
             PanelCliente.pedirMiembros(elegido, 0);
         }
+        if (versionDetalle != PanelCliente.versionDetalle) {
+            versionDetalle = PanelCliente.versionDetalle;
+            if (pestana == MIEMBROS && !eligiendo) rehacer();
+        }
     }
 
-    // ------------------------------------------------------------------ dónde está cada cosa (a la derecha de la lista)
+    // ------------------------------------------------------------------ dónde está cada cosa
+
+    private int izq() {
+        return Math.min(120, (w - ENTRE) / 3);
+    }
 
     private int dx() {
-        return x + IZQ + HUECO;
+        return x + izq() + ENTRE;
     }
 
     private int dw() {
-        return w - IZQ - HUECO;
+        return w - izq() - ENTRE;
     }
 
-    /** El ancho de la pestaña {@code i} de la tira: iguales, y la última se queda con lo que sobre para llegar al borde. */
-    private int anchoTira(int i) {
-        int ancho = (dw() - 4) / 3;
-        return i == NOMBRES.length - 1 ? dw() - 2 * (ancho + 2) : ancho;
-    }
-
-    private int xTira(int i) {
-        return dx() + i * ((dw() - 4) / 3 + 2);
-    }
-
-    /** Donde empieza el contenido de la pestaña, bajo la tira. */
+    /** Donde empieza el contenido de la pestaña, bajo sus botones. */
     private int cy() {
-        return y + ARRIBA;
+        return y + BOTON + 6;
     }
 
-    private int anchoNombre() {
+    private int mitad() {
         return (dw() - 6) / 2;
+    }
+
+    private int porFila() {
+        return dw() >= Rangos.COLORES * (MUESTRA + 1) ? Rangos.COLORES : (Rangos.COLORES + 1) / 2;
     }
 
     private int yColores() {
-        return cy() + 11 + CAMPO + 8 + 11;
-    }
-
-    private int xColor(int i) {
-        return dx() + (i % 8) * (MUESTRA + 3);
-    }
-
-    private int yColor(int i) {
-        return yColores() + (i / 8) * (MUESTRA + 3);
+        return cy() + 11 + BOTON + 6 + 11;
     }
 
     private int yMuestra() {
-        return yColores() + 2 * (MUESTRA + 3) + 7;
-    }
-
-    private int anchoSeccion() {
-        return (dw() - 6) / 2;
-    }
-
-    private int xSeccion(int i) {
-        return dx() + (i % 2) * (anchoSeccion() + 6);
-    }
-
-    private int ySeccion(int i) {
-        return cy() + 11 + (i / 2) * 18;
+        return yColores() + ((Rangos.COLORES + porFila() - 1) / porFila()) * (MUESTRA + 1) + 8;
     }
 
     private int yCreativo() {
-        return ySeccion(repartibles().size() + 1) + 6 + 11;
+        return cy() + 11 + ((repartibles().size() + 1) / 2) * (BOTON + HUECO) + 6;
     }
 
-    private int yElegir() {
-        return yCreativo() + 30 + 4;
+    // ------------------------------------------------------------------ los widgets
+
+    @Override
+    public boolean usaPie() {
+        return true;
     }
 
-    private int yBotones() {
-        return y + h - BOTON;
+    @Override
+    protected void iniciar() {
+        if (version == -1) tic();
+        // si se estaba escribiendo, se sigue escribiendo en la caja nueva
+        boolean enNombre = enfocarNombre || cajaNombre != null && cajaNombre.isFocused(), enEtiqueta = cajaEtiqueta != null && cajaEtiqueta.isFocused();
+        enfocarNombre = false;
+        cajaNombre = cajaEtiqueta = null;
+        limitarB = null;
+        elegirB = quitarB = null;
+        entera = null;
+        interruptores.clear();
+
+        // la lista de rangos
+        PanelUi.Lista antes = lista, antesD = listaDerecha;
+        listaDerecha = null;
+        lista = anadir(new PanelUi.Lista(x, y + ROTULO, izq(), h - ROTULO, FILA));
+        List<PanelUi.Fila> filas = new ArrayList<>();
+        for (Rango r : PanelCliente.RANGOS)
+            filas.add(new PanelUi.Fila(r.id(), Component.literal(r.nombre()), (g, fx, fy, fw, fh, mx, my, encima) -> {
+                g.fill(fx + 3, fy + 4, fx + 11, fy + 12, 0xFF000000);
+                g.fill(fx + 4, fy + 5, fx + 10, fy + 11, PanelUi.colorOpaco(r.color()));
+                PanelUi.texto(g, r.nombre(), fx + 16, fy + 4, fw - 20, PanelUi.BLANCO);
+            }, (mx, my, fx, fy, fw) -> {
+                if (!r.id().equals(elegido)) elegir(r.id());
+            }));
+        lista.poner(filas, elegido);
+        lista.seguir(antes);
+
+        // abajo: nuevo, borrar y guardar
+        nuevo = botonPie(0, 3, Component.translatable("panel.nova3.rangos.nuevo"), b -> {
+            if (PanelCliente.RANGOS.size() >= Rangos.MAX_RANGOS) return;
+            esperandoNuevo = true;
+            rangosAntes = PanelCliente.RANGOS.size();
+            String porDefecto = I18n.get("panel.nova3.rangos.nuevo");
+            PanelCliente.accion(Panel.RANGOS, "crear", buf -> buf.writeUtf(porDefecto));
+        });
+        borrar = botonPie(1, 3, Component.translatable("panel.nova3.rangos.borrar"), b -> confirmarBorrar());
+        guardarB = botonPie(2, 3, Component.translatable("panel.nova3.rangos.guardar"), b -> guardar());
+
+        Rango r = PanelCliente.rango(elegido);
+        if (r == null) return;
+        if (eligiendo) {
+            iniciarSelector(antesD);
+            return;
+        }
+        // las pestañas del rango
+        int dx = dx(), dw = dw(), ancho = (dw - 2 * HUECO) / 3;
+        for (int i = 0; i < NOMBRES.length; i++) {
+            int cual = i;
+            Button b = boton(dx + i * (ancho + HUECO), y, i == NOMBRES.length - 1 ? dw - 2 * (ancho + HUECO) : ancho,
+                    Component.translatable("panel.nova3.rangos.pestana." + NOMBRES[i]), null, btn -> pestana(cual));
+            b.active = i != pestana;
+        }
+        if (pestana == RANGO) iniciarRango(enNombre, enEtiqueta);
+        else if (pestana == PERMISOS) iniciarPermisos();
+        else iniciarMiembros(antesD);
     }
 
-    /** El alto del hueco de las listas de la derecha (miembros, pestañas del creativo, objetos). */
-    private int altoLista() {
-        return yBotones() - 6 - (cy() + 12);
+    private void iniciarRango(boolean enNombre, boolean enEtiqueta) {
+        int dx = dx(), dw = dw(), an = mitad(), cy = cy();
+        cajaNombre = anadir(new EditBox(PanelUi.letra(), dx + 1, cy + 12, an - 2, BOTON - 2, Component.translatable("panel.nova3.rangos.nombre")));
+        cajaNombre.setMaxLength(Rangos.MAX_NOMBRE);
+        cajaNombre.setValue(nombreTexto);
+        cajaNombre.setResponder(t -> nombreTexto = t);
+        cajaEtiqueta = anadir(new EditBox(PanelUi.letra(), dx + an + 7, cy + 12, dw - an - 8, BOTON - 2, Component.translatable("panel.nova3.rangos.etiqueta")));
+        cajaEtiqueta.setMaxLength(Rangos.MAX_ETIQUETA);
+        cajaEtiqueta.setValue(etiquetaTexto);
+        cajaEtiqueta.setResponder(t -> etiquetaTexto = t);
+        if (enNombre) enfocar(cajaNombre);
+        else if (enEtiqueta) enfocar(cajaEtiqueta);
+        int n = porFila(), ancho = n * (MUESTRA + 1) - 1, mx0 = dx + (dw - ancho) / 2;
+        for (int i = 0; i < Rangos.COLORES; i++)
+            anadir(new Muestra(mx0 + (i % n) * (MUESTRA + 1), yColores() + (i / n) * (MUESTRA + 1), i));
     }
 
-    private int columnas() {
-        return Math.max(1, (dw() - 4) / CELDA);
+    /** Un cuadrito de color para la etiqueta: con marco blanco el elegido. */
+    private class Muestra extends AbstractButton {
+
+        private final int cual;
+
+        Muestra(int x, int y, int cual) {
+            super(x, y, MUESTRA, MUESTRA, Component.empty());
+            this.cual = cual;
+        }
+
+        @Override
+        public void onPress() {
+            color = cual;
+        }
+
+        @Override
+        public void renderWidget(GuiGraphics g, int mx, int my, float parcial) {
+            int x0 = getX(), y0 = getY();
+            int marco = cual == color ? 0xFFFFFFFF : isHoveredOrFocused() ? 0xFFA0A0A0 : 0xFF000000;
+            g.fill(x0, y0, x0 + MUESTRA, y0 + MUESTRA, marco);
+            g.fill(x0 + 1, y0 + 1, x0 + MUESTRA - 1, y0 + MUESTRA - 1, cual == color ? 0xFF000000 : marco);
+            g.fill(x0 + 2, y0 + 2, x0 + MUESTRA - 2, y0 + MUESTRA - 2, PanelUi.colorOpaco(cual));
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput salida) {
+            salida.add(NarratedElementType.TITLE, Component.translatable("panel.nova3.rangos.color"));
+        }
     }
 
-    private int xCelda(int i) {
-        return dx() + (dw() - 4 - columnas() * CELDA) / 2 + (i % columnas()) * CELDA;
+    private void iniciarPermisos() {
+        int dx = dx(), dw = dw(), an = mitad();
+        List<Seccion> rep = repartibles();
+        for (int i = 0; i < rep.size(); i++) {
+            String id = rep.get(i).id();
+            CycleButton<Boolean> b = anadir(CycleButton.onOffBuilder(secciones.contains(id))
+                    .create(dx + (i % 2) * (an + 6), cy() + 11 + (i / 2) * (BOTON + HUECO), i % 2 == 0 ? an : dw - an - 6, BOTON,
+                            Component.translatable("panel.nova3.seccion." + id), (btn, si) -> {
+                                if (si) secciones.add(id);
+                                else secciones.remove(id);
+                            }));
+            interruptores.put(id, b);
+        }
+        int yc = yCreativo() + 11;
+        limitarB = anadir(CycleButton.onOffBuilder(limitado)
+                .withTooltip(si -> Tooltip.create(Component.translatable(si ? "panel.nova3.creativo.ayuda_si" : "panel.nova3.creativo.ayuda_no")))
+                .create(dx, yc, an, BOTON, Component.translatable("panel.nova3.creativo.limitar"), (btn, si) -> limitado = si));
+        elegirB = boton(dx + an + 6, yc, dw - an - 6, Component.translatable("panel.nova3.creativo.elegir"), null, b -> abrirSelector(null));
+    }
+
+    private void iniciarMiembros(PanelUi.Lista antes) {
+        int dx = dx(), dw = dw();
+        boolean suyos = elegido.equals(PanelCliente.miembrosDe);
+        List<PanelCliente.Miembro> ms = suyos ? PanelCliente.MIEMBROS : List.of();
+        int total = suyos ? PanelCliente.miembrosTotal : PanelCliente.resumen(elegido).miembros();
+        if (total == 0) return;
+        listaDerecha = anadir(new PanelUi.Lista(dx, cy() + 12, dw, y + h - BOTON - 4 - (cy() + 12), FILA));
+        List<PanelUi.Fila> filas = new ArrayList<>();
+        for (PanelCliente.Miembro m : ms)
+            filas.add(new PanelUi.Fila(m.id(), Component.literal(m.nombre()), (g, fx, fy, fw, fh, mx, my, encima) -> {
+                PanelUi.cara(g, m.id(), fx + 2, fy, 16);
+                PanelUi.texto(g, m.nombre(), fx + 23, fy + 4, fw - 60, m.conectado() ? PanelUi.BLANCO : PanelUi.GRIS);
+                if (m.conectado()) PanelUi.derecha(g, I18n.get("panel.nova3.rangos.conectado"), fx + fw - 4, fy + 4, PanelUi.VERDE);
+            }, (mx, my, fx, fy, fw) -> {
+                miembroElegido = m.id();
+                if (quitarB != null) quitarB.active = true;
+            }));
+        listaDerecha.poner(filas, miembroElegido);
+        listaDerecha.seguir(antes);
+        boolean faltan = suyos && ms.size() < total;
+        int ancho = faltan ? (dw - HUECO) / 2 : dw;
+        quitarB = boton(dx, y + h - BOTON, ancho, Component.translatable("panel.nova3.rangos.quitar"), "panel.nova3.rangos.quitar.ayuda", b -> {
+            PanelCliente.Miembro m = null;
+            for (PanelCliente.Miembro e : PanelCliente.MIEMBROS)
+                if (e.id().equals(miembroElegido)) m = e;
+            if (m == null) return;
+            UUID id = m.id();
+            miembroElegido = null;
+            PanelCliente.accion(Panel.JUGADORES, "rango", buf -> {
+                buf.writeUUID(id);
+                buf.writeUtf("");
+            });
+        });
+        quitarB.active = listaDerecha.getSelected() != null;
+        if (faltan)
+            boton(dx + ancho + HUECO, y + h - BOTON, dw - ancho - HUECO, Component.translatable("panel.nova3.rangos.ver_mas", total - ms.size()), null,
+                    b -> PanelCliente.pedirMiembros(elegido, PanelCliente.miembrosPaginas));
+    }
+
+    private void iniciarSelector(PanelUi.Lista antes) {
+        int dx = dx(), dw = dw();
+        // arriba: volver y, dentro de una pestaña, «toda la pestaña»
+        boton(dx, y, BOTON, Component.literal("<"), "panel.nova3.creativo.volver", b -> atras());
+        int ly = y + BOTON + 4, lh = y + h - BOTON - 4 - ly;
+        if (dentro == null) {
+            listaDerecha = anadir(new PanelUi.Lista(dx, ly, dw, lh, FILA_PESTANA));
+            listaDerecha.setRenderSelection(false);
+            List<PanelUi.Fila> filas = new ArrayList<>();
+            for (CreativeModeTab t : pestanasCreativo())
+                filas.add(new PanelUi.Fila(t, t.getDisplayName(), (g, fx, fy, fw, fh, mx, my, encima) -> {
+                    int suyos = objetosDe(t).size(), permitidos = permitidosDe(t);
+                    boolean toda = permitidos == suyos;
+                    if (encima) g.fill(fx - 2, fy - 2, fx + fw - 2, fy + fh + 2, 0x30FFFFFF);
+                    g.renderItem(t.getIconItem(), fx + 2, fy + 2);
+                    String cuantos = permitidos == 0 ? "" : toda ? I18n.get("panel.nova3.creativo.entera") : I18n.get("panel.nova3.creativo.sueltos", permitidos, suyos);
+                    int anchoCuantos = PanelUi.letra().width(cuantos);
+                    PanelUi.texto(g, t.getDisplayName().getString(), fx + 22, fy + 6, fw - 56 - anchoCuantos, permitidos > 0 ? PanelUi.BLANCO : PanelUi.GRIS);
+                    PanelUi.derecha(g, cuantos, fx + fw - 28, fy + 6, toda ? PanelUi.VERDE : PanelUi.AMARILLO);
+                    PanelUi.casilla(g, fx + fw - 24, fy, toda, encima && mx >= fx + fw - 26);
+                }, (mx, my, fx, fy, fw) -> {
+                    // en la casilla, la pestaña entera; en el resto de la fila, se entra a elegir objetos sueltos
+                    if (mx >= fx + fw - 26) marcarPestana(t, permitidosDe(t) != objetosDe(t).size());
+                    else abrirSelector(t);
+                }));
+            listaDerecha.poner(filas, null);
+            listaDerecha.seguir(antes);
+        } else {
+            String toda = I18n.get("panel.nova3.creativo.toda");
+            int ancho = 24 + PanelUi.letra().width(toda);
+            entera = anadir(new Checkbox(dx + dw - ancho, y, ancho, BOTON, Component.literal(toda), enteras().contains(CreativoCliente.id(dentro))) {
+                @Override
+                public void onPress() {
+                    super.onPress();
+                    marcarPestana(dentro, selected());
+                }
+            });
+            listaDerecha = anadir(new PanelUi.Lista(dx, ly, dw, lh, CELDA));
+            listaDerecha.setRenderSelection(false);
+            List<Item> suyos = objetosDe(dentro);
+            int columnas = Math.max(1, listaDerecha.getRowWidth() / CELDA);
+            List<PanelUi.Fila> filas = new ArrayList<>();
+            for (int i = 0; i < suyos.size(); i += columnas) {
+                List<Item> fila = suyos.subList(i, Math.min(suyos.size(), i + columnas));
+                filas.add(new PanelUi.Fila(i, Component.empty(), (g, fx, fy, fw, fh, mx, my, encima) -> {
+                    for (int k = 0; k < fila.size(); k++) dibujarCelda(g, fila.get(k), fx + k * CELDA, fy - 2, mx, my);
+                }, (mx, my, fx, fy, fw) -> {
+                    int k = (int) Math.floor((mx - fx) / CELDA);
+                    if (k >= 0 && k < fila.size()) marcar(fila.get(k), !objetos.contains(fila.get(k)));
+                }));
+            }
+            listaDerecha.poner(filas, null);
+            listaDerecha.seguir(antes);
+        }
+        boton(dx + dw - 80, y + h - BOTON, 80, Component.translatable("panel.nova3.creativo.listo"), null, b -> {
+            eligiendo = false;
+            dentro = null;
+            rehacer();
+        });
+    }
+
+    /** Una casilla del selector, como las del inventario: clara si se puede coger, oscura y apagada si no. */
+    private void dibujarCelda(GuiGraphics g, Item objeto, int cx, int cy, int mx, int my) {
+        boolean permitido = objetos.contains(objeto), encima = mx >= cx && mx < cx + CELDA && my >= cy && my < cy + CELDA;
+        if (permitido) {
+            g.fill(cx, cy, cx + CELDA, cy + CELDA, 0xFF373737);
+            g.fill(cx + 1, cy + 1, cx + CELDA, cy + CELDA, 0xFFFFFFFF);
+            g.fill(cx + 1, cy + 1, cx + CELDA - 1, cy + CELDA - 1, 0xFF8B8B8B);
+        } else g.fill(cx, cy, cx + CELDA, cy + CELDA, 0xFF1E1E1E);
+        ItemStack cosa = new ItemStack(objeto);
+        g.renderItem(cosa, cx + 1, cy + 1);
+        if (!permitido) g.fill(RenderType.guiOverlay(), cx, cy, cx + CELDA, cy + CELDA, 0xA0000000);
+        if (encima) {
+            g.fill(RenderType.guiOverlay(), cx + 1, cy + 1, cx + CELDA - 1, cy + CELDA - 1, 0x80FFFFFF);
+            bajoElRaton = cosa;
+        }
+    }
+
+    private void atras() {
+        if (dentro != null) dentro = null;
+        else eligiendo = false;
+        rehacer();
+    }
+
+    private void confirmarBorrar() {
+        Rango r = PanelCliente.rango(elegido);
+        if (r == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        Screen panel = mc.screen;
+        String id = r.id();
+        mc.setScreen(new ConfirmScreen(si -> {
+            if (si) PanelCliente.accion(Panel.RANGOS, "borrar", b -> b.writeUtf(id));
+            mc.setScreen(panel);
+        }, Component.translatable("panel.nova3.rangos.borrar_titulo", r.nombre()), Component.translatable("panel.nova3.rangos.borrar_aviso")));
     }
 
     // ------------------------------------------------------------------ dibujar
-
-    @Override
-    public void dibujar(GuiGraphics g, int mx, int my) {
-        if (version == -1) tic();
-        List<Rango> rs = PanelCliente.RANGOS;
-        PanelUi.rotulo(g, I18n.get("panel.nova3.rangos.cuantos", rs.size(), Rangos.MAX_RANGOS), x, y);
-        lista.colocar(x, y + 13, IZQ, h - 13 - BOTON - 6, FILA, rs.size());
-        int encima = lista.filaEn(mx, my);
-        lista.dibujar(g, () -> {
-            for (int i = 0; i < rs.size(); i++) {
-                Rango r = rs.get(i);
-                int fy = lista.yDe(i);
-                boolean actual = r.id().equals(elegido);
-                if (actual || i == encima) Ui.redondo(g, x, fy, IZQ - 4, FILA - 2, 3, actual ? PanelUi.ELEGIDO : PanelUi.ENCIMA);
-                Ui.redondo(g, x + 6, fy + 4, 8, 8, 2, PanelUi.color(r.color()));
-                Ui.texto(g, Ui.cortar(r.nombre(), IZQ - 28), x + 19, fy + 4, Ui.TEXTO);
-            }
-        });
-        boolean lleno = rs.size() >= Rangos.MAX_RANGOS;
-        PanelUi.boton(g, x, yBotones(), IZQ - 4, BOTON, I18n.get(lleno ? "panel.nova3.rangos.lleno" : "panel.nova3.rangos.nuevo"),
-                Ui.TARJETA, lleno ? PanelUi.APAGADO : Ui.ACENTO, !lleno && Ui.dentro(mx, my, x, yBotones(), IZQ - 4, BOTON));
-
-        int dx = dx(), dw = dw();
-        Ui.rect(g, x + IZQ + HUECO / 2 - 1, y, 1, h, Ui.LINEA);
-        if (PanelCliente.rango(elegido) == null) {
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.rangos.elige"), dw), dx, y + 13 + 4, Ui.TEXTO2);
-            return;
-        }
-        if (eligiendo) {
-            dibujarSelector(g, mx, my);
-            return;
-        }
-
-        // la tira de pestañas del rango
-        for (int i = 0; i < NOMBRES.length; i++) {
-            int tx = xTira(i), tw = anchoTira(i);
-            boolean actual = i == pestana, encimaT = Ui.dentro(mx, my, tx, y, tw, TIRA);
-            Ui.redondo(g, tx, y, tw, TIRA, 3, actual ? PanelUi.ELEGIDO : encimaT ? PanelUi.ENCIMA : Ui.TARJETA);
-            if (actual) Ui.rect(g, tx + 6, y + TIRA - 2, tw - 12, 1, Ui.ACENTO);
-            Ui.centrado(g, Ui.cortar(I18n.get("panel.nova3.rangos.pestana." + NOMBRES[i]), tw - 6), tx + tw / 2, y + 3, actual ? Ui.TEXTO : Ui.TEXTO2);
-        }
-        if (pestana == RANGO) dibujarRango(g, mx, my);
-        else if (pestana == PERMISOS) dibujarPermisos(g, mx, my);
-        else dibujarMiembros(g, mx, my);
-
-        // guardar y borrar
-        boolean cambiado = cambiado(), puede = cambiado && vale();
-        int bw = 64;
-        PanelUi.boton(g, dx + dw - bw, yBotones(), bw, BOTON, I18n.get(cambiado ? "panel.nova3.rangos.guardar" : "panel.nova3.rangos.guardado"),
-                puede ? Ui.ACENTO : Ui.TARJETA, puede ? 0xFF0F1419 : PanelUi.APAGADO, puede && Ui.dentro(mx, my, dx + dw - bw, yBotones(), bw, BOTON));
-        PanelUi.boton(g, dx, yBotones(), bw, BOTON, I18n.get(seguro ? "panel.nova3.rangos.seguro" : "panel.nova3.rangos.borrar"),
-                seguro ? Ui.ROJO : Ui.TARJETA, seguro ? Ui.BLANCO : Ui.ROJO, Ui.dentro(mx, my, dx, yBotones(), bw, BOTON));
-    }
-
-    private void dibujarRango(GuiGraphics g, int mx, int my) {
-        int dx = dx(), dw = dw(), an = anchoNombre(), cy = cy();
-        PanelUi.rotulo(g, I18n.get("panel.nova3.rangos.nombre"), dx, cy);
-        PanelUi.rotulo(g, I18n.get("panel.nova3.rangos.etiqueta"), dx + an + 6, cy);
-        nombre.dibujar(g, dx, cy + 11, an, CAMPO);
-        etiqueta.dibujar(g, dx + an + 6, cy + 11, dw - an - 6, CAMPO);
-
-        PanelUi.rotulo(g, I18n.get("panel.nova3.rangos.color"), dx, yColores() - 11);
-        for (int i = 0; i < Rangos.COLORES; i++) {
-            int cx = xColor(i), ccy = yColor(i);
-            boolean encimaC = Ui.dentro(mx, my, cx, ccy, MUESTRA, MUESTRA);
-            if (i == color) Ui.redondo(g, cx - 2, ccy - 2, MUESTRA + 4, MUESTRA + 4, 3, Ui.TEXTO);
-            else Ui.redondo(g, cx - 1, ccy - 1, MUESTRA + 2, MUESTRA + 2, 3, encimaC ? Ui.TEXTO2 : 0xFF3A444F);
-            Ui.redondo(g, cx, ccy, MUESTRA, MUESTRA, 2, PanelUi.color(i));
-        }
-
-        // cómo queda: la etiqueta delante del nombre de quien mira
-        String rotulo = I18n.get("panel.nova3.rangos.asi"), e = etiqueta.texto().strip(), yo = Minecraft.getInstance().getUser().getName();
-        Ui.redondo(g, dx, yMuestra(), dw, 18, 3, Ui.TARJETA);
-        Ui.texto(g, rotulo, dx + 7, yMuestra() + 5, Ui.TEXTO2);
-        int tx = dx + 7 + Ui.ancho(rotulo) + 10, queda = dx + dw - 7 - tx;
-        if (!e.isEmpty()) {
-            String corta = Ui.cortar(e, queda);
-            Ui.texto(g, corta, tx, yMuestra() + 5, PanelUi.color(color));
-            tx += Ui.ancho(corta) + 4;
-            queda = dx + dw - 7 - tx;
-        }
-        if (queda > 12) Ui.texto(g, Ui.cortar(yo, queda), tx, yMuestra() + 5, Ui.TEXTO);
-    }
 
     /** El resumen de lo que el borrador deja coger en creativo. */
     private String resumenCreativo() {
@@ -515,346 +674,126 @@ public class VistaRangos extends VistaPanel {
                 : cuantas == 1 ? I18n.get("panel.nova3.creativo.resumen1", objetos.size()) : I18n.get("panel.nova3.creativo.resumen", objetos.size(), cuantas);
     }
 
-    private void dibujarPermisos(GuiGraphics g, int mx, int my) {
-        int dx = dx(), dw = dw();
-        PanelUi.rotulo(g, Ui.cortar(I18n.get("panel.nova3.rangos.puede"), dw), dx, cy());
-        List<Seccion> rep = repartibles();
-        for (int i = 0; i < rep.size(); i++) {
-            String id = rep.get(i).id();
-            int sx = xSeccion(i), sy = ySeccion(i), sw = anchoSeccion();
-            Ui.redondo(g, sx, sy, sw, 16, 3, Ui.dentro(mx, my, sx, sy, sw, 16) ? PanelUi.ENCIMA : Ui.TARJETA);
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.seccion." + id), sw - 34), sx + 6, sy + 4, Ui.TEXTO);
-            Ui.interruptor(g, sx + sw - 25, sy + 2, secciones.contains(id));
-        }
+    @Override
+    public void dibujar(GuiGraphics g, int mx, int my) {
+        bajoElRaton = null;
+        List<Rango> rs = PanelCliente.RANGOS;
+        int izq = izq(), dx = dx(), dw = dw();
+        PanelUi.centrado(g, I18n.get("panel.nova3.rangos.cuantos", rs.size(), Rangos.MAX_RANGOS), x + izq / 2, y + 2, izq, PanelUi.BLANCO);
 
-        // el creativo: una tarjeta con el interruptor del límite y, debajo, el botón que abre el selector
-        int ty = yCreativo();
-        PanelUi.rotulo(g, Ui.cortar(I18n.get("panel.nova3.creativo.titulo"), dw), dx, ty - 11);
+        // los botones de abajo, al día con el borrador
+        boolean lleno = rs.size() >= Rangos.MAX_RANGOS, hay = PanelCliente.rango(elegido) != null, cambiado = hay && cambiado();
+        if (nuevo != null) {
+            nuevo.active = !lleno;
+            nuevo.setMessage(Component.translatable(lleno ? "panel.nova3.rangos.lleno" : "panel.nova3.rangos.nuevo"));
+        }
+        if (borrar != null) borrar.active = hay;
+        if (guardarB != null) {
+            guardarB.active = cambiado && vale();
+            guardarB.setMessage(Component.translatable(cambiado ? "panel.nova3.rangos.guardar" : "panel.nova3.rangos.guardado"));
+        }
+        if (!hay) {
+            PanelUi.centrado(g, I18n.get("panel.nova3.rangos.elige"), dx + dw / 2, y + h / 2 - 4, dw, PanelUi.GRIS);
+            return;
+        }
+        if (eligiendo) {
+            dibujarSelector(g);
+            return;
+        }
+        if (pestana == RANGO) dibujarRango(g);
+        else if (pestana == PERMISOS) dibujarPermisos(g);
+        else dibujarMiembros(g);
+    }
+
+    private void dibujarRango(GuiGraphics g) {
+        int dx = dx(), dw = dw(), an = mitad(), cy = cy();
+        g.drawString(PanelUi.letra(), I18n.get("panel.nova3.rangos.nombre"), dx, cy, PanelUi.GRIS);
+        g.drawString(PanelUi.letra(), I18n.get("panel.nova3.rangos.etiqueta"), dx + an + 6, cy, PanelUi.GRIS);
+        PanelUi.texto(g, I18n.get("panel.nova3.rangos.color"), dx, yColores() - 11, dw, PanelUi.GRIS);
+
+        // cómo queda: la etiqueta delante del nombre de quien mira, como una línea del chat
+        String rotulo = I18n.get("panel.nova3.rangos.asi"), e = etiquetaTexto.strip(), yo = Minecraft.getInstance().getUser().getName();
+        int ym = yMuestra();
+        g.drawString(PanelUi.letra(), rotulo, dx, ym + 3, PanelUi.GRIS);
+        int bx = dx + PanelUi.letra().width(rotulo) + 6;
+        g.fill(bx, ym, dx + dw, ym + 14, 0x80000000);
+        int tx = bx + 3, queda = dx + dw - 3 - tx;
+        if (!e.isEmpty()) {
+            String corta = PanelUi.cortar(e, queda);
+            g.drawString(PanelUi.letra(), corta, tx, ym + 3, PanelUi.color(color));
+            tx += PanelUi.letra().width(corta) + 4;
+            queda = dx + dw - 3 - tx;
+        }
+        if (queda > 12) PanelUi.texto(g, yo, tx, ym + 3, queda, PanelUi.BLANCO);
+    }
+
+    private void dibujarPermisos(GuiGraphics g) {
+        int dx = dx(), dw = dw();
+        // los interruptores, al día con el borrador (lo puede cambiar también quien llama a limitar())
+        for (Map.Entry<String, CycleButton<Boolean>> e : interruptores.entrySet())
+            if (e.getValue().getValue() != secciones.contains(e.getKey())) e.getValue().setValue(secciones.contains(e.getKey()));
         boolean listo = creativoListo();
-        Ui.redondo(g, dx, ty, dw, 30, 4, listo && Ui.dentro(mx, my, dx, ty, dw, 30) ? PanelUi.ENCIMA : Ui.TARJETA);
-        Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.creativo.limitar"), dw - 44), dx + 7, ty + 5, listo ? Ui.TEXTO : PanelUi.APAGADO);
+        if (limitarB != null) {
+            limitarB.active = listo;
+            if (limitarB.getValue() != limitado) limitarB.setValue(limitado);
+        }
+        if (elegirB != null) elegirB.active = listo && limitado;
+
+        PanelUi.texto(g, I18n.get("panel.nova3.rangos.puede"), dx, cy(), dw, PanelUi.GRIS);
+        PanelUi.texto(g, I18n.get("panel.nova3.creativo.titulo"), dx, yCreativo(), dw, PanelUi.GRIS);
         boolean aviso = limitado && (objetos.size() > Creativo.MAX_OBJETOS || nuevosEnPestanas && creativoCambiado());
         // si el servidor no ha querido guardarlo, se dice por qué (hasta que se vuelva a guardar)
         String motivo = motivoCreativo();
         String resumen = motivo != null ? I18n.get(motivo) : objetos.size() > Creativo.MAX_OBJETOS ? I18n.get("panel.nova3.creativo.demasiados", Creativo.MAX_OBJETOS)
                 : aviso ? I18n.get("panel.nova3.creativo.nuevos") : resumenCreativo();
-        Ui.texto(g, Ui.cortar(resumen, dw - 14), dx + 7, ty + 17, motivo != null ? Ui.ROJO : aviso ? Ui.AMARILLO : limitado ? Ui.ACENTO : Ui.TEXTO2);
-        Ui.interruptor(g, dx + dw - 29, ty + 5, limitado);
-        boolean puede = listo && limitado;
-        PanelUi.boton(g, dx, yElegir(), dw, BOTON, I18n.get("panel.nova3.creativo.elegir"), Ui.TARJETA, puede ? Ui.ACENTO : PanelUi.APAGADO,
-                puede && Ui.dentro(mx, my, dx, yElegir(), dw, BOTON));
+        PanelUi.texto(g, resumen, dx, yCreativo() + 11 + BOTON + 6, dw, motivo != null ? PanelUi.ROJO : aviso ? PanelUi.AMARILLO : limitado ? PanelUi.VERDE : PanelUi.GRIS);
     }
 
-    private void dibujarMiembros(GuiGraphics g, int mx, int my) {
+    private void dibujarMiembros(GuiGraphics g) {
         int dx = dx(), dw = dw();
         boolean suyos = elegido.equals(PanelCliente.miembrosDe);
-        List<PanelCliente.Miembro> ms = suyos ? PanelCliente.MIEMBROS : List.of();
         int total = suyos ? PanelCliente.miembrosTotal : PanelCliente.resumen(elegido).miembros();
-        PanelUi.rotulo(g, Ui.cortar(I18n.get("panel.nova3.rangos.miembros", total), dw), dx, cy());
+        PanelUi.texto(g, I18n.get("panel.nova3.rangos.miembros", total), dx, cy(), dw, PanelUi.GRIS);
         if (total == 0) {
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.rangos.sin_miembros"), dw), dx, cy() + 16, PanelUi.APAGADO);
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.rangos.sin_miembros2"), dw), dx, cy() + 27, PanelUi.APAGADO);
-            return;
+            PanelUi.centrado(g, I18n.get("panel.nova3.rangos.sin_miembros"), dx + dw / 2, cy() + 30, dw, PanelUi.APAGADO);
+            PanelUi.centrado(g, I18n.get("panel.nova3.rangos.sin_miembros2"), dx + dw / 2, cy() + 42, dw, PanelUi.APAGADO);
         }
-        boolean faltan = suyos && ms.size() < total;
-        filasMiembros.colocar(dx, cy() + 12, dw, altoLista(), FILA, ms.size() + (faltan ? 1 : 0));
-        int encima = filasMiembros.filaEn(mx, my);
-        String quitar = I18n.get("panel.nova3.rangos.quitar");
-        int anchoQuitar = Ui.ancho(quitar) + 10;
-        filasMiembros.dibujar(g, () -> {
-            for (int i = 0; i < ms.size(); i++) {
-                PanelCliente.Miembro m = ms.get(i);
-                int fy = filasMiembros.yDe(i);
-                if (i == encima) Ui.redondo(g, dx, fy, dw - 4, FILA - 2, 3, PanelUi.ENCIMA);
-                Ui.circulo(g, dx + 8, fy + 8, 3, m.conectado() ? Ui.ACENTO : 0xFF3A444F);
-                Ui.texto(g, Ui.cortar(m.nombre(), dw - 26 - anchoQuitar), dx + 17, fy + 4, m.conectado() ? Ui.TEXTO : Ui.TEXTO2);
-                boolean encimaQ = i == encima && Ui.dentro(mx, my, dx + dw - 6 - anchoQuitar, fy, anchoQuitar, FILA - 2);
-                if (encimaQ) Ui.redondo(g, dx + dw - 6 - anchoQuitar, fy + 1, anchoQuitar, FILA - 4, 3, Ui.ROJO);
-                Ui.texto(g, quitar, dx + dw - 1 - anchoQuitar, fy + 4, encimaQ ? Ui.BLANCO : i == encima ? Ui.ROJO : PanelUi.APAGADO);
-            }
-            if (faltan) {
-                int fy = filasMiembros.yDe(ms.size());
-                if (encima == ms.size()) Ui.redondo(g, dx, fy, dw - 4, FILA - 2, 3, PanelUi.ENCIMA);
-                Ui.centrado(g, I18n.get("panel.nova3.rangos.ver_mas", total - ms.size()), dx + (dw - 4) / 2, fy + 4, Ui.ACENTO);
-            }
-        });
     }
 
-    private void dibujarSelector(GuiGraphics g, int mx, int my) {
+    private void dibujarSelector(GuiGraphics g) {
         int dx = dx(), dw = dw();
-        // la cabecera: volver, dónde estamos y, dentro de una pestaña, el interruptor de «toda la pestaña»
-        boolean encimaAtras = Ui.dentro(mx, my, dx, y, TIRA, TIRA);
-        Ui.redondo(g, dx, y, TIRA, TIRA, 3, encimaAtras ? PanelUi.ENCIMA : Ui.TARJETA);
-        Ui.glifo(g, Ui.G_ATRAS, dx + 2, y + 3, Ui.TEXTO);
+        if (entera != null && entera.selected() != enteras().contains(CreativoCliente.id(dentro))) {
+            // la casilla de «toda la pestaña» sigue al borrador (al marcar objetos sueltos puede quedar entera o dejar de estarlo)
+            rehacer();
+        }
         Rango r = PanelCliente.rango(elegido);
-        if (dentro == null) {
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.creativo.de", r.nombre()), dw - TIRA - 6), dx + TIRA + 6, y + 3, Ui.TEXTO);
-            dibujarPestanasCreativo(g, mx, my);
-        } else {
-            String toda = I18n.get("panel.nova3.creativo.toda");
-            int anchoToda = Ui.ancho(toda);
-            Ui.texto(g, Ui.cortar(dentro.getDisplayName().getString(), dw - TIRA - 6 - anchoToda - 36), dx + TIRA + 6, y + 3, Ui.TEXTO);
-            Ui.texto(g, toda, dx + dw - 28 - anchoToda, y + 3, Ui.TEXTO2);
-            Ui.interruptor(g, dx + dw - 22, y + 1, enteras().contains(CreativoCliente.id(dentro)));
-            dibujarObjetos(g, mx, my);
-        }
-        // abajo: lo que hay bajo el ratón o el resumen, y el botón de terminar
-        int bw = 54;
-        Item bajoElRaton = dentro == null ? null : objetoEn(mx, my);
-        String pie = bajoElRaton != null ? new ItemStack(bajoElRaton).getHoverName().getString() : I18n.get("panel.nova3.creativo.pie", objetos.size());
-        Ui.texto(g, Ui.cortar(pie, dw - bw - 8), dx, yBotones() + 4, bajoElRaton != null ? Ui.TEXTO : Ui.TEXTO2);
-        PanelUi.boton(g, dx + dw - bw, yBotones(), bw, BOTON, I18n.get("panel.nova3.creativo.listo"), Ui.ACENTO, 0xFF0F1419,
-                Ui.dentro(mx, my, dx + dw - bw, yBotones(), bw, BOTON));
-    }
-
-    private void dibujarPestanasCreativo(GuiGraphics g, int mx, int my) {
-        int dx = dx(), dw = dw();
-        List<CreativeModeTab> ts = pestanasCreativo();
-        filasPestanas.colocar(dx, y + ARRIBA, dw, yBotones() - 6 - (y + ARRIBA), FILA_PESTANA, ts.size());
-        int encima = filasPestanas.filaEn(mx, my);
-        filasPestanas.dibujar(g, () -> {
-            for (int i = 0; i < ts.size(); i++) {
-                CreativeModeTab t = ts.get(i);
-                int fy = filasPestanas.yDe(i), suyos = objetosDe(t).size(), permitidos = permitidosDe(t);
-                boolean entera = permitidos == suyos;
-                Ui.redondo(g, dx, fy, dw - 4, FILA_PESTANA - 2, 3, i == encima ? PanelUi.ENCIMA : Ui.TARJETA);
-                g.renderItem(t.getIconItem(), dx + 3, fy + 1);
-                String cuantos = permitidos == 0 ? "" : entera ? I18n.get("panel.nova3.creativo.entera") : I18n.get("panel.nova3.creativo.sueltos", permitidos, suyos);
-                int anchoCuantos = Ui.ancho(cuantos);
-                Ui.texto(g, Ui.cortar(t.getDisplayName().getString(), dw - 62 - anchoCuantos), dx + 24, fy + 5, permitidos > 0 ? Ui.TEXTO : Ui.TEXTO2);
-                Ui.texto(g, cuantos, dx + dw - 36 - anchoCuantos, fy + 5, entera ? Ui.ACENTO : Ui.AMARILLO);
-                Ui.interruptor(g, dx + dw - 30, fy + 3, entera);
-            }
-        });
-    }
-
-    /** El objeto de la pestaña abierta que hay bajo el ratón, o null. */
-    private Item objetoEn(double mx, double my) {
-        if (dentro == null) return null;
-        List<Item> suyos = objetosDe(dentro);
-        int fila = filasObjetos.filaEn(mx, my);
-        if (fila < 0) return null;
-        int col = (int) Math.floor((mx - xCelda(0)) / CELDA);
-        int i = fila * columnas() + col;
-        return col >= 0 && col < columnas() && i >= 0 && i < suyos.size() ? suyos.get(i) : null;
-    }
-
-    private void dibujarObjetos(GuiGraphics g, int mx, int my) {
-        int dx = dx(), dw = dw(), cols = columnas();
-        List<Item> suyos = objetosDe(dentro);
-        filasObjetos.colocar(dx, y + ARRIBA, dw, yBotones() - 6 - (y + ARRIBA), CELDA, (suyos.size() + cols - 1) / cols);
-        Item encima = objetoEn(mx, my);
-        filasObjetos.dibujar(g, () -> {
-            for (int i = 0; i < suyos.size(); i++) {
-                int fy = filasObjetos.yDe(i / cols);
-                // lo que queda fuera del hueco no hace falta pintarlo (una pestaña puede traer cientos de objetos)
-                if (fy + CELDA < y + ARRIBA || fy > yBotones()) continue;
-                Item objeto = suyos.get(i);
-                int cx = xCelda(i);
-                boolean permitido = objetos.contains(objeto);
-                Ui.redondo(g, cx, fy, CELDA - 1, CELDA - 1, 2, objeto == encima ? Ui.TEXTO2 : permitido ? Ui.ACENTO : Ui.LINEA);
-                Ui.rect(g, cx + 1, fy + 1, CELDA - 3, CELDA - 3, permitido ? PERMITIDO : Ui.TARJETA);
-                g.renderItem(new ItemStack(objeto), cx + 1, fy + 1);
-                // lo que no se permite, apagado
-                if (!permitido) g.fill(RenderType.guiOverlay(), cx + 1, fy + 1, cx + CELDA - 2, fy + CELDA - 2, 0xB4141A20);
-            }
-        });
-    }
-
-    // ------------------------------------------------------------------ clics y teclas
-
-    @Override
-    public boolean clic(double mx, double my, int boton) {
-        boolean eraSeguro = seguro;
-        seguro = false;
-        int i = lista.filaEn(mx, my);
-        if (i >= 0 && i < PanelCliente.RANGOS.size()) {
-            Ui.clic();
-            nombre.foco = etiqueta.foco = false;
-            int queEstaba = pestana;
-            elegir(PanelCliente.RANGOS.get(i).id());
-            pestana = queEstaba;
-            return true;
-        }
-        if (Ui.dentro(mx, my, x, yBotones(), IZQ - 4, BOTON)) {
-            if (PanelCliente.RANGOS.size() >= Rangos.MAX_RANGOS) return true;
-            Ui.clic();
-            esperandoNuevo = true;
-            rangosAntes = PanelCliente.RANGOS.size();
-            String porDefecto = I18n.get("panel.nova3.rangos.nuevo");
-            PanelCliente.accion(Panel.RANGOS, "crear", b -> b.writeUtf(porDefecto));
-            return true;
-        }
-        if (PanelCliente.rango(elegido) == null) return false;
-        if (eligiendo) return clicSelector(mx, my);
-
-        int dx = dx(), dw = dw();
-        for (int k = 0; k < NOMBRES.length; k++)
-            if (Ui.dentro(mx, my, xTira(k), y, anchoTira(k), TIRA)) {
-                Ui.clic();
-                pestana(k);
-                return true;
-            }
-        int bw = 64;
-        if (Ui.dentro(mx, my, dx + dw - bw, yBotones(), bw, BOTON)) {
-            if (cambiado() && vale()) {
-                Ui.clic();
-                guardar();
-            }
-            return true;
-        }
-        if (Ui.dentro(mx, my, dx, yBotones(), bw, BOTON)) {
-            Ui.clic();
-            // borrar pide un segundo clic
-            if (eraSeguro) {
-                String id = elegido;
-                PanelCliente.accion(Panel.RANGOS, "borrar", b -> b.writeUtf(id));
-            } else seguro = true;
-            return true;
-        }
-        if (pestana == RANGO) return clicRango(mx, my);
-        if (pestana == PERMISOS) return clicPermisos(mx, my);
-        return clicMiembros(mx, my);
-    }
-
-    private boolean clicRango(double mx, double my) {
-        int dx = dx(), dw = dw(), an = anchoNombre();
-        nombre.foco = Ui.dentro(mx, my, dx, cy() + 11, an, CAMPO);
-        etiqueta.foco = Ui.dentro(mx, my, dx + an + 6, cy() + 11, dw - an - 6, CAMPO);
-        if (nombre.foco || etiqueta.foco) return true;
-        for (int k = 0; k < Rangos.COLORES; k++)
-            if (Ui.dentro(mx, my, xColor(k) - 1, yColor(k) - 1, MUESTRA + 3, MUESTRA + 3)) {
-                Ui.clic();
-                color = k;
-                return true;
-            }
-        return false;
-    }
-
-    private boolean clicPermisos(double mx, double my) {
-        int dx = dx(), dw = dw();
-        List<Seccion> rep = repartibles();
-        for (int k = 0; k < rep.size(); k++)
-            if (Ui.dentro(mx, my, xSeccion(k), ySeccion(k), anchoSeccion(), 16)) {
-                Ui.clic();
-                String id = rep.get(k).id();
-                if (!secciones.remove(id)) secciones.add(id);
-                return true;
-            }
-        if (!creativoListo()) return false;
-        if (Ui.dentro(mx, my, dx, yCreativo(), dw, 30)) {
-            Ui.clic();
-            limitado = !limitado;
-            return true;
-        }
-        if (limitado && Ui.dentro(mx, my, dx, yElegir(), dw, BOTON)) {
-            Ui.clic();
-            abrirSelector(null);
-            return true;
-        }
-        return false;
-    }
-
-    private boolean clicMiembros(double mx, double my) {
-        if (!elegido.equals(PanelCliente.miembrosDe)) return false;
-        int k = filasMiembros.filaEn(mx, my), dx = dx(), dw = dw();
-        if (k < 0) return false;
-        List<PanelCliente.Miembro> ms = PanelCliente.MIEMBROS;
-        if (k == ms.size()) {
-            Ui.clic();
-            PanelCliente.pedirMiembros(elegido, PanelCliente.miembrosPaginas);
-            return true;
-        }
-        int anchoQuitar = Ui.ancho(I18n.get("panel.nova3.rangos.quitar")) + 10;
-        if (k < ms.size() && Ui.dentro(mx, my, dx + dw - 6 - anchoQuitar, filasMiembros.yDe(k), anchoQuitar, FILA - 2)) {
-            PanelCliente.Miembro m = ms.get(k);
-            Ui.clic();
-            PanelCliente.accion(Panel.JUGADORES, "rango", b -> {
-                b.writeUUID(m.id());
-                b.writeUtf("");
-            });
-            return true;
-        }
-        return false;
-    }
-
-    private boolean clicSelector(double mx, double my) {
-        int dx = dx(), dw = dw(), bw = 54;
-        if (Ui.dentro(mx, my, dx, y, TIRA, TIRA)) {
-            Ui.clic();
-            if (dentro != null) dentro = null;
-            else eligiendo = false;
-            return true;
-        }
-        if (Ui.dentro(mx, my, dx + dw - bw, yBotones(), bw, BOTON)) {
-            Ui.clic();
-            eligiendo = false;
-            dentro = null;
-            return true;
-        }
-        if (dentro == null) {
-            int k = filasPestanas.filaEn(mx, my);
-            List<CreativeModeTab> ts = pestanasCreativo();
-            if (k < 0 || k >= ts.size()) return false;
-            Ui.clic();
-            CreativeModeTab t = ts.get(k);
-            // en el interruptor, la pestaña entera; en el resto de la fila, se entra a elegir objetos sueltos
-            if (mx >= dx + dw - 34) marcarPestana(t, permitidosDe(t) != objetosDe(t).size());
-            else dentro = t;
-            return true;
-        }
-        if (Ui.dentro(mx, my, dx + dw - 30 - Ui.ancho(I18n.get("panel.nova3.creativo.toda")), y, 30 + Ui.ancho(I18n.get("panel.nova3.creativo.toda")), TIRA)) {
-            Ui.clic();
-            marcarPestana(dentro, !enteras().contains(CreativoCliente.id(dentro)));
-            return true;
-        }
-        Item objeto = objetoEn(mx, my);
-        if (objeto == null) return false;
-        Ui.clic();
-        marcar(objeto, !objetos.contains(objeto));
-        return true;
+        String titulo = dentro == null ? I18n.get("panel.nova3.creativo.de", r.nombre()) : dentro.getDisplayName().getString();
+        int ancho = dw - BOTON - 8 - (entera != null ? entera.getWidth() + 6 : 0);
+        if (dentro != null) g.renderItem(dentro.getIconItem(), dx + BOTON + 4, y + 2);
+        int tx = dx + BOTON + (dentro != null ? 24 : 6);
+        PanelUi.texto(g, titulo, tx, y + 6, ancho - (tx - dx - BOTON - 6), PanelUi.BLANCO);
+        PanelUi.texto(g, I18n.get("panel.nova3.creativo.pie", objetos.size()), dx, y + h - BOTON + 6, dw - 86, PanelUi.GRIS);
     }
 
     @Override
-    public boolean rueda(double mx, double my, double cuanto) {
-        if (lista.rueda(mx, my, cuanto)) return true;
-        if (eligiendo) return dentro == null ? filasPestanas.rueda(mx, my, cuanto) : filasObjetos.rueda(mx, my, cuanto);
-        return pestana == MIEMBROS && filasMiembros.rueda(mx, my, cuanto);
+    public void dibujarEncima(GuiGraphics g, int mx, int my) {
+        if (bajoElRaton != null && eligiendo && dentro != null) g.renderTooltip(PanelUi.letra(), bajoElRaton, mx, my);
     }
+
+    // ------------------------------------------------------------------ teclas
 
     @Override
     public boolean tecla(int codigo) {
         if (eligiendo && codigo == GLFW.GLFW_KEY_ESCAPE) {
             // Escape sale del selector paso a paso, no del panel
-            if (dentro != null) dentro = null;
-            else eligiendo = false;
+            atras();
             return true;
         }
-        if (!escribiendo()) return false;
-        if (codigo == GLFW.GLFW_KEY_ENTER || codigo == GLFW.GLFW_KEY_KP_ENTER) {
+        boolean escribiendo = cajaNombre != null && cajaNombre.isFocused() || cajaEtiqueta != null && cajaEtiqueta.isFocused();
+        if (escribiendo && (codigo == GLFW.GLFW_KEY_ENTER || codigo == GLFW.GLFW_KEY_KP_ENTER)) {
             guardar();
             return true;
         }
-        if (codigo == GLFW.GLFW_KEY_TAB) {
-            boolean enNombre = nombre.foco;
-            nombre.foco = !enNombre;
-            etiqueta.foco = enNombre;
-            return true;
-        }
-        if (codigo == GLFW.GLFW_KEY_ESCAPE) {
-            nombre.foco = etiqueta.foco = false;
-            return true;
-        }
-        return nombre.tecla(codigo) || etiqueta.tecla(codigo);
-    }
-
-    @Override
-    public boolean letra(char letra) {
-        return nombre.letra(letra) || etiqueta.letra(letra);
-    }
-
-    @Override
-    public boolean escribiendo() {
-        return pestana == RANGO && !eligiendo && (nombre.foco || etiqueta.foco);
+        return false;
     }
 }

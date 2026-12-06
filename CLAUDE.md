@@ -52,7 +52,11 @@ de todo: se avanza poco a poco. El diseño y los planes están en `docs/superpow
      `PanelRed.alRecibir("mi_seccion", "accion", ...)`: solo llegan si el jugador es op o su rango da la sección
      (`Panel.puede`), pero **valida siempre** lo que traen (`Rangos.limpiar` para textos, rangos y topes para números);
   2. cliente: una `VistaPanel` y `SeccionesCliente.registrar(new SeccionCliente(seccion, MiVista::new))`; pide cosas
-     con `PanelCliente.accion(...)` y recibe con `PanelCliente.alRecibir(...)`. Piezas de dibujo en `PanelUi` y `Ui`;
+     con `PanelCliente.accion(...)` y recibe con `PanelCliente.alRecibir(...)`. El panel se ve como una pantalla del
+     juego: la vista crea **widgets de vanilla** (`Button`, `EditBox`, `CycleButton.onOffBuilder`, `PanelUi.Lista`)
+     en `iniciar()` con `anadir(...)` (sus botones de abajo con `botonPie`, si `usaPie()`), dibuja el resto en
+     `dibujar` con la letra del juego (`PanelUi.texto`, colores `PanelUi.BLANCO/GRIS/VERDE…`) y llama a `rehacer()`
+     cuando cambia lo que enseña; nada de rectángulos ni de la paleta del móvil;
   3. idiomas (`panel.nova3.seccion.mi_seccion`), GameTests de sus acciones (que sin permiso no hagan nada) y pasos con
      capturas en `client/prueba/Pasos.java`. No se toca `PanelScreen` ni las demás secciones.
   Nada de mandar listas enteras: resúmenes en `Panel.sincronizar` y lo demás, cuando la vista lo pide (`pedir_…`).

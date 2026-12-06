@@ -2,37 +2,43 @@ package com.nova3.client.admin.eventos;
 
 import com.nova3.client.admin.PanelUi;
 import com.nova3.client.admin.VistaPanel;
-import com.nova3.client.movil.ui.Ui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.Component;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * La sección Eventos: a la izquierda, los eventos que hay (con un punto verde si están en marcha); a la derecha, la
- * vista del elegido, con sus botones. No sabe nada de ningún evento en concreto: los saca de {@link EventosCliente}.
+ * La sección Eventos: a la izquierda, la lista de eventos (con un cuadrito verde si están en marcha); a la derecha, la
+ * vista del elegido, que pone sus botones en la fila de abajo. No sabe nada de ningún evento en concreto: los saca de
+ * {@link EventosCliente}.
  */
 public class VistaEventos extends VistaPanel {
 
-    private static final int FILA = 18, IZQ = 108, HUECO = 10;
+    private static final int FILA = 20, ROTULO = 14, ENTRE = 10;
 
-    private final PanelUi.Filas lista = new PanelUi.Filas();
     private final Map<String, VistaPanel> vistas = new HashMap<>();
+    private PanelUi.Lista lista;
     private String elegido;
+    /** Cómo estaba al montar: si cambia (otro evento, lo apagan o encienden en el servidor), se monta otra vez. */
+    private String montado;
+    private boolean montadoActivo;
 
     /** Elige ese evento (como si se hiciera clic en su fila). @return su vista, o null si no existe */
     public VistaPanel elegir(String id) {
         for (EventoCliente e : EventosCliente.todos())
             if (e.id().equals(id)) {
                 elegido = id;
+                rehacer();
                 return vista();
             }
         return null;
     }
 
-    /** La vista del evento elegido (si no hay ninguno, el primero), colocada en su hueco; o null si no hay eventos. */
+    /** La vista del evento elegido (si no hay ninguno, el primero); o null si no hay eventos. */
     private VistaPanel vista() {
         List<EventoCliente> todos = EventosCliente.todos();
         EventoCliente suyo = null;
@@ -44,81 +50,76 @@ public class VistaEventos extends VistaPanel {
             elegido = suyo.id();
         }
         EventoCliente e = suyo;
-        VistaPanel v = vistas.computeIfAbsent(elegido, id -> e.abrir().get());
-        v.colocar(x + IZQ + HUECO, y, w - IZQ - HUECO, h);
-        return v;
+        return vistas.computeIfAbsent(elegido, id -> e.abrir().get());
+    }
+
+    private int izq() {
+        return Math.min(120, (w - ENTRE) / 3);
+    }
+
+    @Override
+    public boolean usaPie() {
+        return true;
+    }
+
+    @Override
+    protected void iniciar() {
+        List<EventoCliente> todos = EventosCliente.todos();
+        VistaPanel v = vista();
+        PanelUi.Lista antes = lista;
+        lista = anadir(new PanelUi.Lista(x, y + ROTULO, izq(), h - ROTULO, FILA));
+        List<PanelUi.Fila> filas = new ArrayList<>();
+        for (EventoCliente e : todos)
+            filas.add(new PanelUi.Fila(e.id(), Component.translatable("evento.nova3." + e.id()), (g, fx, fy, fw, fh, mx, my, encima) -> {
+                boolean activo = EventosCliente.activo(e.id()), enMarcha = activo && e.enMarcha().getAsBoolean();
+                g.fill(fx + 3, fy + 4, fx + 11, fy + 12, 0xFF000000);
+                g.fill(fx + 4, fy + 5, fx + 10, fy + 11, enMarcha ? 0xFF55FF55 : 0xFF555555);
+                PanelUi.texto(g, I18n.get("evento.nova3." + e.id()), fx + 16, fy + 4, fw - 20,
+                        !activo ? PanelUi.APAGADO : enMarcha ? PanelUi.VERDE : PanelUi.BLANCO);
+            }, (mx, my, fx, fy, fw) -> {
+                if (!e.id().equals(elegido)) {
+                    elegido = e.id();
+                    rehacer();
+                }
+            }));
+        lista.poner(filas, elegido);
+        lista.seguir(antes);
+        montado = elegido;
+        montadoActivo = elegido != null && EventosCliente.activo(elegido);
+        if (v != null && montadoActivo) montarDentro(v, x + izq() + ENTRE, y, w - izq() - ENTRE, h);
     }
 
     @Override
     public void tic() {
         VistaPanel v = vista();
-        if (v != null) v.tic();
+        if (elegido != null && (!elegido.equals(montado) || EventosCliente.activo(elegido) != montadoActivo)) rehacer();
+        if (v != null && v.montada()) v.tic();
     }
 
     @Override
     public void dibujar(GuiGraphics g, int mx, int my) {
-        List<EventoCliente> todos = EventosCliente.todos();
+        int izq = izq(), dx = x + izq + ENTRE, dw = w - izq - ENTRE;
+        PanelUi.centrado(g, I18n.get("panel.nova3.eventos.cuales"), x + izq / 2, y + 2, izq, PanelUi.BLANCO);
         VistaPanel v = vista();
-        PanelUi.rotulo(g, I18n.get("panel.nova3.eventos.cuales"), x, y);
-        lista.colocar(x, y + 13, IZQ, h - 13, FILA, todos.size());
-        int encima = lista.filaEn(mx, my);
-        lista.dibujar(g, () -> {
-            for (int i = 0; i < todos.size(); i++) {
-                EventoCliente e = todos.get(i);
-                int fy = lista.yDe(i);
-                boolean actual = e.id().equals(elegido), activo = EventosCliente.activo(e.id()), enMarcha = activo && e.enMarcha().getAsBoolean();
-                if (actual || i == encima) Ui.redondo(g, x, fy, IZQ - 4, FILA - 2, 3, actual ? PanelUi.ELEGIDO : PanelUi.ENCIMA);
-                Ui.circulo(g, x + 10, fy + 8, 3, enMarcha ? Ui.ACENTO : 0xFF3A444F);
-                Ui.texto(g, Ui.cortar(I18n.get("evento.nova3." + e.id()), IZQ - 28), x + 19, fy + 4, !activo ? PanelUi.APAGADO : actual ? Ui.TEXTO : Ui.TEXTO2);
-            }
-        });
-        Ui.rect(g, x + IZQ + HUECO / 2 - 1, y, 1, h, Ui.LINEA);
         if (v == null) return;
-        if (!EventosCliente.activo(elegido)) {
-            int dx = x + IZQ + HUECO, dw = w - IZQ - HUECO;
-            Ui.texto(g, Ui.cortar(I18n.get("evento.nova3." + elegido), dw), dx, y, Ui.TEXTO);
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.eventos.apagado"), dw), dx, y + 15, PanelUi.APAGADO);
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.eventos.apagado2"), dw), dx, y + 26, PanelUi.APAGADO);
+        if (!montadoActivo) {
+            PanelUi.centrado(g, I18n.get("evento.nova3." + elegido), dx + dw / 2, y + h / 2 - 16, dw, PanelUi.BLANCO);
+            PanelUi.centrado(g, I18n.get("panel.nova3.eventos.apagado"), dx + dw / 2, y + h / 2, dw, PanelUi.GRIS);
+            PanelUi.centrado(g, I18n.get("panel.nova3.eventos.apagado2"), dx + dw / 2, y + h / 2 + 11, dw, PanelUi.GRIS);
             return;
         }
         v.dibujar(g, mx, my);
     }
 
     @Override
-    public boolean clic(double mx, double my, int boton) {
-        List<EventoCliente> todos = EventosCliente.todos();
-        int i = lista.filaEn(mx, my);
-        if (i >= 0 && i < todos.size()) {
-            Ui.clic();
-            elegido = todos.get(i).id();
-            return true;
-        }
+    public void dibujarEncima(GuiGraphics g, int mx, int my) {
         VistaPanel v = vista();
-        return v != null && EventosCliente.activo(elegido) && v.clic(mx, my, boton);
-    }
-
-    @Override
-    public boolean rueda(double mx, double my, double cuanto) {
-        if (lista.rueda(mx, my, cuanto)) return true;
-        VistaPanel v = vista();
-        return v != null && v.rueda(mx, my, cuanto);
+        if (v != null && montadoActivo) v.dibujarEncima(g, mx, my);
     }
 
     @Override
     public boolean tecla(int codigo) {
         VistaPanel v = vista();
-        return v != null && v.tecla(codigo);
-    }
-
-    @Override
-    public boolean letra(char letra) {
-        VistaPanel v = vista();
-        return v != null && v.letra(letra);
-    }
-
-    @Override
-    public boolean escribiendo() {
-        VistaPanel v = vista();
-        return v != null && v.escribiendo();
+        return v != null && montadoActivo && v.tecla(codigo);
     }
 }

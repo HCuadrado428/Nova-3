@@ -154,7 +154,8 @@ en el servidor.
 
 Una pantalla para llevar el servidor sin escribir comandos. Se abre con su tecla (**N** por defecto, se cambia en
 Controles → Nova 3) y solo si eres **op** o tienes un **rango** que te dé alguna sección: a los demás la tecla no les
-hace nada. El servidor comprueba cada cosa que se pide desde el panel.
+hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el aspecto de las pantallas de opciones del juego
+(botones, interruptores y listas de Minecraft); las secciones están en la fila de botones de arriba.
 
 | Sección | Qué hace | Quién |
 |---|---|---|

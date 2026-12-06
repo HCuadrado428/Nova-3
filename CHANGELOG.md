@@ -2,6 +2,7 @@
 
 ## 0.1.0 (en curso)
 
+- **El panel de admins se ve como una pantalla del juego**: botones, cajas de texto, interruptores y listas de Minecraft sobre la tierra de las pantallas de opciones, con las secciones en una fila de botones arriba y «Hecho» abajo. Borrar un rango pide confirmación con la pantalla de siempre del juego. Todo hace lo mismo que antes.
 - **Primera versión de Nova 3**, para Fabric y Minecraft 1.20.1. Hace falta en el servidor y en todos los clientes, junto con Fabric API.
 - **Peluches del staff** (pestaña «Nova 3» del creativo): Doug, Nikki, Aaron, Nova, Yayi, Cloud y Kyo, traídos de Miscelánea y con el mismo manejo.
   - Colocado mira hacia ti, en 16 direcciones.

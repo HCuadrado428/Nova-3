@@ -1,9 +1,13 @@
 package com.nova3.client.admin;
 
-import com.nova3.client.movil.ui.Ui;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 import java.util.HashMap;
@@ -11,29 +15,24 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * La pantalla del panel de admins: a la izquierda, el menú con las secciones que el servidor deja usar a este jugador;
- * a la derecha, la vista de la sección elegida. No sabe nada de ninguna sección en concreto: las saca de
- * {@link SeccionesCliente}.
+ * La pantalla del panel de admins, como una pantalla de opciones del juego: arriba, el título y una fila de botones con
+ * las secciones que el servidor deja usar a este jugador (la elegida, apagada); en medio, sobre la tierra oscura de las
+ * listas, la vista de la sección; abajo, los botones de la sección y «Hecho». No sabe nada de ninguna sección en
+ * concreto: las saca de {@link SeccionesCliente}.
  */
-public class PanelScreen extends Screen {
+public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
 
-    /** Tamaño máximo del panel, alto de la cabecera, ancho del menú y margen del contenido. */
-    private static final int ANCHO = 410, ALTO = 222, CABECERA = 22, MENU = 82, FILA = 20, MARGEN = 10;
+    /** Alto de la banda de arriba y de la de abajo, margen de los lados y ancho máximo del contenido. */
+    private static final int CABECERA = 46, PIE = 32, MARGEN = 8, MAX_ANCHO = 520, MAX_PESTANA = 100;
 
     private final Map<String, VistaPanel> vistas = new HashMap<>();
     private String elegida;
-    private int x0, y0, w, h;
+    /** La vista montada ahora y las secciones que había al montar (si cambian, se rehace todo). */
+    private VistaPanel montada;
+    private List<String> montadas = List.of();
 
     public PanelScreen() {
         super(Component.translatable("panel.nova3.titulo"));
-    }
-
-    @Override
-    protected void init() {
-        w = Math.min(ANCHO, width - 16);
-        h = Math.min(ALTO, height - 16);
-        x0 = (width - w) / 2;
-        y0 = (height - h) / 2;
     }
 
     @Override
@@ -41,110 +40,115 @@ public class PanelScreen extends Screen {
         return false;
     }
 
-    /** Cambia a esa sección, si este jugador la tiene. */
-    public boolean ir(String seccion) {
-        for (SeccionCliente s : SeccionesCliente.disponibles())
-            if (s.seccion().id().equals(seccion)) {
-                elegida = seccion;
-                return true;
-            }
-        return false;
+    private static List<String> ids() {
+        return SeccionesCliente.disponibles().stream().map(s -> s.seccion().id()).toList();
     }
 
-    /** La vista de la sección elegida (si la que había ya no se puede usar, la primera), o null si no queda ninguna. */
-    public VistaPanel vista() {
+    @Override
+    protected void init() {
+        if (montada != null) montada.desmontar();
+        montada = null;
         List<SeccionCliente> disponibles = SeccionesCliente.disponibles();
-        SeccionCliente suya = null;
+        montadas = ids();
+        if (disponibles.isEmpty()) return;
+        SeccionCliente suya = disponibles.get(0);
         for (SeccionCliente s : disponibles)
             if (s.seccion().id().equals(elegida)) suya = s;
-        if (suya == null) {
-            if (disponibles.isEmpty()) return null;
-            suya = disponibles.get(0);
-            elegida = suya.seccion().id();
+        elegida = suya.seccion().id();
+
+        int ancho = Math.min(width - 2 * MARGEN, MAX_ANCHO), x = (width - ancho) / 2;
+        // las secciones, como los botones de categoría de las estadísticas: la elegida, apagada
+        int n = disponibles.size(), anchoP = Math.min(MAX_PESTANA, (ancho - VistaPanel.HUECO * (n - 1)) / n);
+        int px = (width - n * anchoP - (n - 1) * VistaPanel.HUECO) / 2;
+        for (int i = 0; i < n; i++) {
+            String id = disponibles.get(i).seccion().id();
+            Button b = addRenderableWidget(Button.builder(Component.translatable("panel.nova3.seccion." + id), btn -> ir(id))
+                    .bounds(px + i * (anchoP + VistaPanel.HUECO), 20, anchoP, VistaPanel.BOTON).build());
+            b.active = !id.equals(elegida);
         }
+
         SeccionCliente s = suya;
-        VistaPanel v = vistas.computeIfAbsent(elegida, id -> s.abrir().get());
-        v.colocar(x0 + MENU + 1 + MARGEN, y0 + CABECERA + 1 + MARGEN, w - MENU - 1 - 2 * MARGEN, h - CABECERA - 1 - 2 * MARGEN);
-        return v;
+        VistaPanel v = vistas.computeIfAbsent(elegida, k -> s.abrir().get());
+        int anchoHecho = (ancho - 3 * VistaPanel.HUECO) / 4, yPie = height - PIE + 6;
+        if (v.usaPie())
+            addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(x + ancho - anchoHecho, yPie, anchoHecho, VistaPanel.BOTON).build());
+        else
+            addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 - 100, yPie, 200, VistaPanel.BOTON).build());
+        montada = v;
+        v.montar(this, x, CABECERA + 6, ancho, height - PIE - 6 - (CABECERA + 6), x, yPie, ancho - anchoHecho - VistaPanel.HUECO);
+    }
+
+    // ------------------------------------------------------------------ lo que la vista le pide a la pantalla
+
+    @Override
+    public <T extends GuiEventListener & Renderable & NarratableEntry> T anadir(T widget) {
+        return addRenderableWidget(widget);
+    }
+
+    @Override
+    public void quitar(GuiEventListener widget) {
+        if (getFocused() == widget) setFocused(null);
+        removeWidget(widget);
+    }
+
+    @Override
+    public void enfocar(GuiEventListener widget) {
+        setFocused(widget);
+    }
+
+    // ------------------------------------------------------------------
+
+    /** Cambia a esa sección, si este jugador la tiene. */
+    public boolean ir(String seccion) {
+        if (!ids().contains(seccion)) return false;
+        elegida = seccion;
+        rebuildWidgets();
+        return true;
+    }
+
+    /** La vista de la sección elegida, o null si no queda ninguna. */
+    public VistaPanel vista() {
+        if (!ids().equals(montadas)) rebuildWidgets();
+        return montada;
     }
 
     @Override
     public void tick() {
+        // el servidor ha cambiado las secciones de este jugador: se rehace; si no le queda ninguna, ya no hay panel
         VistaPanel v = vista();
-        // el servidor le ha quitado todas las secciones: ya no hay panel
-        if (v == null) onClose();
-        else v.tic();
-    }
-
-    private int yDeFila(int i) {
-        return y0 + CABECERA + 7 + i * (FILA + 2);
+        if (v == null) {
+            onClose();
+            return;
+        }
+        for (GuiEventListener l : children())
+            if (l instanceof EditBox caja) caja.tick();
+        v.tic();
     }
 
     @Override
     public void render(GuiGraphics g, int ratonX, int ratonY, float parcial) {
+        VistaPanel v = vista();
+        if (v != null) v.ponerAlDia();
         renderBackground(g);
-        VistaPanel v = vista();
-        if (v == null) return;
-
-        // el marco: borde, fondo y cabecera
-        Ui.redondo(g, x0 - 1, y0 - 1, w + 2, h + 2, 6, Ui.LINEA);
-        Ui.redondo(g, x0, y0, w, h, 5, Ui.FONDO);
-        Ui.redondo(g, x0, y0, w, CABECERA, 5, Ui.CABECERA);
-        Ui.rect(g, x0, y0 + CABECERA - 6, w, 6, Ui.CABECERA);
-        Ui.rect(g, x0, y0 + CABECERA, w, 1, Ui.LINEA);
-        Ui.rect(g, x0 + MENU, y0 + CABECERA + 1, 1, h - CABECERA - 1, Ui.LINEA);
-        Ui.circulo(g, x0 + 12, y0 + CABECERA / 2, 3, Ui.ACENTO);
-        Ui.texto(g, title, x0 + 21, y0 + 7, Ui.TEXTO);
-        Ui.mini(g, "NOVA 3", x0 + w - 10 - Ui.anchoMini("NOVA 3"), y0 + 9, PanelUi.APAGADO);
-
-        // el menú
-        List<SeccionCliente> disponibles = SeccionesCliente.disponibles();
-        for (int i = 0; i < disponibles.size(); i++) {
-            String id = disponibles.get(i).seccion().id();
-            int fy = yDeFila(i);
-            boolean actual = id.equals(elegida), encima = Ui.dentro(ratonX, ratonY, x0 + 5, fy, MENU - 10, FILA);
-            if (actual || encima) Ui.redondo(g, x0 + 5, fy, MENU - 10, FILA, 3, actual ? PanelUi.ELEGIDO : PanelUi.ENCIMA);
-            if (actual) Ui.rect(g, x0 + 5, fy + 4, 2, FILA - 8, Ui.ACENTO);
-            Ui.texto(g, Ui.cortar(I18n.get("panel.nova3.seccion." + id), MENU - 24), x0 + 13, fy + 6, actual ? Ui.TEXTO : Ui.TEXTO2);
-        }
-
-        v.dibujar(g, ratonX, ratonY);
+        PanelUi.marco(g, width, height, CABECERA, PIE);
+        g.drawCenteredString(font, title, width / 2, 7, PanelUi.BLANCO);
+        if (v != null) v.dibujar(g, ratonX, ratonY);
+        super.render(g, ratonX, ratonY, parcial);
+        if (v != null) v.dibujarEncima(g, ratonX, ratonY);
     }
 
-    @Override
-    public boolean mouseClicked(double ratonX, double ratonY, int boton) {
-        List<SeccionCliente> disponibles = SeccionesCliente.disponibles();
-        for (int i = 0; i < disponibles.size(); i++)
-            if (Ui.dentro(ratonX, ratonY, x0 + 5, yDeFila(i), MENU - 10, FILA)) {
-                Ui.clic();
-                elegida = disponibles.get(i).seccion().id();
-                return true;
-            }
-        VistaPanel v = vista();
-        return v != null && v.clic(ratonX, ratonY, boton);
-    }
-
-    @Override
-    public boolean mouseScrolled(double ratonX, double ratonY, double cuanto) {
-        VistaPanel v = vista();
-        return v != null && v.rueda(ratonX, ratonY, cuanto);
+    /** Si se está escribiendo en una caja de texto: entonces la tecla del panel escribe su letra en vez de cerrarlo. */
+    private boolean escribiendo() {
+        return getFocused() instanceof EditBox caja && caja.isFocused();
     }
 
     @Override
     public boolean keyPressed(int codigo, int escaneo, int modificadores) {
-        VistaPanel v = vista();
-        if (v != null && v.tecla(codigo)) return true;
-        // la tecla del panel también lo cierra (salvo que se esté escribiendo)
-        if ((v == null || !v.escribiendo()) && PanelCliente.TECLA != null && PanelCliente.TECLA.matches(codigo, escaneo)) {
+        if (montada != null && montada.tecla(codigo)) return true;
+        if (!escribiendo() && PanelCliente.TECLA != null && PanelCliente.TECLA.matches(codigo, escaneo)) {
             onClose();
             return true;
         }
         return super.keyPressed(codigo, escaneo, modificadores);
-    }
-
-    @Override
-    public boolean charTyped(char letra, int modificadores) {
-        VistaPanel v = vista();
-        return v != null && v.letra(letra);
     }
 }
