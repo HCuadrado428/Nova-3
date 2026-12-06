@@ -399,7 +399,7 @@ public final class GrabadoraCliente {
                 ultimo = res;
                 CamaraCliente.ultimaMiniatura = mini;
                 Nova3.LOG.info("[Vídeo] Grabado: {}x{}, {} fotogramas en {} ms ({} huecos saltados), {} KB; juego a {} FPS; copia en la tarjeta {} ms de media ({} máx), lectura {} ms ({} máx)",
-                        res.ancho(), res.alto(), res.fotogramas(), res.duracion(), res.bytes() / 1024, res.saltados(), res.fpsJuego(),
+                        res.ancho(), res.alto(), res.fotogramas(), res.duracion(), res.saltados(), res.bytes() / 1024, res.fpsJuego(),
                         String.format("%.2f", res.msCopiaMedia()), String.format("%.2f", res.msCopiaMax()),
                         String.format("%.2f", res.msLecturaMedia()), String.format("%.2f", res.msLecturaMax()));
                 SubidasCliente.subir(Fotos.CAMARA.id(), Videos.TIPO, listo, motivo -> {

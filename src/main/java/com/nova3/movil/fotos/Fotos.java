@@ -60,6 +60,8 @@ import java.util.function.LongSupplier;
  * todas ({@code movil.fotos.max_total_mb}); al arrancar se borran los archivos que no están en el índice (solo si el
  * índice se ha leído bien) y, si se configura, las fotos de quien lleva muchos días sin entrar.
  *
+ * <p><b>Vídeos.</b> Un vídeo corto es un elemento más de la galería, con su duración: ver {@link Videos}.
+ *
  * <p><b>Quién ve qué.</b> {@link #puedeVer}: su dueño y la gente que está AHORA en algún chat donde se mandó (y lo que
  * añada {@link #verTambien}: Minegram deja ver a cualquiera con móvil las fotos publicadas, mientras lo estén). A quien no puede se le contesta lo mismo que si la foto no existiera.
  */

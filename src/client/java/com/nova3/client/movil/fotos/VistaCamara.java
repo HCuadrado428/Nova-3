@@ -289,7 +289,8 @@ public class VistaCamara extends Vista {
             String t = VideosCliente.tiempo(GrabadoraCliente.llevado()) + " / " + VideosCliente.tiempo(GrabadoraCliente.maximo());
             int ancho = Ui.anchoMini(t) + 17, x = W / 2 - ancho / 2;
             Ui.redondo(g, x, VISOR_Y + 5, ancho, 11, 5, 0xB0000000);
-            if ((net.minecraft.Util.getMillis() / 500) % 2 == 0) Ui.circulo(g, x + 7, VISOR_Y + 10, 3, Ui.ROJO);
+            // el punto rojo late (se apaga un poco cada medio segundo, sin desaparecer)
+            Ui.circulo(g, x + 7, VISOR_Y + 10, 3, (net.minecraft.Util.getMillis() / 500) % 2 == 0 ? Ui.ROJO : 0xFF8A2A2A);
             Ui.mini(g, t, x + 13, VISOR_Y + 8, Ui.BLANCO);
         } else if (CamaraCliente.avisoTics > 0 && !CamaraCliente.aviso.isEmpty()) {
             String clave = CamaraCliente.aviso;
