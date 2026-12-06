@@ -1233,6 +1233,8 @@ final class Pasos {
         paso("112_chat_foto_grande", 30, () -> {
             PruebaCI.comprobar("al mandar la foto no se abre el chat", pantallaMovil().vista() instanceof com.nova3.client.movil.chats.VistaChat v
                     && v.chat == chatLlamado("Ana"));
+            // lo que se ha visto en la captura 111: las fotos de las burbujas no pueden salir lisas
+            comprobarFotosDelChat("111_chat_con_foto");
             var conv = com.nova3.client.movil.chats.ChatsCliente.conversacion(chatLlamado("Ana"));
             PruebaCI.comprobar("en el chat no está mi foto", conv.mensajes.lastEntry().getValue().tipoAdjunto().equals("foto")
                     && conv.mensajes.lastEntry().getValue().autor().equals(com.nova3.client.movil.chats.ChatsCliente.yo()));
@@ -2060,6 +2062,37 @@ final class Pasos {
         });
     }
 
+    /**
+     * Mira en lo último que se ha dibujado que las fotos (y vídeos) de las burbujas del chat abierto se ven de verdad:
+     * cuenta sus colores, como con los fotogramas de un vídeo. Un rectángulo oscuro con un glifo encima tiene dos o tres.
+     */
+    private static void comprobarFotosDelChat(String captura) {
+        if (!(pantallaMovil().vista() instanceof com.nova3.client.movil.chats.VistaChat v))
+            throw new IllegalStateException("no está abierto un chat sino " + pantallaMovil().vista());
+        java.util.List<int[]> zonas = v.zonasFotos();
+        PruebaCI.comprobar("en " + captura + " no se ve entera ninguna foto en el chat", !zonas.isEmpty());
+        try (com.mojang.blaze3d.platform.NativeImage img = net.minecraft.client.Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
+            for (int[] z : zonas) {
+                int[] r = pantallaMovil().enVentana(z[0], z[1], z[2], z[3]);
+                boolean[] visto = new boolean[1 << 15];
+                int distintos = 0;
+                for (int y = Math.max(0, r[1] + 2); y < Math.min(img.getHeight(), r[3] - 2); y++)
+                    for (int x = Math.max(0, r[0] + 2); x < Math.min(img.getWidth(), r[2] - 2); x++) {
+                        int c = img.getPixelRGBA(x, y), k = (((c & 0xFF) >> 3) << 10) | ((((c >> 8) & 0xFF) >> 3) << 5) | (((c >> 16) & 0xFF) >> 3);
+                        if (!visto[k]) {
+                            visto[k] = true;
+                            distintos++;
+                        }
+                    }
+                com.nova3.Nova3.LOG.info("[PruebaCI] {}: foto de burbuja en ({}, {}) {}x{}: {} colores", captura, z[0], z[1], z[2], z[3], distintos);
+                PruebaCI.comprobar("en " + captura + " una foto del chat sale lisa (" + distintos + " colores): no se ve la foto", distintos >= 40);
+            }
+        }
+    }
+
+    /** Un vídeo que está en el índice pero sin su archivo (con la miniatura de otro): el servidor no lo puede mandar. */
+    private static final String VIDEO_SIN_ARCHIVO = "fedcba9876543210";
+
     private static void videos() {
         final int w = com.nova3.client.movil.Vista.W, h = com.nova3.client.movil.Vista.H, arriba = com.nova3.client.movil.Vista.ARRIBA;
         sin("video_preparar", 60, () -> {
@@ -2107,6 +2140,7 @@ final class Pasos {
                     r.ancho(), r.alto(), r.fotogramas(), r.duracion(), real, r.bytes() / 1024, r.saltados(), r.fpsJuego(), r.coloresMin(), r.brilloMedio(),
                     String.format("%.2f", r.msCopiaMedia()), String.format("%.2f", r.msCopiaMax()), String.format("%.2f", r.msLecturaMedia()), String.format("%.2f", r.msLecturaMax()));
             PruebaCI.comprobar("el servidor no ha guardado el vídeo", com.nova3.client.movil.fotos.GrabadoraCliente.guardados == 1);
+            PruebaCI.comprobar("al parar de grabar no se suelta lo de la tarjeta gráfica", !com.nova3.client.movil.fotos.GrabadoraCliente.tieneRecursos());
             // empieza en el primer fotograma dibujado tras el clic: puede quedarse corto en lo que tarda uno
             PruebaCI.comprobar("el vídeo dura " + r.duracion() + " ms y se grabó durante " + real + " ms", r.duracion() <= real + 150 && r.duracion() >= real - 1000);
             PruebaCI.comprobar("el vídeo ha salido negro o liso en el cliente: " + r.coloresMin() + " colores, brillo " + r.brilloMedio(),
@@ -2161,6 +2195,8 @@ final class Pasos {
             var m = conv.mensajes.lastEntry().getValue();
             PruebaCI.comprobar("en el chat no está mi vídeo", m.tipoAdjunto().equals("foto") && m.adjunto().getString("id").equals(videoId)
                     && m.adjunto().getInt("duracion") > 0);
+            // lo que se ha visto en la captura 279: la miniatura del vídeo, con su insignia, no un rectángulo liso
+            comprobarFotosDelChat("279_chat_con_video");
             enServidor(sp -> {
                 com.nova3.movil.minegram.Minegram.reiniciarTopes();
                 String motivo = com.nova3.movil.minegram.Minegram.publicar(sp, videoId, "Mi primer vídeo en Minegram");
@@ -2187,6 +2223,44 @@ final class Pasos {
         paso("282_minegram_inicio_video", 60, () -> {
             Minecraft.getInstance().setScreen(null);
             abrirApp("minegram");
+        });
+        // en la lista de chats, lo último con Ana es un vídeo: «Vídeo», no «Foto»
+        paso("283_chats_lista_video", 20, () -> {
+            Minecraft.getInstance().setScreen(null);
+            abrirApp("chats");
+            var r = com.nova3.client.movil.chats.ChatsCliente.CHATS.get(chatLlamado("Ana"));
+            PruebaCI.comprobar("en la lista de chats lo último con Ana no sale como vídeo: " + (r == null ? null : r.ultimoTipo()),
+                    r != null && r.ultimoTipo().equals(com.nova3.movil.fotos.Videos.TIPO));
+        });
+        // un vídeo que el servidor no puede mandar: «no se puede ver», sin quedarse esperando para siempre
+        sin("video_sin_archivo", 5, () -> enServidor(sp -> {
+            com.nova3.movil.fotos.DatosFotos d = com.nova3.movil.fotos.DatosFotos.de(sp.server);
+            java.nio.file.Path carpeta = com.nova3.movil.fotos.DatosFotos.carpeta(sp.server);
+            try {
+                java.nio.file.Files.copy(carpeta.resolve(videoId + ".min.jpg"), carpeta.resolve(VIDEO_SIN_ARCHIVO + ".min.jpg"),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("no se puede copiar la miniatura: " + e);
+            }
+            com.nova3.movil.fotos.DatosFotos.Foto v = d.foto(videoId);
+            d.nueva(VIDEO_SIN_ARCHIVO, sp.getUUID(), System.currentTimeMillis(), 200_000, v.ancho, v.alto, v.duracion);
+        }));
+        paso("284_video_no_se_puede_ver", 40, () -> abrirVista(new com.nova3.client.movil.fotos.VistaFoto(VIDEO_SIN_ARCHIVO, 360, 480,
+                System.currentTimeMillis(), true, "", 3000)));
+        sin("video_sin_archivo_fin", 2, () -> {
+            var rep = com.nova3.client.movil.fotos.VideosCliente.hay("vista:" + VIDEO_SIN_ARCHIVO);
+            PruebaCI.comprobar("de un vídeo que el servidor no puede mandar no se dice nada", rep != null && rep.roto()
+                    && com.nova3.client.movil.fotos.FotosCliente.sinVideo(VIDEO_SIN_ARCHIVO));
+            Minecraft.getInstance().setScreen(null);
+            enServidor(sp -> {
+                com.nova3.movil.fotos.DatosFotos d = com.nova3.movil.fotos.DatosFotos.de(sp.server);
+                com.nova3.movil.fotos.DatosFotos.Foto v = d.foto(VIDEO_SIN_ARCHIVO);
+                if (v != null) d.quitar(v);
+                try {
+                    java.nio.file.Files.deleteIfExists(com.nova3.movil.fotos.DatosFotos.carpeta(sp.server).resolve(VIDEO_SIN_ARCHIVO + ".min.jpg"));
+                } catch (java.io.IOException ignorada) {
+                }
+            });
         });
         sin("videos_fin", 5, () -> Minecraft.getInstance().setScreen(null));
     }

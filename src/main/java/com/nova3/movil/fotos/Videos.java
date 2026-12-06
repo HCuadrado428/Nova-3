@@ -6,14 +6,18 @@ import com.nova3.movil.chats.Chats;
 import com.nova3.movil.red.Bajadas;
 import com.nova3.movil.red.MovilRed;
 import com.nova3.movil.red.Subidas;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -34,8 +38,12 @@ import java.util.function.Consumer;
  * tope. Lo que sale se arma de nuevo, así que solo quedan imágenes y tiempos.
  *
  * <p><b>Topes.</b> Vídeos por jugador ({@code movil.videos.por_jugador}, aparte de las fotos), lo que ocupa cada uno,
- * su duración ({@code movil.videos.max_segundos}) y el tope total de disco de las fotos, en el que cuentan. Como mucho
- * {@link #A_LA_VEZ} se preparan a la vez entre todos, y cada jugador empieza uno cada {@link #MS_ENTRE_VIDEOS} ms.
+ * su duración ({@code movil.videos.max_segundos}) y el tope total de disco de las fotos, en el que cuentan. Todo eso se
+ * mira <b>al empezar</b> la subida ({@link #admite}), antes de recibir nada, y otra vez al guardar. Cada jugador empieza
+ * uno cada {@link #MS_ENTRE_VIDEOS} ms y tiene como mucho uno subiéndose o validándose; entre todos, como mucho
+ * {@link #A_LA_VEZ} se validan a la vez y {@link #EN_COLA} esperan su turno (una subida que no cabría se rechaza al
+ * empezar con {@code ocupado}). Cada vídeo tiene un presupuesto de compresiones ({@link #codificacionesPorFotograma}) y
+ * de tiempo ({@link #plazoMs}): si se pasa, se rechaza con {@link #LENTO}.
  */
 public final class Videos {
 
@@ -55,7 +63,15 @@ public final class Videos {
     public static final float CALIDAD = 0.8F;
     /** Cada cuánto puede empezar a subir un vídeo cada jugador, y cuántos se preparan a la vez entre todos. */
     public static final long MS_ENTRE_VIDEOS = 3_000L;
-    public static final int A_LA_VEZ = 2;
+    public static final int A_LA_VEZ = 1, EN_COLA = 5;
+    /** El motivo de un vídeo que cuesta demasiado preparar. */
+    public static final String LENTO = "lento";
+    /**
+     * El presupuesto de cada vídeo: compresiones por fotograma (más unas pocas de sobra) y tiempo. Solo se cambian en
+     * las pruebas.
+     */
+    public static int codificacionesPorFotograma = 3, codificacionesExtra = 8;
+    public static long plazoMs = 20_000L;
     /** La clave de la bajada de un vídeo: {@code v:<id>}. */
     public static final String CLAVE = "v:";
 
@@ -64,16 +80,25 @@ public final class Videos {
 
     /** Donde se valida y se vuelve a comprimir (un hilo: es lo más pesado). Solo se cambia en las pruebas. */
     public static Executor fondo = Hilos.grupo("Nova3-Videos", 1);
+    /** Cuántos se están validando, los que esperan turno y quién tiene uno validándose o esperando. */
     private static int validando;
+    private record Tarea(UUID quien, Consumer<String> fin, Runnable trabajo) {}
+    private static final ArrayDeque<Tarea> COLA = new ArrayDeque<>();
+    private static final Set<UUID> EN_MARCHA = new HashSet<>();
 
     static void registrar() {
         Config.SERVIDOR.definirEntero(POR_JUGADOR, 30, 0, 500, "Vídeos: cuántos vídeos puede tener guardados cada jugador (aparte de las fotos). 0 = no se pueden grabar.");
         Config.SERVIDOR.definirEntero(MAX_KB, 4096, 256, 8192, "Vídeos: lo que puede ocupar cada vídeo, en KB. Cuentan en el tope total de las fotos.");
         Config.SERVIDOR.definirEntero(MAX_SEGUNDOS, 15, 3, 30, "Vídeos: lo más que puede durar cada vídeo, en segundos.");
 
-        Subidas.registrar(Fotos.CAMARA.id(), TIPO, Videos::maxBytes, MS_ENTRE_VIDEOS, Videos::recibir);
+        Subidas.registrar(Fotos.CAMARA.id(), TIPO, Videos::maxBytes, MS_ENTRE_VIDEOS, Videos::admite, Videos::recibir);
         for (String app : new String[]{Fotos.APP.id(), Chats.APP.id()})
             MovilRed.alRecibir(app, "video", (j, b) -> pedir(j, b.readUtf(Fotos.LARGO_ID)));
+        // quien se va no deja su vídeo esperando turno (ni en memoria)
+        ServerPlayConnectionEvents.DISCONNECT.register((conexion, s) -> {
+            UUID quien = conexion.player.getUUID();
+            Fotos.alHilo(s, () -> olvidar(quien));
+        });
     }
 
     public static int porJugador() {
@@ -90,7 +115,27 @@ public final class Videos {
 
     /** Lo que se admite de un vídeo, según la configuración. */
     public static VideoArchivo.Limites limites() {
-        return new VideoArchivo.Limites(MAX_LADO, MAX_FOTOGRAMA, maxSegundos() * 1000 + MARGEN_MS, MAX_FPS, MAX_HUECO_MS, MIN_DURACION_MS);
+        return limites(maxSegundos());
+    }
+
+    /** Lo que se admite de un vídeo que puede durar esos segundos (el cliente lo usa con lo que le ha dicho el servidor). */
+    public static VideoArchivo.Limites limites(int maxSegundos) {
+        return new VideoArchivo.Limites(MAX_LADO, MAX_FOTOGRAMA, maxSegundos * 1000 + MARGEN_MS, MAX_FPS, MAX_HUECO_MS, MIN_DURACION_MS);
+    }
+
+    /**
+     * Al empezar una subida de vídeo, antes de recibir nada: si cabe (sus topes y el disco), si no tiene ya otro
+     * subiéndose o validándose, y si entre todos queda sitio en la cola de validar.
+     */
+    static String admite(ServerPlayer j, int total) {
+        UUID quien = j.getUUID();
+        String motivo = cabe(DatosFotos.de(j.server), quien, total);
+        if (motivo != null) return motivo;
+        String app = Fotos.CAMARA.id();
+        // las subidas de vídeo que hay (subiéndose, esperando o validándose) siguen ahí hasta que acaban
+        if (EN_MARCHA.contains(quien) || Subidas.aMedias(quien, app, TIPO) > 0) return Fotos.OCUPADO;
+        if (Subidas.aMediasTotal(app, TIPO) >= A_LA_VEZ + EN_COLA) return Fotos.OCUPADO;
+        return null;
     }
 
     /** Si cabe un vídeo más de ese jugador, de ese tamaño: null si sí, o el motivo. */
@@ -115,14 +160,27 @@ public final class Videos {
         List<byte[]> fuera = new ArrayList<>(n);
         byte[] mini = null;
         long total = VideoArchivo.cabecera(n);
+        long t0 = System.nanoTime(), plazo = plazoMs * 1_000_000L;
+        int quedan = n * codificacionesPorFotograma + codificacionesExtra;
+        float q = CALIDAD;
         for (int i = 0; i < n; i++) {
             BufferedImage img = Imagenes.leerJpeg(ix.fotograma(datos, i), l.maxLado());
             if (img.getWidth() != ix.ancho || img.getHeight() != ix.alto) throw new Imagenes.NoVale(VideoArchivo.MEDIDAS);
-            byte[] jpeg = Imagenes.jpegQueQuepa(img, CALIDAD, presupuesto);
+            // se empieza por la calidad que le valió al anterior (un poco más, por si este es más sencillo)
+            byte[] jpeg = null;
+            for (float c = Math.min(CALIDAD, q + 0.07F); c >= 0.3F && jpeg == null; c -= 0.07F) {
+                if (--quedan < 0) throw new Imagenes.NoVale(LENTO);
+                byte[] b = Imagenes.jpeg(img, c);
+                if (b.length <= presupuesto) {
+                    jpeg = b;
+                    q = c;
+                }
+            }
             if (jpeg == null) throw new Imagenes.NoVale(VideoArchivo.GRANDE);
             if (i == 0) mini = Imagenes.miniatura(img, Fotos.MINI_LADO, Fotos.MINI_BYTES);
             total += jpeg.length;
             fuera.add(jpeg);
+            if (System.nanoTime() - t0 > plazo) throw new Imagenes.NoVale(LENTO);
         }
         if (total > maxBytes) throw new Imagenes.NoVale(VideoArchivo.GRANDE);
         byte[] video = VideoArchivo.escribir(ix.ancho, ix.alto, ix.duracion, ix.tiempos, fuera);
@@ -139,11 +197,53 @@ public final class Videos {
             fin.accept(motivo);
             return;
         }
-        if (validando >= A_LA_VEZ) {
+        // uno por jugador a la vez; entre todos, unos pocos esperan turno (admite ya lo ha mirado al empezar)
+        if (EN_MARCHA.contains(dueno) || (validando >= A_LA_VEZ && COLA.size() >= EN_COLA)) {
             fin.accept(Fotos.OCUPADO);
             return;
         }
+        EN_MARCHA.add(dueno);
+        Tarea t = new Tarea(dueno, fin, () -> validar(j, datos, fin));
+        if (validando < A_LA_VEZ) arrancar(t);
+        else COLA.add(t);
+    }
+
+    private static void arrancar(Tarea t) {
         validando++;
+        t.trabajo().run();
+    }
+
+    /** Ha acabado (bien o mal) la validación de ese jugador: le toca al siguiente de la cola. En el hilo del servidor. */
+    private static void acabada(UUID quien) {
+        validando = Math.max(0, validando - 1);
+        EN_MARCHA.remove(quien);
+        Tarea sig = COLA.poll();
+        if (sig != null) arrancar(sig);
+    }
+
+    /** Un jugador se ha ido: lo que tenía esperando turno se tira. */
+    static void olvidar(UUID quien) {
+        List<Tarea> fuera = new ArrayList<>();
+        COLA.removeIf(t -> t.quien().equals(quien) && fuera.add(t));
+        for (Tarea t : fuera) {
+            EN_MARCHA.remove(quien);
+            t.fin().accept(Subidas.CADUCADA);
+        }
+    }
+
+    /** Cuántos vídeos esperan turno para validarse y cuántos se están validando (para las pruebas). */
+    public static int enCola() {
+        return COLA.size();
+    }
+
+    public static int validando() {
+        return validando;
+    }
+
+    private static void validar(ServerPlayer j, byte[] datos, Consumer<String> fin) {
+        MinecraftServer s = j.server;
+        UUID dueno = j.getUUID();
+        DatosFotos d = DatosFotos.de(s);
         String id = Fotos.nuevoId(s, d);
         int max = maxBytes();
         VideoArchivo.Limites l = limites();
@@ -165,9 +265,12 @@ public final class Videos {
             String noVale = porQue;
             if (v == null) {
                 Fotos.alHilo(s, () -> {
-                    validando--;
                     Nova3.LOG.info("[Vídeos] Rechazado un vídeo de {}: {}", nombre, noVale);
-                    fin.accept(noVale);
+                    try {
+                        fin.accept(noVale);
+                    } finally {
+                        acabada(dueno);
+                    }
                 });
                 return;
             }
@@ -184,28 +287,38 @@ public final class Videos {
                 }
                 boolean bien = escrito;
                 Fotos.alHilo(s, () -> {
-                    validando--;
-                    DatosFotos d2 = DatosFotos.de(s);
-                    // mientras se preparaba ha podido entrar otro: los topes se miran otra vez
-                    String falla = !bien ? Fotos.DISCO : cabe(d2, dueno, v.video().length);
-                    if (falla != null) {
-                        Fotos.borrarArchivos(s, id);
-                        fin.accept(falla);
-                        return;
-                    }
-                    DatosFotos.Foto f = d2.nueva(id, dueno, Fotos.ahora.getAsLong(), v.video().length, v.ancho(), v.alto(), v.duracion());
-                    Fotos.recordarMini(id, v.mini());
-                    Nova3.LOG.info("[Vídeos] {} ha guardado el vídeo {} ({}x{}, {} fotogramas, {} ms, {} KB; preparado en {} ms)", nombre, id,
-                            v.ancho(), v.alto(), v.fotogramas(), v.duracion(), v.video().length / 1024, ms);
-                    fin.accept(null);
-                    if (!j.hasDisconnected()) {
-                        MovilRed.enviar(j, Fotos.APP.id(), "nueva", f.info()::escribir);
-                        Fotos.enviarEstado(j, Fotos.APP.id());
-                        Fotos.enviarEstado(j, Fotos.CAMARA.id());
+                    try {
+                        guardado(j, s, id, dueno, nombre, v, ms, bien, fin);
+                    } finally {
+                        // le toca al siguiente de la cola
+                        acabada(dueno);
                     }
                 });
             });
         });
+    }
+
+    /** Ya está escrito (o no se ha podido): se apunta en el índice si aún cabe. En el hilo del servidor. */
+    private static void guardado(ServerPlayer j, MinecraftServer s, String id, UUID dueno, String nombre, Limpio v, long ms,
+                                 boolean bien, Consumer<String> fin) {
+        DatosFotos d2 = DatosFotos.de(s);
+        // mientras se preparaba ha podido entrar otro: los topes se miran otra vez
+        String falla = !bien ? Fotos.DISCO : cabe(d2, dueno, v.video().length);
+        if (falla != null) {
+            Fotos.borrarArchivos(s, id);
+            fin.accept(falla);
+            return;
+        }
+        DatosFotos.Foto f = d2.nueva(id, dueno, Fotos.ahora.getAsLong(), v.video().length, v.ancho(), v.alto(), v.duracion());
+        Fotos.recordarMini(id, v.mini());
+        Nova3.LOG.info("[Vídeos] {} ha guardado el vídeo {} ({}x{}, {} fotogramas, {} ms, {} KB; preparado en {} ms)", nombre, id,
+                v.ancho(), v.alto(), v.fotogramas(), v.duracion(), v.video().length / 1024, ms);
+        fin.accept(null);
+        if (!j.hasDisconnected()) {
+            MovilRed.enviar(j, Fotos.APP.id(), "nueva", f.info()::escribir);
+            Fotos.enviarEstado(j, Fotos.APP.id());
+            Fotos.enviarEstado(j, Fotos.CAMARA.id());
+        }
     }
 
     /**
@@ -236,11 +349,24 @@ public final class Videos {
         if (!f.video()) return;
         String clave = CLAVE + id;
         if (Bajadas.pendiente(j.getUUID(), Fotos.APP.id(), clave)) return;
-        Bajadas.mandarArchivo(j, Fotos.APP.id(), clave, Fotos.archivoVideo(j.server, id), f.bytes);
+        // mientras sale se vuelve a mirar si lo puede ver (se ha salido del chat, se ha borrado...): si no, se corta
+        boolean puesto = Bajadas.mandarArchivo(j, Fotos.APP.id(), clave, Fotos.archivoVideo(j.server, id), f.bytes,
+                () -> Fotos.puedeVer(j, id), motivo -> {
+                    if (motivo.equals(Bajadas.SIN_PERMISO)) Fotos.noHay(j, id);
+                    else sinVideo(j, id);
+                });
+        if (!puesto) sinVideo(j, id);
+    }
+
+    /** Ahora no se le puede mandar ese vídeo (demasiados en camino, o el archivo no se puede leer): que no lo espere. */
+    static void sinVideo(ServerPlayer j, String id) {
+        if (!j.hasDisconnected()) MovilRed.enviar(j, Fotos.APP.id(), "sin_video", b -> b.writeUtf(id, Fotos.LARGO_ID));
     }
 
     /** Pone a cero lo que se está preparando (para las pruebas y al parar). */
     static void reiniciar() {
         validando = 0;
+        COLA.clear();
+        EN_MARCHA.clear();
     }
 }

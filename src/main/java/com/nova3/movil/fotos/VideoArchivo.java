@@ -137,6 +137,66 @@ public final class VideoArchivo {
         return new Indice(ancho, alto, duracion, tiempos, desde, largos);
     }
 
+    /** Lo grabado, ya armado para subirlo: sus tiempos, sus fotogramas, lo que dura y el archivo. */
+    public record Armado(int[] tiempos, List<byte[]> fotogramas, int duracion, byte[] datos) {}
+
+    /**
+     * Arma lo que ha grabado la cámara para que el servidor lo admita (Java puro: se puede probar sin pantalla). Los
+     * tiempos vienen ordenados y en múltiplos de {@code paso}; el primero pasa a 0. Si entre dos fotogramas (o entre el
+     * último y el final) hay un hueco más largo que {@link Limites#maxHueco} (el juego se ha quedado parado), se rellena
+     * repitiendo el fotograma anterior con marcas intermedias, también en múltiplos de {@code paso}: el vídeo dura lo
+     * que duró de verdad y nunca lleva más fotogramas por segundo de los que se admiten. La duración no pasa de la
+     * máxima. Si con todo no cabe en {@code maxBytes}, se quitan fotogramas del final.
+     *
+     * @return lo armado, o null si no queda nada que valga (sin fotogramas, o más corto que lo mínimo)
+     */
+    public static Armado armar(int ancho, int alto, int[] tiempos, List<byte[]> fotogramas, int duracion, int paso, int maxBytes, Limites l) {
+        int n = Math.min(tiempos.length, fotogramas.size());
+        if (n == 0 || paso <= 0) return null;
+        int dur = Math.min(duracion, l.maxDuracion());
+        java.util.ArrayList<Integer> ts = new java.util.ArrayList<>();
+        java.util.ArrayList<byte[]> fs = new java.util.ArrayList<>();
+        // lo que empieza después del final (no debería pasar) no entra
+        for (int i = 0; i < n; i++) {
+            int t = i == 0 ? 0 : tiempos[i];
+            if (i > 0 && (t <= ts.get(ts.size() - 1) || t >= dur)) continue;
+            ts.add(t);
+            fs.add(fotogramas.get(i));
+        }
+        int ultimo = ts.get(ts.size() - 1);
+        if (dur <= ultimo) dur = ultimo + 1;
+        if (dur < l.minDuracion() || dur > l.maxDuracion()) return null;
+        // los huecos demasiado largos, con el fotograma anterior repetido
+        int relleno = Math.max(paso, (l.maxHueco() / 2) / paso * paso);
+        java.util.ArrayList<Integer> tt = new java.util.ArrayList<>();
+        java.util.ArrayList<byte[]> ff = new java.util.ArrayList<>();
+        for (int i = 0; i < ts.size(); i++) {
+            int t = ts.get(i), hasta = i + 1 < ts.size() ? ts.get(i + 1) : dur;
+            tt.add(t);
+            ff.add(fs.get(i));
+            while (hasta - t > l.maxHueco()) {
+                t += relleno;
+                tt.add(t);
+                ff.add(fs.get(i));
+            }
+        }
+        // ni más fotogramas de los que caben en su duración, ni más bytes de los que se admiten: fuera los del final
+        long bytes = cabecera(tt.size());
+        for (byte[] f : ff) bytes += f.length;
+        while (tt.size() > 1 && (tt.size() > l.maxFotogramas(dur) || bytes > maxBytes)) {
+            int k = tt.size() - 1;
+            bytes -= ff.get(k).length + POR_FOTOGRAMA;
+            // el anterior se ve hasta donde empezaba el que se quita
+            dur = tt.get(k);
+            tt.remove(k);
+            ff.remove(k);
+        }
+        if (bytes > maxBytes || dur < l.minDuracion()) return null;
+        int[] t = new int[tt.size()];
+        for (int i = 0; i < t.length; i++) t[i] = tt.get(i);
+        return new Armado(t, ff, dur, escribir(ancho, alto, dur, t, ff));
+    }
+
     /** Arma un vídeo con esos fotogramas (JPEG) y sus tiempos. No comprueba nada: eso es {@link #leer}. */
     public static byte[] escribir(int ancho, int alto, int duracion, int[] tiempos, List<byte[]> fotogramas) {
         int n = fotogramas.size();

@@ -134,6 +134,9 @@ public final class FotosCliente {
     private static final Map<String, Imagen> IMAGENES = new HashMap<>();
     private static final Set<String> HACIENDO = new HashSet<>();
     private static final Set<String> NO_HAY = new HashSet<>();
+    /** Los vídeos que el servidor ha dicho que no puede mandar, y cuándo: no se piden otra vez hasta {@link #SIN_VIDEO_MS} después. */
+    private static final Map<String, Long> SIN_VIDEO = new HashMap<>();
+    private static final long SIN_VIDEO_MS = 15_000L;
     private static final Map<String, Long> PEDIDAS = new HashMap<>();
     private static final java.util.concurrent.atomic.AtomicInteger LOCALES = new java.util.concurrent.atomic.AtomicInteger();
     /** Sube al salir del servidor: una textura que se termina de preparar después ya no vale y se tira. */
@@ -174,6 +177,12 @@ public final class FotosCliente {
             NO_HAY.add(id);
             PEDIDAS.remove("m:" + id);
             PEDIDAS.remove("f:" + id);
+            PEDIDAS.remove(com.nova3.movil.fotos.Videos.CLAVE + id);
+        });
+        // el servidor no puede mandar ese vídeo ahora: se dice «no se puede ver» y no se vuelve a pedir en un rato
+        MovilCliente.alRecibir(app, "sin_video", b -> {
+            String id = b.readUtf(Fotos.LARGO_ID);
+            SIN_VIDEO.put(id, Util.getMillis());
             PEDIDAS.remove(com.nova3.movil.fotos.Videos.CLAVE + id);
         });
         MovilCliente.alRecibir(app, "mandada", b -> {
@@ -240,8 +249,17 @@ public final class FotosCliente {
      */
     public static byte[] video(String id) {
         byte[] v = VIDEOS.get(id);
-        if (v == null) pedirVideo(id);
+        if (v == null && !sinVideo(id)) pedirVideo(id);
         return v;
+    }
+
+    /** Si el servidor ha dicho hace poco que no puede mandar ese vídeo (entonces se enseña «no se puede ver»). */
+    public static boolean sinVideo(String id) {
+        Long cuando = SIN_VIDEO.get(id);
+        if (cuando == null) return false;
+        if (Util.getMillis() - cuando < SIN_VIDEO_MS) return true;
+        SIN_VIDEO.remove(id);
+        return false;
     }
 
     /** Una foto borrada: fuera de la galería y de la caché. */
@@ -268,6 +286,7 @@ public final class FotosCliente {
         VIDEOS.clear();
         bytesVideos = 0;
         NO_HAY.clear();
+        SIN_VIDEO.clear();
         PEDIDAS.clear();
         HACIENDO.clear();
         generacion++;

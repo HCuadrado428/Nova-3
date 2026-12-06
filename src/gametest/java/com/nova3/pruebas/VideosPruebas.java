@@ -520,6 +520,10 @@ public class VideosPruebas implements FabricGameTest {
         comprobar(msj.tipoAdjunto().equals(Fotos.TIPO) && adj.getString("id").equals(id) && adj.getInt("duracion") == 1200 && adj.getInt("ancho") == 90,
                 "el mensaje no dice qué vídeo lleva ni cuánto dura: " + adj);
         comprobar(DatosFotos.de(servidor(h)).foto(id).chats.contains(c.id), "el vídeo no se apunta en el chat");
+        com.nova3.movil.chats.Resumen r = null;
+        for (Envio x : e)
+            if (x.es(b, "chats", "chat")) r = com.nova3.movil.chats.Resumen.leer(x.leer());
+        comprobar(r != null && r.ultimoTipo().equals(Videos.TIPO), "en la lista de chats lo último no sale como vídeo: " + (r == null ? null : r.ultimoTipo()));
         // uno ajeno no se puede mandar
         String deB = subirVideo(h, b, 2);
         Chats.reiniciarTopes();
@@ -675,6 +679,382 @@ public class VideosPruebas implements FabricGameTest {
             comprobar(Files.exists(archivo(h, id)), "se ha borrado un vídeo del índice");
         } catch (java.io.IOException e) {
             throw new GameTestAssertException("no se puede escribir el archivo de prueba: " + e);
+        }
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ armar lo grabado (cliente, Java puro)
+
+    private static VideoArchivo.Indice leerBien(byte[] datos, VideoArchivo.Limites l, String que) {
+        try {
+            return VideoArchivo.leer(datos, l);
+        } catch (Imagenes.NoVale e) {
+            throw new GameTestAssertException(que + ": el servidor lo rechazaría por " + e.getMessage());
+        }
+    }
+
+    /**
+     * Lo que arma el cliente al parar de grabar pasa siempre las reglas del servidor: un parón de más de 3 s (en medio o
+     * al final) se rellena repitiendo el fotograma anterior, sin pasar de los fotogramas por segundo; el primero empieza
+     * en 0; la duración no pasa de la máxima; y si no cabe, se quitan fotogramas del final.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void armarLoGrabado(GameTestHelper h) {
+        VideoArchivo.Limites l = Videos.limites(15);
+        int max = 4096 * 1024;
+        List<byte[]> f = fotogramas(64, 80, 5);
+        int[] conParon = {0, 100, 200, 5200, 5300};
+        // tal cual, el servidor lo rechaza
+        boolean rechazado = false;
+        try {
+            VideoArchivo.leer(video(64, 80, 5400, conParon, f), l);
+        } catch (Imagenes.NoVale e) {
+            rechazado = e.getMessage().equals(VideoArchivo.TIEMPOS);
+        }
+        comprobar(rechazado, "un vídeo con un parón de 5 s debería rechazarse si no se rellena");
+        VideoArchivo.Armado a = VideoArchivo.armar(64, 80, conParon, f, 5400, 100, max, l);
+        comprobar(a != null, "con un parón en medio no se arma nada");
+        VideoArchivo.Indice ix = leerBien(a.datos(), l, "con un parón en medio");
+        comprobar(ix.duracion == 5400 && a.duracion() == 5400, "el vídeo no dura lo que se grabó: " + ix.duracion);
+        comprobar(ix.n() > 5 && ix.n() <= l.maxFotogramas(5400), "no se ha rellenado el parón: " + ix.n() + " fotogramas");
+        comprobar(Arrays.equals(ix.fotograma(a.datos(), ix.en(3000)), f.get(2)), "durante el parón no se ve el fotograma de antes");
+        comprobar(Arrays.equals(ix.fotograma(a.datos(), ix.en(5250)), f.get(3)), "después del parón no sigue el vídeo");
+        for (int t : ix.tiempos) comprobar(t % 100 == 0, "una marca de relleno no va en su hueco: " + t);
+
+        // el primer fotograma no llegó a tiempo: el siguiente empieza en 0
+        VideoArchivo.Armado b = VideoArchivo.armar(64, 80, new int[]{300, 400, 500}, f.subList(0, 3), 900, 100, max, l);
+        comprobar(b != null && b.tiempos()[0] == 0, "no empieza en 0");
+        leerBien(b.datos(), l, "sin el primer fotograma");
+        // un parón al final (el juego se quedó colgado y se paró por tiempo)
+        VideoArchivo.Armado c = VideoArchivo.armar(64, 80, new int[]{0, 100}, f.subList(0, 2), 7000, 100, max, l);
+        comprobar(c != null && c.duracion() == 7000, "con un parón al final no dura lo que se grabó");
+        leerBien(c.datos(), l, "con un parón al final");
+        // más largo que lo que se admite: se corta
+        VideoArchivo.Armado d = VideoArchivo.armar(64, 80, cada(5, 100), f, 60_000, 100, max, l);
+        comprobar(d != null && d.duracion() <= l.maxDuracion(), "pasa de la duración máxima: " + (d == null ? -1 : d.duracion()));
+        leerBien(d.datos(), l, "más largo que el máximo");
+        // no cabe: fuera los del final, y lo que queda vale
+        int tope = VideoArchivo.cabecera(3) + f.get(0).length + f.get(1).length + f.get(2).length;
+        VideoArchivo.Armado e = VideoArchivo.armar(64, 80, cada(5, 100), f, 500, 100, tope, l);
+        comprobar(e != null && e.datos().length <= tope && e.tiempos().length == 3, "lo que no cabe no se recorta bien");
+        leerBien(e.datos(), l, "recortado para que quepa");
+        // demasiado corto, o sin fotogramas: nada
+        comprobar(VideoArchivo.armar(64, 80, new int[]{0}, f.subList(0, 1), 100, 100, max, l) == null, "se arma un vídeo de 0,1 s");
+        comprobar(VideoArchivo.armar(64, 80, new int[0], List.of(), 1000, 100, max, l) == null, "se arma un vídeo sin fotogramas");
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ lo que se admite al empezar
+
+    private static void cancelar(ServerPlayer j, int ref) {
+        pedir(j, "camara", "cancelar", b -> b.writeVarInt(ref));
+    }
+
+    /** Sube un vídeo entero, sin capturar nada (quien llama ya lo hace). */
+    private static void subirSin(ServerPlayer j, int ref, byte[] datos) {
+        int n = Subidas.trozos(datos.length);
+        empezar(j, ref, datos.length, n);
+        for (int i = 0; i < n; i++)
+            trozo(j, ref, i, Arrays.copyOfRange(datos, i * Subidas.TROZO, Math.min(datos.length, (i + 1) * Subidas.TROZO)));
+    }
+
+    /**
+     * Lo que no se va a poder guardar se rechaza al empezar, antes de mandar un solo trozo: el tope de vídeos del
+     * jugador y, entre todos, lo que puede haber a medias en la memoria del servidor.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void seRechazaAlEmpezar(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "ve_ana"), b = jugador(h, "ve_beto");
+        int total = 600 * 1024, n = Subidas.trozos(total);
+        conOpcion(Videos.POR_JUGADOR, 0, () -> {
+            List<Envio> e = capturar(() -> {
+                Subidas.reiniciarTopes();
+                empezar(a, 1, total, n);
+            });
+            comprobar(resultado(e, a, 1).equals(Fotos.LLENO), "con el tope de vídeos lleno se empieza a subir: " + resultado(e, a, 1));
+            comprobar(Subidas.aMedias(a.getUUID()) == 0, "se ha quedado algo a medias");
+        });
+        conOpcion(Subidas.MAX_MB_A_MEDIAS, 1, () -> {
+            List<Envio> e = capturar(() -> {
+                Subidas.reiniciarTopes();
+                empezar(a, 2, total, n);
+                comprobar(Subidas.bytesAMedias() >= total, "lo que está a medias no se cuenta");
+                empezar(b, 3, total, n);
+                cancelar(a, 2);
+                empezar(b, 4, total, n);
+                cancelar(b, 4);
+            });
+            comprobar(resultado(e, a, 2).equals("sigue"), "la primera subida no empieza: " + resultado(e, a, 2));
+            comprobar(resultado(e, b, 3).equals(Subidas.OCUPADO), "se pasa del tope de lo que puede haber a medias: " + resultado(e, b, 3));
+            comprobar(resultado(e, b, 4).equals("sigue"), "al cancelar la otra no queda sitio: " + resultado(e, b, 4));
+        });
+        comprobar(Subidas.aMedias(a.getUUID()) == 0 && Subidas.aMedias(b.getUUID()) == 0, "se ha quedado algo a medias");
+        h.succeed();
+    }
+
+    /** Cada jugador empieza un vídeo cada {@link Videos#MS_ENTRE_VIDEOS} ms: antes, «espera»; después, sí. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void esperaEntreVideos(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "vw_ana");
+        java.util.function.LongSupplier antes = Subidas.ahora;
+        long[] t = {5_000_000L};
+        Subidas.ahora = () -> t[0];
+        try {
+            byte[] v = video(64, 80, 4);
+            List<Envio> e = capturar(() -> {
+                Subidas.reiniciarTopes();
+                subirSin(a, 1, v);
+                t[0] += Videos.MS_ENTRE_VIDEOS - 1000;
+                subirSin(a, 2, v);
+                t[0] += 1000;
+                subirSin(a, 3, v);
+            });
+            comprobar(resultado(e, a, 1).equals("hecha"), "el primer vídeo no se guarda: " + resultado(e, a, 1));
+            comprobar(resultado(e, a, 2).equals(Subidas.ESPERA), "se puede empezar otro vídeo enseguida: " + resultado(e, a, 2));
+            comprobar(resultado(e, a, 3).equals("hecha"), "pasado el tiempo no se puede subir otro: " + resultado(e, a, 3));
+        } finally {
+            Subidas.ahora = antes;
+        }
+        h.succeed();
+    }
+
+    /**
+     * Validar no se acapara: uno por jugador a la vez, unos pocos esperando turno entre todos (no se rechazan), y si no
+     * queda sitio, «ocupado» al empezar. Al acabar uno empieza el siguiente, y al final se han guardado todos.
+     */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 400)
+    public void colaDeValidacion(GameTestHelper h) {
+        int n = Videos.A_LA_VEZ + Videos.EN_COLA;
+        List<ServerPlayer> js = new ArrayList<>();
+        for (int i = 0; i <= n; i++) js.add(jugador(h, "vc_" + i));
+        byte[] v = video(64, 80, 4);
+        List<Runnable> pendientes = new ArrayList<>();
+        List<Envio> enviado = new ArrayList<>();
+        BiConsumer<ServerPlayer, FriendlyByteBuf> salidaAntes = MovilRed.salida;
+        Executor fondoAntes = Fotos.fondo, discoAntes = Fotos.disco, videosAntes = Videos.fondo, bajadasAntes = Bajadas.disco;
+        MovilRed.salida = (quien, b) -> enviado.add(new Envio(quien.getUUID(), b.readUtf(), b.readUtf(), b));
+        Fotos.fondo = Runnable::run;
+        Fotos.disco = Runnable::run;
+        Bajadas.disco = Runnable::run;
+        Videos.fondo = pendientes::add;
+        try {
+            Subidas.reiniciarTopes();
+            for (int i = 0; i < n; i++) subirSin(js.get(i), 1, v);
+            comprobar(Videos.validando() == Videos.A_LA_VEZ && Videos.enCola() == Videos.EN_COLA,
+                    "se validan " + Videos.validando() + " y esperan " + Videos.enCola());
+            comprobar(pendientes.size() == Videos.A_LA_VEZ, "se ha puesto a validar más de los que se pueden a la vez: " + pendientes.size());
+            for (int i = 0; i < n; i++)
+                comprobar(resultado(enviado, js.get(i), 1).equals("sigue"), "un vídeo que espera turno se rechaza: " + resultado(enviado, js.get(i), 1));
+            // no queda sitio: «ocupado» al empezar, sin recibir nada
+            empezar(js.get(n), 1, v.length, Subidas.trozos(v.length));
+            comprobar(resultado(enviado, js.get(n), 1).equals(Fotos.OCUPADO), "sin sitio en la cola se empieza a subir: " + resultado(enviado, js.get(n), 1));
+            // uno por jugador: el que tiene uno validándose no puede empezar otro
+            Subidas.reiniciarTopes();
+            empezar(js.get(0), 2, v.length, Subidas.trozos(v.length));
+            comprobar(resultado(enviado, js.get(0), 2).equals(Fotos.OCUPADO), "con un vídeo validándose se empieza otro: " + resultado(enviado, js.get(0), 2));
+            // se van validando: cada uno que acaba da paso al siguiente
+            for (int k = 0; k < 100 && !pendientes.isEmpty(); k++) pendientes.remove(0).run();
+            for (int i = 0; i < n; i++)
+                comprobar(resultado(enviado, js.get(i), 1).equals("hecha"), "el vídeo " + i + " no se guarda: " + resultado(enviado, js.get(i), 1));
+            comprobar(Videos.validando() == 0 && Videos.enCola() == 0, "se queda algo validándose o en la cola");
+        } finally {
+            MovilRed.salida = salidaAntes;
+            Fotos.fondo = fondoAntes;
+            Fotos.disco = discoAntes;
+            Videos.fondo = videosAntes;
+            Bajadas.disco = bajadasAntes;
+            Fotos.reiniciar();
+        }
+        h.succeed();
+    }
+
+    /** Un fotograma de ruido con esa calidad. */
+    private static byte[] ruido(int w, int h, long semilla, float calidad) {
+        Random r = new Random(semilla);
+        int[] px = new int[w * h];
+        for (int i = 0; i < px.length; i++) px[i] = r.nextInt(0x1000000);
+        return Imagenes.jpeg(Imagenes.deEnteros(px, w, h), calidad);
+    }
+
+    /** Validar cada vídeo tiene un presupuesto de compresiones y de tiempo: si se pasa, se rechaza con «lento». */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 400)
+    public void presupuestoDeValidacion(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "vp_ana");
+        long plazo = Videos.plazoMs;
+        int porFotograma = Videos.codificacionesPorFotograma, extra = Videos.codificacionesExtra;
+        try {
+            Videos.plazoMs = 0;
+            comprobar(subir(a, 1, video(64, 80, 5)).equals(Videos.LENTO), "sin tiempo, el vídeo se valida igual");
+            Videos.plazoMs = plazo;
+            conOpcion(Videos.MAX_KB, 256, () -> {
+                // fotogramas de ruido poco comprimidos: al volver a comprimirlos con más calidad no caben a la primera
+                List<byte[]> l = new ArrayList<>();
+                int bytes = VideoArchivo.cabecera(40);
+                for (int i = 0; i < 40; i++) {
+                    byte[] f = ruido(100, 130, i, 0.5F);
+                    if (bytes + f.length > 240 * 1024) break;
+                    bytes += f.length;
+                    l.add(f);
+                }
+                comprobar(l.size() >= 5, "el vídeo de ruido de la prueba tiene muy pocos fotogramas: " + l.size());
+                byte[] v = video(100, 130, l.size() * 100, cada(l.size(), 100), l);
+                Videos.codificacionesPorFotograma = 1;
+                Videos.codificacionesExtra = 0;
+                comprobar(subir(a, 2, v).equals(Videos.LENTO), "un vídeo que no cabe a la primera pasa con una compresión por fotograma");
+                Videos.codificacionesPorFotograma = porFotograma;
+                Videos.codificacionesExtra = extra;
+                String r = subir(a, 3, v);
+                comprobar(r.equals("hecha"), "con el presupuesto normal el mismo vídeo no se guarda: " + r);
+            });
+        } finally {
+            Videos.plazoMs = plazo;
+            Videos.codificacionesPorFotograma = porFotograma;
+            Videos.codificacionesExtra = extra;
+        }
+        comprobar(DatosFotos.de(servidor(h)).videos(a.getUUID()) == 1, "se ha guardado algo que no valía");
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ la bajada: turnos, permisos y fallos
+
+    private static Path archivoDePrueba(GameTestHelper h, String nombre, int largo) {
+        Path p = DatosFotos.carpeta(servidor(h)).resolve(nombre);
+        byte[] datos = new byte[largo];
+        new Random(largo).nextBytes(datos);
+        try {
+            Files.createDirectories(p.getParent());
+            Files.write(p, datos);
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("no se puede escribir el archivo de prueba: " + e);
+        }
+        return p;
+    }
+
+    private static int trozosDe(List<Envio> enviado, ServerPlayer j, String clave) {
+        int n = 0;
+        for (Envio e : enviado)
+            if (e.es(j, "fotos", "bajada") && e.leer().readUtf().equals(clave)) n++;
+        return n;
+    }
+
+    /** Una miniatura no espera detrás de un vídeo entero: lo de cada jugador sale por turnos. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void loPequenoNoEspera(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "vy_ana");
+        MinecraftServer s = servidor(h);
+        Path p = archivoDePrueba(h, "prueba_turnos.bin", 1024 * 1024);
+        byte[] mini = new byte[2000];
+        List<Envio> e = capturar(() -> {
+            comprobar(Bajadas.mandarArchivo(a, "fotos", "v:turnos", p, 1024 * 1024), "no se pone el vídeo en cola");
+            comprobar(Bajadas.mandar(a, "fotos", "m:turnos", mini), "no se pone la miniatura en cola");
+            for (int i = 0; i < 3; i++) Bajadas.repartir(s);
+        });
+        comprobar(bajado(e, a, "m:turnos") != null, "la miniatura espera detrás del vídeo");
+        comprobar(trozosDe(e, a, "v:turnos") >= 1, "el vídeo no avanza mientras sale la miniatura");
+        Bajadas.olvidar(a.getUUID());
+        try {
+            Files.deleteIfExists(p);
+        } catch (java.io.IOException ignorada) {
+        }
+        h.succeed();
+    }
+
+    /**
+     * Mientras sale un vídeo se vuelve a mirar cada pocos trozos si aún puede verlo: quien se sale del chat a mitad deja
+     * de recibirlo (y se le dice que ya no está). Quien se va del servidor a mitad no deja nada en memoria.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void bajadaQueSeCorta(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "vk_ana"), b = jugador(h, "vk_beto");
+        MinecraftServer s = servidor(h);
+        DatosFotos d = DatosFotos.de(s);
+        String id = "abcdef01234567a1";
+        int largo = 40 * Subidas.TROZO + 100;
+        Path p = Fotos.archivoVideo(s, id);
+        DatosFotos.Foto f = d.nueva(id, a.getUUID(), 1, largo, 64, 80, 2000);
+        try {
+            byte[] datos = new byte[largo];
+            new Random(11).nextBytes(datos);
+            try {
+                Files.createDirectories(p.getParent());
+                Files.write(p, datos);
+            } catch (java.io.IOException x) {
+                throw new GameTestAssertException("no se puede escribir el vídeo de prueba: " + x);
+            }
+            Chat grupo = Chats.crearGrupo(a, "vk grupo", List.of(b.getUUID()));
+            comprobar(grupo != null, "no se crea el grupo");
+            Chats.reiniciarTopes();
+            capturar(() -> comprobar(Fotos.mandar(a, id, grupo.id), "no se manda el vídeo al grupo"));
+            List<Envio> e = capturar(() -> {
+                pedir(b, "chats", "video", x -> x.writeUtf(id));
+                for (int i = 0; i < 3; i++) Bajadas.repartir(s);
+                comprobar(Bajadas.pendiente(b.getUUID(), "fotos", Videos.CLAVE + id), "el vídeo no está saliendo");
+                Chats.salir(b, grupo.id);
+                for (int i = 0; i < 200; i++) Bajadas.repartir(s);
+            });
+            int llegados = trozosDe(e, b, Videos.CLAVE + id);
+            comprobar(llegados < Subidas.trozos(largo), "quien se ha salido del chat recibe el vídeo entero");
+            comprobar(llegados <= 3 + Bajadas.MIRAR_CADA, "se siguen mandando trozos mucho después de salir del chat: " + llegados);
+            comprobar(!Bajadas.pendiente(b.getUUID(), "fotos", Videos.CLAVE + id), "el vídeo sigue en su cola");
+            comprobar(noHay(e, b, id), "no se le dice que ya no puede verlo");
+
+            // el dueño se va a mitad: nada en memoria
+            capturar(() -> {
+                pedir(a, "fotos", "video", x -> x.writeUtf(id));
+                for (int i = 0; i < 3; i++) Bajadas.repartir(s);
+                comprobar(Bajadas.pendiente(a.getUUID(), "fotos", Videos.CLAVE + id), "al dueño no le sale el vídeo");
+                Bajadas.olvidar(a.getUUID());
+                Subidas.olvidar(a.getUUID());
+            });
+            comprobar(Bajadas.bytesEnMemoria(a.getUUID()) == 0 && Bajadas.archivosEnCola(a.getUUID()) == 0
+                    && !Bajadas.pendiente(a.getUUID(), "fotos", Videos.CLAVE + id), "al irse a mitad queda algo en memoria");
+        } finally {
+            d.quitar(f);
+            try {
+                Files.deleteIfExists(p);
+            } catch (java.io.IOException ignorada) {
+            }
+        }
+        h.succeed();
+    }
+
+    private static boolean sinVideo(List<Envio> enviado, ServerPlayer j, String id) {
+        for (Envio e : enviado)
+            if (e.es(j, "fotos", "sin_video") && e.leer().readUtf().equals(id)) return true;
+        return false;
+    }
+
+    /** Si el servidor no puede mandar un vídeo (demasiados en camino, o no se puede leer), se lo dice al cliente. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void videoQueNoSePuedeMandar(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "vx_ana");
+        MinecraftServer s = servidor(h);
+        DatosFotos d = DatosFotos.de(s);
+        // está en el índice pero su archivo no se puede leer
+        String id = "abcdef01234567b2";
+        DatosFotos.Foto f = d.nueva(id, a.getUUID(), 1, 50_000, 64, 80, 2000);
+        Path p = archivoDePrueba(h, "prueba_sin_video.bin", 1000);
+        try {
+            List<Envio> e = capturar(() -> {
+                pedir(a, "fotos", "video", x -> x.writeUtf(id));
+                for (int i = 0; i < 5; i++) Bajadas.repartir(s);
+            });
+            comprobar(sinVideo(e, a, id), "de un vídeo que no se puede leer no se le dice nada");
+            comprobar(!Bajadas.pendiente(a.getUUID(), "fotos", Videos.CLAVE + id), "un vídeo que no se puede leer sigue en la cola");
+            // demasiados archivos en camino
+            List<Envio> e2 = capturar(() -> {
+                for (int i = 0; i < Bajadas.ARCHIVOS_POR_JUGADOR; i++)
+                    comprobar(Bajadas.mandarArchivo(a, "fotos", "v:lleno" + i, p, 1000), "no cabe el archivo " + i);
+                pedir(a, "fotos", "video", x -> x.writeUtf(id));
+            });
+            comprobar(sinVideo(e2, a, id), "con la cola llena no se le dice que no se puede mandar");
+        } finally {
+            Bajadas.olvidar(a.getUUID());
+            d.quitar(f);
+            try {
+                Files.deleteIfExists(p);
+            } catch (java.io.IOException ignorada) {
+            }
         }
         h.succeed();
     }

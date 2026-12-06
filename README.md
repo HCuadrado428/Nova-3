@@ -88,6 +88,8 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   de reloj, cada una con su marca de tiempo: si el juego va a menos FPS, la anterior dura más, así que el vídeo dura
   siempre lo que duró de verdad (ni a cámara rápida ni lenta). Sale en 3:4, del tamaño del visor en tu pantalla y como
   mucho 360×480. Copiar la imagen se hace en la tarjeta gráfica y se lee sin esperarla; comprimir, en otro hilo.
+  Si el juego se queda parado más de 3 s mientras grabas, el hueco se rellena con la imagen de antes: no se pierde el
+  vídeo. Lo que se graba se comprueba con las reglas del servidor antes de subirlo.
 - **Galería** (app Fotos): cuadrícula (los vídeos, con ▶ y lo que duran), verla en grande, borrar (con confirmación) y
   mandar a un chat. En los chats, la foto o el vídeo sale en la burbuja y se abre al tocarla. Un vídeo se ve con
   **play/pausa** (o tocando la imagen) y una **barra de tiempo** que se puede tocar para saltar; en Minegram, al abrir
@@ -108,11 +110,18 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   `movil.videos.max_kb` (4096) y `movil.videos.max_segundos` (15), y cuentan en `movil.fotos.max_total_mb`. El servidor
   comprueba cada vídeo fuera de su hilo (cabecera, índice de tiempos —que empiecen en 0, avancen y no pasen de 12 por
   segundo—, medidas de cada fotograma por su cabecera antes de descomprimirlo, tamaños) y vuelve a comprimir cada
-  fotograma; como mucho prepara 2 a la vez, y cada jugador sube uno cada 3 s. En el registro sale `[Vídeos]`.
+  fotograma; prepara uno a la vez y hasta 5 esperan su turno (no se rechazan), cada jugador tiene como mucho uno
+  subiéndose o preparándose y empieza uno cada 3 s, y cada vídeo tiene un tope de compresiones y de 20 s de trabajo
+  (si se pasa, se rechaza: «Vídeo demasiado pesado»). Los topes del jugador, el disco y el sitio en la cola se miran
+  **al empezar** a subir, antes de recibir nada. Entre todas las subidas, lo que está a medias en la memoria del servidor
+  no pasa de `movil.subidas.max_mb_a_medias` (64). Si un vídeo no se puede mandar (demasiados en camino, o su archivo
+  no se lee), el móvil enseña «No se puede ver el vídeo ahora». En el registro sale `[Vídeos]`.
 - **Para programadores**: lo grande viaja por trozos con `Subidas` / `SubidasCliente` (del cliente al servidor) y
   `Bajadas` / `BajadasCliente` (al revés), en `movil/red`. Cualquier app puede usarlo igual (Minegram lo usa para sus fotos).
   Lo grande que está en el disco (un vídeo) sale con `Bajadas.mandarArchivo`: se lee de trozo en trozo en un hilo propio,
-  sin cargarlo entero (3 archivos en cola por jugador, 48 entre todos, 64 MB cada uno como mucho).
+  sin cargarlo entero (3 archivos en cola por jugador, 48 entre todos, 64 MB cada uno como mucho). Lo de cada jugador sale
+  por turnos (una miniatura no espera detrás de un vídeo) y, si se da con qué, cada 8 trozos se vuelve a mirar si aún
+  puede recibirlo (si no, se corta y se avisa).
 
 ## Minegram
 

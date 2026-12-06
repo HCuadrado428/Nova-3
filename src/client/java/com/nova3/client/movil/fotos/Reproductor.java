@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.nova3.Nova3;
 import com.nova3.movil.fotos.Imagenes;
 import com.nova3.movil.fotos.VideoArchivo;
+import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -21,8 +22,8 @@ import java.util.Set;
 /**
  * Reproduce un vídeo dentro del móvil, a su velocidad real: cada fotograma se ve el tiempo que dice su marca, vaya el
  * juego a los FPS que vaya. El vídeo se baja entero ({@link FotosCliente#video}) y sus fotogramas se descomprimen de
- * uno en uno, un par por delante del que se ve, fuera del hilo del juego ({@link VideosCliente#FONDO}). Se dibuja en
- * una sola textura del tamaño del vídeo, que se rellena con el fotograma que toca cuando cambia.
+ * uno en uno, un par por delante del que se ve, fuera del hilo del juego ({@link VideosCliente#FONDO}), ya como imagen
+ * nativa. Se dibuja en una sola textura del tamaño del vídeo: cuando cambia el fotograma, se copia de golpe y se sube.
  *
  * <p>Mientras no hay fotograma se ve la miniatura. Lo crea y lo suelta {@link VideosCliente}: si deja de dibujarse un
  * rato, se libera (textura y fotogramas) solo.
@@ -46,7 +47,8 @@ public final class Reproductor {
     private DynamicTexture tex;
     private ResourceLocation textura;
     private int mostrado = -1;
-    private final Map<Integer, int[]> listos = new HashMap<>();
+    /** Los fotogramas ya descomprimidos (memoria fuera de Java: se cierran al quitarlos). */
+    private final Map<Integer, NativeImage> listos = new HashMap<>();
     private final Set<Integer> haciendo = new HashSet<>();
     long usado = Util.getMillis();
     /** Sube al soltarlo: lo que termine de descomprimirse después se tira. */
@@ -64,8 +66,9 @@ public final class Reproductor {
         return mostrado >= 0;
     }
 
+    /** Si no se puede ver: no se puede leer, o el servidor ha dicho que ahora no lo puede mandar. */
     public boolean roto() {
-        return roto;
+        return roto || (ix == null && FotosCliente.sinVideo(id));
     }
 
     public boolean reproduciendo() {
@@ -144,9 +147,13 @@ public final class Reproductor {
         avanzar();
         int i = ix.en(Math.min(pos, ix.duracion - 1));
         // los que ya no hacen falta, fuera (se quedan el que se ve y los de delante)
-        listos.keySet().removeIf(k -> !cerca(i, k));
+        listos.entrySet().removeIf(e -> {
+            if (cerca(i, e.getKey())) return false;
+            e.getValue().close();
+            return true;
+        });
         for (int k = 0; k <= POR_DELANTE; k++) descomprimir((i + k) % ix.n());
-        int[] px = listos.get(i);
+        NativeImage px = listos.get(i);
         if (i != mostrado && px != null) mostrar(i, px);
     }
 
@@ -161,30 +168,41 @@ public final class Reproductor {
         byte[] jpeg = ix.fotograma(datos, i);
         int gen = generacion;
         VideosCliente.FONDO.execute(() -> {
-            int[] px = null;
+            NativeImage img = null;
             try {
-                BufferedImage img = Imagenes.leerJpeg(jpeg, 4096);
-                px = Imagenes.enteros(img);
-                // a ABGR, como la imagen nativa
-                for (int k = 0; k < px.length; k++) {
-                    int c = px[k];
-                    px[k] = 0xFF000000 | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+                BufferedImage b = Imagenes.leerJpeg(jpeg, 4096);
+                if (b.getWidth() == ix.ancho && b.getHeight() == ix.alto) {
+                    int[] px = Imagenes.enteros(b);
+                    // a una imagen nativa (ABGR), aquí y no en el hilo del juego
+                    img = new NativeImage(ix.ancho, ix.alto, false);
+                    int w = ix.ancho;
+                    for (int y = 0; y < ix.alto; y++)
+                        for (int x = 0; x < w; x++) {
+                            int c = px[y * w + x];
+                            img.setPixelRGBA(x, y, 0xFF000000 | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF));
+                        }
                 }
-                if (img.getWidth() != ix.ancho || img.getHeight() != ix.alto) px = null;
-            } catch (Imagenes.NoVale e) {
-                px = null;
+            } catch (Imagenes.NoVale | RuntimeException e) {
+                if (img != null) img.close();
+                img = null;
             }
-            int[] listo = px;
+            NativeImage listo = img;
             Minecraft.getInstance().execute(() -> {
-                if (gen != generacion) return;
+                if (gen != generacion) {
+                    if (listo != null) listo.close();
+                    return;
+                }
                 haciendo.remove(i);
-                if (listo != null) listos.put(i, listo);
+                if (listo != null) {
+                    NativeImage antes = listos.put(i, listo);
+                    if (antes != null) antes.close();
+                }
             });
         });
     }
 
-    /** Copia el fotograma a la textura y la sube a la tarjeta gráfica. */
-    private void mostrar(int i, int[] px) {
+    /** Copia el fotograma a la textura de golpe y la sube a la tarjeta gráfica. */
+    private void mostrar(int i, NativeImage px) {
         if (tex == null) {
             tex = new DynamicTexture(ix.ancho, ix.alto, false);
             tex.setFilter(true, false);
@@ -193,11 +211,9 @@ public final class Reproductor {
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
             textura = VideosCliente.RANURAS.registrar(tex);
         }
-        com.mojang.blaze3d.platform.NativeImage img = tex.getPixels();
+        NativeImage img = tex.getPixels();
         if (img == null) return;
-        int w = ix.ancho;
-        for (int y = 0; y < ix.alto; y++)
-            for (int x = 0; x < w; x++) img.setPixelRGBA(x, y, px[y * w + x]);
+        img.copyFrom(px);
         tex.upload();
         if (mostrado != i) cambios++;
         mostrado = i;
@@ -236,6 +252,7 @@ public final class Reproductor {
     /** Suelta la textura y los fotogramas (al dejar de verse). */
     void soltar() {
         generacion++;
+        for (NativeImage img : listos.values()) img.close();
         listos.clear();
         haciendo.clear();
         if (tex != null) VideosCliente.RANURAS.soltar(textura, tex);

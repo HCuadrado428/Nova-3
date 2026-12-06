@@ -106,6 +106,13 @@ public class VistaFoto extends Vista {
             Reproductor rep = reproductor();
             dibujado = rep.dibujar(g, 0, y0, W, y1 - y0, false);
             controles(g, rep, mx, my);
+            // el servidor no lo puede mandar ahora (o no se puede leer): se dice, sobre la miniatura
+            if (rep.roto()) {
+                Component aviso = Component.translatable("movil.nova3.fotos.video_no");
+                int lineas = Ui.fuente().split(aviso, W - 32).size(), alto = lineas * 10 + 8, arriba = (y0 + y1) / 2 - alto / 2;
+                Ui.redondo(g, 12, arriba, W - 24, alto, 6, 0xC0000000);
+                Gente.parrafo(g, aviso, W / 2, arriba + 5, W - 32, Ui.BLANCO);
+            }
         }
         if (dibujado != null) {
             // ya está

@@ -426,5 +426,7 @@
   "movil.nova3.camara.error.medidas": "Tamaño de imagen no válido",
   "movil.nova3.fotos.cuenta_videos": "%s/%s fotos · %s/%s vídeos",
   "movil.nova3.fotos.video": "Vídeo",
-  "movil.nova3.fotos.borrar_pregunta.video": "¿Borrar este vídeo?"
+  "movil.nova3.fotos.borrar_pregunta.video": "¿Borrar este vídeo?",
+  "movil.nova3.fotos.video_no": "No se puede ver el vídeo ahora",
+  "movil.nova3.camara.error.lento": "Vídeo demasiado pesado"
 }

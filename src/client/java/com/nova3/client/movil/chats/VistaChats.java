@@ -47,7 +47,12 @@ public class VistaChats extends Vista {
 
     /** Si lo último del chat es una foto sin texto. */
     private static boolean esFoto(Resumen r) {
-        return r.ultimoAutor() != null && r.ultimoTipo().equals(com.nova3.movil.fotos.Fotos.TIPO) && r.ultimoTexto().isEmpty();
+        return r.ultimoAutor() != null && (r.ultimoTipo().equals(com.nova3.movil.fotos.Fotos.TIPO) || esVideo(r)) && r.ultimoTexto().isEmpty();
+    }
+
+    /** Si lo último es un vídeo (el servidor lo dice como {@code "video"}). */
+    private static boolean esVideo(Resumen r) {
+        return r.ultimoTipo().equals(com.nova3.movil.fotos.Videos.TIPO);
     }
 
     private void fila(GuiGraphics g, Resumen r, int y, boolean encima) {
@@ -60,12 +65,13 @@ public class VistaChats extends Vista {
         String debajo = gris ? I18n.get("movil.nova3.chats.sin_movil_corto") : ultimo(r);
         int anchoDebajo = W - 30 - (r.sinLeer() > 0 ? 24 : 8);
         if (!gris && esFoto(r)) {
-            // lo último es una foto: el glifo de la cámara y «Foto»
+            // lo último es una foto (o un vídeo): su glifo y «Foto» (o «Vídeo»)
+            boolean video = esVideo(r);
             String antes = debajo.substring(0, debajo.length() - r.ultimoTexto().length());
             int x = 30 + Ui.ancho(antes);
             Ui.texto(g, antes, 30, y + 17, Ui.TEXTO2);
-            Ui.glifo(g, G_CAMARA, x, y + 16, Ui.TEXTO2);
-            Ui.texto(g, Ui.cortar(I18n.get("movil.nova3.fotos.foto"), Math.max(0, anchoDebajo - (x - 30) - 12)), x + 12, y + 17, Ui.TEXTO2);
+            Ui.glifo(g, video ? com.nova3.client.movil.fotos.VideosCliente.G_PLAY : G_CAMARA, x, y + 16, Ui.TEXTO2);
+            Ui.texto(g, Ui.cortar(I18n.get(video ? "movil.nova3.fotos.video" : "movil.nova3.fotos.foto"), Math.max(0, anchoDebajo - (x - 30) - 12)), x + 12, y + 17, Ui.TEXTO2);
         } else Ui.texto(g, Ui.cortar(debajo, anchoDebajo), 30, y + 17, gris ? Gente.GRIS : Ui.TEXTO2);
         if (r.sinLeer() > 0) Ui.insignia(g, r.sinLeer(), W - 13, y + 21);
         Ui.rect(g, 30, y + FILA - 1, W - 30, 1, Ui.LINEA);

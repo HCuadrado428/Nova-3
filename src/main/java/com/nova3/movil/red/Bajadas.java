@@ -16,6 +16,8 @@ import java.util.Deque;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Bajadas por trozos, del servidor al cliente: lo grande (una foto entera) no sale de golpe, sino en trozos de
@@ -34,6 +36,11 @@ import java.util.concurrent.Executor;
  * sale. En memoria solo hay ese trozo, así que no cuenta en {@link #MAX_EN_COLA}; en su lugar, cada jugador tiene como
  * mucho {@link #ARCHIVOS_POR_JUGADOR} archivos en cola y entre todos {@link #ARCHIVOS_TOTAL}, y cada uno mide como
  * mucho {@link #MAX_ARCHIVO}. Si el archivo cambia o desaparece mientras sale (se ha borrado), se deja de mandar.
+ * Quien lo pone puede dar con qué volver a mirar, cada {@link #MIRAR_CADA} trozos, si el jugador aún puede recibirlo
+ * (si no, se corta) y a quién avisar cuando se corta ({@link #ROTO} o {@link #SIN_PERMISO}).
+ *
+ * <p><b>Lo pequeño no espera.</b> Lo que tiene en cola cada jugador sale por turnos (un trozo de cada cosa), así que una
+ * miniatura no se queda detrás de un vídeo entero.
  */
 public final class Bajadas {
 
@@ -49,6 +56,10 @@ public final class Bajadas {
     public static final int MAX_CLAVE = 64;
     /** Archivos que puede tener en cola cada jugador, entre todos, y lo más que puede medir cada uno. */
     public static final int ARCHIVOS_POR_JUGADOR = 3, ARCHIVOS_TOTAL = 48, MAX_ARCHIVO = 64 * 1024 * 1024;
+    /** Cada cuántos trozos de un archivo se vuelve a mirar si el jugador aún puede recibirlo. */
+    public static final int MIRAR_CADA = 8;
+    /** Por qué se ha cortado un archivo a medias: no se ha podido leer (o ha cambiado), o ya no puede recibirlo. */
+    public static final String ROTO = "roto", SIN_PERMISO = "sin_permiso";
 
     /** Donde se leen los trozos de los archivos (un hilo propio). Solo se cambia en las pruebas. */
     public static Executor disco = com.nova3.movil.fotos.Hilos.grupo("Nova3-Bajadas-Disco", 1);
@@ -62,6 +73,9 @@ public final class Bajadas {
         final byte[] datos;
         final Path archivo;
         final int total;
+        /** Con archivo: si aún puede recibirlo (o null) y a quién avisar si se corta (o null). */
+        final BooleanSupplier sigue;
+        final Consumer<String> alCortar;
         int siguiente;
         /** Con archivo: el trozo {@link #siguiente} ya leído (o null), si se está leyendo, y si ha fallado. */
         volatile byte[] listo;
@@ -73,14 +87,22 @@ public final class Bajadas {
             this.datos = datos;
             this.archivo = null;
             this.total = datos.length;
+            this.sigue = null;
+            this.alCortar = null;
         }
 
-        Envio(String app, String clave, Path archivo, int total) {
+        Envio(String app, String clave, Path archivo, int total, BooleanSupplier sigue, Consumer<String> alCortar) {
             this.app = app;
             this.clave = clave;
             this.datos = null;
             this.archivo = archivo;
             this.total = total;
+            this.sigue = sigue;
+            this.alCortar = alCortar;
+        }
+
+        void cortar(String motivo) {
+            if (alCortar != null) alCortar.accept(motivo);
         }
 
         int trozos() {
@@ -177,11 +199,21 @@ public final class Bajadas {
      * @return si se ha puesto (no, si ya tiene demasiados archivos en cola, o hay demasiados entre todos)
      */
     public static boolean mandarArchivo(ServerPlayer j, String app, String clave, Path archivo, int total) {
+        return mandarArchivo(j, app, clave, archivo, total, null, null);
+    }
+
+    /**
+     * Lo mismo, y cada {@link #MIRAR_CADA} trozos se mira {@code sigue} (en el hilo del servidor): si ya no, se deja
+     * de mandar. Si se corta a medias (por eso, o porque el archivo no se puede leer), se avisa a {@code alCortar} con
+     * {@link #SIN_PERMISO} o {@link #ROTO}. Cualquiera de los dos puede ser null.
+     */
+    public static boolean mandarArchivo(ServerPlayer j, String app, String clave, Path archivo, int total,
+                                        BooleanSupplier sigue, Consumer<String> alCortar) {
         iniciar();
         if (clave.length() > MAX_CLAVE || total <= 0 || total > MAX_ARCHIVO || j.hasDisconnected()) return false;
         Cola c = cola(j);
         if (archivosEnCola(j.getUUID()) >= ARCHIVOS_POR_JUGADOR || archivosEnColaTotal() >= ARCHIVOS_TOTAL) return false;
-        Envio e = new Envio(app, clave, archivo, total);
+        Envio e = new Envio(app, clave, archivo, total, sigue, alCortar);
         c.envios.add(e);
         leerSiguiente(e);
         return true;
@@ -241,7 +273,10 @@ public final class Bajadas {
         COLAS.remove(quien);
     }
 
-    /** Manda a cada jugador los trozos que le tocan en este tic, sin pasar del tope entre todos. */
+    /**
+     * Manda a cada jugador los trozos que le tocan en este tic, sin pasar del tope entre todos. Lo de cada jugador sale
+     * por turnos: cada trozo es de la cosa siguiente de su cola, así que lo pequeño no espera detrás de lo grande.
+     */
     public static void repartir(MinecraftServer servidor) {
         COLAS.values().removeIf(c -> c.j.hasDisconnected() || c.envios.isEmpty());
         if (COLAS.isEmpty()) return;
@@ -249,40 +284,63 @@ public final class Bajadas {
         int total = 0, primero = Math.floorMod(turno++, todas.size());
         for (int k = 0; k < todas.size() && total < TROZOS_POR_TIC_TOTAL; k++) {
             Cola c = todas.get((primero + k) % todas.size());
-            ServerPlayer j = c.j;
-            Deque<Envio> cola = c.envios;
-            for (int n = 0; n < TROZOS_POR_TIC && !cola.isEmpty() && total < TROZOS_POR_TIC_TOTAL; n++) {
-                Envio env = cola.peek();
-                byte[] trozo;
-                int i = env.siguiente;
-                if (env.datos != null) {
-                    int desde = i * Subidas.TROZO, hasta = Math.min(env.datos.length, desde + Subidas.TROZO);
-                    trozo = java.util.Arrays.copyOfRange(env.datos, desde, hasta);
-                } else {
-                    if (env.roto) {
-                        // se ha borrado o cambiado mientras salía: no se manda más (al cliente se le caduca lo que tenga)
-                        cola.poll();
-                        continue;
-                    }
-                    trozo = env.listo;
-                    // aún se está leyendo: en este tic no le toca a este jugador
-                    if (trozo == null) break;
-                    env.listo = null;
-                }
-                env.siguiente++;
+            for (int n = 0; n < TROZOS_POR_TIC && total < TROZOS_POR_TIC_TOTAL; n++) {
+                if (!mandarUno(c)) break;
                 total++;
-                int largoTotal = env.total;
-                MovilRed.enviar(j, env.app, "bajada", b -> {
-                    b.writeUtf(env.clave, MAX_CLAVE);
-                    b.writeVarInt(largoTotal);
-                    b.writeVarInt(i);
-                    b.writeByteArray(trozo);
-                });
-                if (env.siguiente >= env.trozos()) cola.poll();
-                else if (env.archivo != null) leerSiguiente(env);
             }
         }
         COLAS.values().removeIf(c -> c.envios.isEmpty());
+    }
+
+    /**
+     * Manda un trozo de lo primero de la cola de ese jugador que lo tenga listo, y lo pone al final de la cola (si le
+     * queda algo). @return si ha salido un trozo
+     */
+    private static boolean mandarUno(Cola c) {
+        ServerPlayer j = c.j;
+        Deque<Envio> cola = c.envios;
+        for (int intentos = cola.size(); intentos > 0 && !cola.isEmpty(); intentos--) {
+            Envio env = cola.poll();
+            byte[] trozo;
+            int i = env.siguiente;
+            if (env.datos != null) {
+                int desde = i * Subidas.TROZO, hasta = Math.min(env.datos.length, desde + Subidas.TROZO);
+                trozo = java.util.Arrays.copyOfRange(env.datos, desde, hasta);
+            } else {
+                if (env.roto) {
+                    // se ha borrado o cambiado mientras salía: no se manda más (y se avisa)
+                    env.cortar(ROTO);
+                    continue;
+                }
+                // cada pocos trozos: ¿aún puede recibirlo? (se ha salido del chat, se ha borrado...)
+                if (i > 0 && i % MIRAR_CADA == 0 && env.sigue != null && !env.sigue.getAsBoolean()) {
+                    env.listo = null;
+                    env.cortar(SIN_PERMISO);
+                    continue;
+                }
+                trozo = env.listo;
+                if (trozo == null) {
+                    // aún se está leyendo: le toca a lo siguiente de su cola
+                    cola.add(env);
+                    continue;
+                }
+                env.listo = null;
+            }
+            env.siguiente++;
+            int largoTotal = env.total;
+            MovilRed.enviar(j, env.app, "bajada", b -> {
+                b.writeUtf(env.clave, MAX_CLAVE);
+                b.writeVarInt(largoTotal);
+                b.writeVarInt(i);
+                b.writeByteArray(trozo);
+            });
+            if (env.siguiente < env.trozos()) {
+                cola.add(env);
+                if (env.archivo != null) leerSiguiente(env);
+            }
+            return true;
+        }
+        return false;
     }
 
     /** Manda ya todo lo que haya en cola (para las pruebas; con {@link #disco} en el mismo hilo). */

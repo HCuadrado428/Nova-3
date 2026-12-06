@@ -426,5 +426,7 @@
   "movil.nova3.camara.error.medidas": "Invalid image size",
   "movil.nova3.fotos.cuenta_videos": "%s/%s photos · %s/%s videos",
   "movil.nova3.fotos.video": "Video",
-  "movil.nova3.fotos.borrar_pregunta.video": "Delete this video?"
+  "movil.nova3.fotos.borrar_pregunta.video": "Delete this video?",
+  "movil.nova3.fotos.video_no": "Can't play this video now",
+  "movil.nova3.camara.error.lento": "Video too heavy"
 }

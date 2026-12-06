@@ -95,9 +95,10 @@ public class VistaChat extends Vista {
             }
             if (foto != null) {
                 FotosCliente.Imagen im = FotosCliente.imagen(foto, FotosCliente.Forma.MINI);
-                if (im != null) im.llenar(g, x + 3, ty, fotoW, fotoH);
-                if (im != null && duracion > 0) com.nova3.client.movil.fotos.VideosCliente.insignia(g, x + 3, ty, fotoW, fotoH, duracion);
-                else {
+                if (im != null) {
+                    im.llenar(g, x + 3, ty, fotoW, fotoH);
+                    if (duracion > 0) com.nova3.client.movil.fotos.VideosCliente.insignia(g, x + 3, ty, fotoW, fotoH, duracion);
+                } else {
                     Ui.rect(g, x + 3, ty, fotoW, fotoH, 0xFF151B21);
                     if (FotosCliente.noHay(foto)) Ui.centrado(g, I18n.get("movil.nova3.fotos.borrada"), x + 3 + fotoW / 2, ty + fotoH / 2 - 4, Ui.TEXTO2);
                     else Ui.glifo(g, G_FOTO, x + 3 + fotoW / 2 - 4, ty + fotoH / 2 - 4, 0xFF3A4652);
@@ -110,6 +111,21 @@ public class VistaChat extends Vista {
             }
             Ui.mini(g, hora, x + ancho - 5 - Ui.anchoMini(hora), ty + 1, mia ? HORA_MIA : Ui.TEXTO2);
         }
+    }
+
+    /**
+     * Dónde están las fotos (y vídeos) de las burbujas que se ven enteras ahora mismo, en coordenadas de la vista
+     * ({@code {x, y, w, h}}): para que la prueba en el juego mire que no salen lisas.
+     */
+    public List<int[]> zonasFotos() {
+        List<int[]> zonas = new ArrayList<>();
+        int abajo = yCaja() - 3;
+        for (Burbuja b : burbujas.values()) {
+            if (b.foto == null || b.y == -10000) continue;
+            int fy = b.y + 3 + (b.conNombre ? 11 : 0);
+            if (fy >= ARRIBA && fy + b.fotoH <= abajo) zonas.add(new int[]{b.x + 3, fy, b.fotoW, b.fotoH});
+        }
+        return zonas;
     }
 
     /** El número del chat que se está viendo. */

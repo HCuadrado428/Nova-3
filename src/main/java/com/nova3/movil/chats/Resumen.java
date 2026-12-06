@@ -19,7 +19,7 @@ import java.util.UUID;
  * @param ultimoAutor  quién escribió el último mensaje (null si el chat está vacío)
  * @param ultimoNombre cómo se llama
  * @param ultimoTexto  el principio del último mensaje
- * @param ultimoTipo   lo que llevaba pegado el último mensaje ({@code "foto"}...), o {@code ""}
+ * @param ultimoTipo   lo que llevaba pegado el último mensaje ({@code "foto"}, {@code "video"}...), o {@code ""}
  */
 public record Resumen(int id, boolean grupo, String nombre, UUID quien, int miembros, boolean activo, int sinLeer,
                       long orden, UUID ultimoAutor, String ultimoNombre, String ultimoTexto, String ultimoTipo) {
