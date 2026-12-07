@@ -2,8 +2,16 @@ package com.nova3.client.pociones;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import com.nova3.Nova3;
 import com.nova3.client.mixin.PostChainAccessor;
+import com.nova3.pociones.PocionNova;
 import com.nova3.pociones.Pociones;
 import com.nova3.pociones.Rarezas;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -14,6 +22,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.EffectInstance;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.PostPass;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -22,6 +31,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.LivingEntity;
+import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +56,8 @@ import java.util.function.Consumer;
  * apagan (se avisa una vez) para no romper su dibujo; los contornos de la térmica y lo del HUD siguen. Si un shader no se
  * puede cargar, se apaga ese y se apunta en el registro ({@link #fallos()}).
  *
- * <p>El <b>sedante</b> no usa shaders: párpados que se cierran a ratos y, el fuerte, pantalla negra con «Zzz…».
+ * <p>El <b>sedante</b> no usa shaders: párpados que se cierran a ratos y, el fuerte, pantalla negra (antes del HUD, así
+ * que esconder el HUD no lo quita) con «Zzz…».
  */
 public final class PantallaCliente {
 
@@ -100,7 +112,7 @@ public final class PantallaCliente {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         float distorsion = mc.options.screenEffectScale().get().floatValue();
-        float reloj = (mc.player.tickCount % 24000 + parcial) / 20.0F;
+        float reloj = (mc.level.getGameTime() % 24000L + parcial) / 20.0F;
         MobEffectInstance miedo = mc.player.getEffect(Pociones.MIEDO.efecto);
         if (miedo != null) {
             float k = (miedo.getAmplifier() > 0 ? 1.0F : 0.6F) * entrada(miedo);
@@ -137,6 +149,7 @@ public final class PantallaCliente {
             float k = entrada(ciego);
             aplicar(CIEGO, parcial, ef -> ef.safeGetUniform("Intensidad").set(k));
         }
+        sedante(mc, parcial);
     }
 
     /** Entra y sale poco a poco (el primer y el último par de segundos). */
@@ -273,34 +286,76 @@ public final class PantallaCliente {
         }
     }
 
-    // ------------------------------------------------------------------ sedante (HUD)
+    // ------------------------------------------------------------------ sedante (sin shaders, antes del HUD: F1 no lo quita)
 
-    private static void hud(GuiGraphics g, float parcial) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) return;
-        MobEffectInstance sedante = mc.player.getEffect(Pociones.SEDANTE.efecto);
-        if (sedante == null) return;
-        int w = g.guiWidth(), h = g.guiHeight();
+    /** Flojo: un velo y los párpados, que se cierran a ratos (cada 4 s, uno de cada tres más largo). Dormido: negro. */
+    private static void sedante(Minecraft mc, float parcial) {
+        if (!mc.player.hasEffect(Pociones.SEDANTE.efecto)) return;
         if (dormido > 0) {
-            int a = (int) (Mth.clamp((dormido + parcial) / 30.0F, 0.0F, 1.0F) * 255);
-            g.fill(0, 0, w, h, a << 24);
-            if (a > 200) {
-                float t = (mc.player.tickCount + parcial) / 20.0F;
-                int dy = (int) (Mth.sin(t * 1.5F) * 3.0F);
-                g.drawCenteredString(mc.font, Component.translatable("pociones.nova3.dormido"), w / 2, h / 2 - 4 + dy, 0x8890B0);
-            }
+            velo(-1.0F, -1.0F, 1.0F, 1.0F, 0.0F, 0.0F, 0.0F, Mth.clamp((dormido + parcial) / 30.0F, 0.0F, 1.0F));
             return;
         }
-        // flojo: un velo y los párpados, que se cierran a ratos (cada 4 s, uno de cada tres más largo)
-        g.fill(0, 0, w, h, 0x28000010);
-        float t = mc.player.tickCount + parcial;
+        velo(-1.0F, -1.0F, 1.0F, 1.0F, 0.0F, 0.0F, 0.06F, 0.16F);
+        float t = mc.level.getGameTime() % 1000000L + parcial;
         float ciclo = t % 80.0F, largo = ((int) (t / 80.0F)) % 3 == 2 ? 30.0F : 16.0F;
         float cierre = ciclo < largo ? Mth.sin((float) Math.PI * ciclo / largo) : 0.0F;
-        int alto = (int) (cierre * cierre * h * 0.52F);
-        if (alto > 0) {
-            g.fill(0, 0, w, alto, 0xF0000000);
-            g.fill(0, h - alto, w, h, 0xF0000000);
+        float alto = cierre * cierre * 1.04F;
+        if (alto > 0.002F) {
+            velo(-1.0F, 1.0F - alto, 1.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.94F);
+            velo(-1.0F, -1.0F, 1.0F, -1.0F + alto, 0.0F, 0.0F, 0.0F, 0.94F);
         }
+    }
+
+    /** Un rectángulo de color encima de todo (en coordenadas de pantalla de -1 a 1). */
+    private static void velo(float x0, float y0, float x1, float y1, float r, float g, float b, float a) {
+        Matrix4f proyeccion = RenderSystem.getProjectionMatrix();
+        VertexSorting orden = RenderSystem.getVertexSorting();
+        PoseStack vista = RenderSystem.getModelViewStack();
+        vista.pushPose();
+        vista.setIdentity();
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setProjectionMatrix(new Matrix4f(), VertexSorting.ORTHOGRAPHIC_Z);
+        RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        try {
+            BufferBuilder bb = Tesselator.getInstance().getBuilder();
+            bb.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            bb.vertex(x0, y0, 0.0D).color(r, g, b, a).endVertex();
+            bb.vertex(x1, y0, 0.0D).color(r, g, b, a).endVertex();
+            bb.vertex(x1, y1, 0.0D).color(r, g, b, a).endVertex();
+            bb.vertex(x0, y1, 0.0D).color(r, g, b, a).endVertex();
+            BufferUploader.drawWithShader(bb.end());
+        } finally {
+            RenderSystem.setProjectionMatrix(proyeccion, orden);
+            vista.popPose();
+            RenderSystem.applyModelViewMatrix();
+            RenderSystem.disableBlend();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableDepthTest();
+            RenderSystem.enableCull();
+        }
+    }
+
+    /** Dormido: «Zzz…» en el HUD, encima del negro. */
+    private static void hud(GuiGraphics g, float parcial) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || dormido < 25) return;
+        float t = (mc.level.getGameTime() % 24000L + parcial) / 20.0F;
+        int dy = (int) (Mth.sin(t * 1.5F) * 3.0F);
+        g.drawCenteredString(mc.font, Component.translatable("pociones.nova3.dormido"), g.guiWidth() / 2, g.guiHeight() / 2 - 4 + dy, 0x8890B0);
+    }
+
+    /** Si quien juega lleva alguna poción que ya se nota en su pantalla (entonces, en primera persona, sin burbujitas propias). */
+    public static boolean enPantalla(LivingEntity e) {
+        for (PocionNova p : List.of(Pociones.SEPIA, Pociones.CIEGO_AL_COLOR, Pociones.ESTATICA, Pociones.MIEDO, Pociones.MAREO,
+                Pociones.SEDANTE, Pociones.VISION_TERMICA, Pociones.CONTROLES_CAMBIADOS))
+            if (e.hasEffect(p.efecto)) return true;
+        return false;
     }
 
     // ------------------------------------------------------------------ para la prueba en el juego

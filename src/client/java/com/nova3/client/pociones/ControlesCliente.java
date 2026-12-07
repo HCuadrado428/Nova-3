@@ -51,7 +51,7 @@ public final class ControlesCliente {
         MobEffectInstance mareo = j.getEffect(Pociones.MAREO.efecto);
         if (mareo != null && (in.forwardImpulse != 0.0F || in.leftImpulse != 0.0F)) {
             float k = mareo.getAmplifier() > 0 ? ZIGZAG_FUERTE : ZIGZAG;
-            float t = j.tickCount;
+            float t = j.level().getGameTime();
             // el zigzag, y de vez en cuando un traspiés
             float lado = Mth.sin(t * 0.13F) * k + Mth.sin(t * 0.041F + 1.7F) * k * 0.4F;
             in.leftImpulse = Mth.clamp(in.leftImpulse + lado * Math.max(Math.abs(in.forwardImpulse), 0.5F), -1.0F, 1.0F);
@@ -69,7 +69,7 @@ public final class ControlesCliente {
         int quedan = mareo.isInfiniteDuration() ? 1000 : mareo.getDuration();
         k *= Mth.clamp(quedan / 40.0F, 0.0F, 1.0F);
         if (k <= 0.0F) return;
-        float t = mc.player.tickCount + parcial;
+        float t = (mc.level == null ? 0 : mc.level.getGameTime() % 1000000L) + parcial;
         pila.mulPose(Axis.ZP.rotationDegrees(Mth.sin(t * 0.07F) * 7.0F * k));
         pila.mulPose(Axis.XP.rotationDegrees(Mth.sin(t * 0.05F + 1.0F) * 2.5F * k));
         pila.mulPose(Axis.YP.rotationDegrees(Mth.sin(t * 0.031F + 2.0F) * 2.0F * k));

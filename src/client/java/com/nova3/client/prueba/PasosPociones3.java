@@ -194,7 +194,7 @@ final class PasosPociones3 {
                 double x = -4.0D + t * 0.9D, z = 3.0D + Math.sin(t * 0.6D) * 2.0D;
                 colocar(r, x, z, (float) Math.toDegrees(Math.atan2(-0.9D, Math.cos(t * 0.6D) * 1.2D)));
             };
-            enServidor(sp -> ir(sp, 0.5D, -3.0D, 0.0F, 45.0F));
+            enServidor(sp -> ir(sp, 0.5D, -1.5D, 0.0F, 28.0F));
         });
         paso("434_huellas", 5, () -> mover = null);
         sin("huellas_comprobar", 2, () ->
@@ -319,7 +319,9 @@ final class PasosPociones3 {
                 ir(sp, 0.5D, 0.5D, 0.0F, 30.0F);
             });
             RemotePlayer d = otro(6, "Dormilon", 0.5D, 3.5D, 90.0F);
+            // lo mismo que pondría el servidor: la marca y la postura (que el cliente no le cambia mientras duerme)
             marcar(d, Pociones.SEDANTE);
+            d.setPose(Pose.SLEEPING);
         });
         sin("dormido_otro_comprobar", 2, () -> {
             comprobar("el otro dormido no está tumbado: " + de(6).getPose(), de(6).getPose() == Pose.SLEEPING);

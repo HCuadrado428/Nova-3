@@ -23,7 +23,7 @@ public abstract class PantallaPocionesMixin {
         PantallaCliente.trasMundo(parcial);
     }
 
-    @Inject(method = "bobHurt(Lcom/mojang/blaze3d/vertex/PoseStack;F)V", at = @At("TAIL"))
+    @Inject(method = "bobHurt(Lcom/mojang/blaze3d/vertex/PoseStack;F)V", at = @At("RETURN"))
     private void nova3$mareo(PoseStack pila, float parcial, CallbackInfo ci) {
         ControlesCliente.mareoCamara(pila, parcial);
     }

@@ -121,7 +121,7 @@ public final class HuellasCliente {
                 Matrix4f m4 = ps.last().pose();
                 Matrix3f m3 = ps.last().normal();
                 // la pisada mira hacia +x; el pie izquierdo, de espejo
-                float l = 0.16F, an = 0.08F, u0 = h.izquierda() ? 1.0F : 0.0F, u1 = h.izquierda() ? 0.0F : 1.0F;
+                float l = 0.2F, an = 0.12F, u0 = h.izquierda() ? 1.0F : 0.0F, u1 = h.izquierda() ? 0.0F : 1.0F;
                 esquina(vc, m4, m3, -l, -an, u0, 1.0F, a, luz);
                 esquina(vc, m4, m3, -l, an, u1, 1.0F, a, luz);
                 esquina(vc, m4, m3, l, an, u1, 0.0F, a, luz);
