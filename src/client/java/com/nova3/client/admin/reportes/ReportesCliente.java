@@ -69,7 +69,7 @@ public final class ReportesCliente {
         // lo adjunto se pide por el panel (el servidor mira que sea de un reporte que este admin puede ver): la foto o la
         // miniatura con pedir_foto, y el vídeo con ver_video. Va antes que lo de la sección Móvil, para que se apunte
         // siempre con el número del reporte
-        java.util.function.BiPredicate<String, String> antes = FotosCliente.pedirAparte;
+        java.util.function.BiPredicate<String, String> pedirAntes = FotosCliente.pedirAparte;
         FotosCliente.pedirAparte = ((java.util.function.BiPredicate<String, String>) (id, tipo) -> {
             if (!FOTOS.contains(id) || !PanelCliente.SECCIONES.contains(Reportes.REPORTES)) return false;
             if (tipo.equals(Videos.CLAVE)) PanelCliente.accion(Reportes.REPORTES, "ver_video", b -> b.writeUtf(id, Fotos.LARGO_ID));
@@ -78,7 +78,8 @@ public final class ReportesCliente {
                 b.writeBoolean(tipo.equals("f:"));
             });
             return true;
-        }).or(antes);
+        }).or(pedirAntes);
+
 
         String s = Reportes.REPORTES;
         PanelCliente.alRecibir(s, "contador", b -> {

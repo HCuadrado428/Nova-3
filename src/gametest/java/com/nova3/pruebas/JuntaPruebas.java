@@ -296,7 +296,7 @@ public class JuntaPruebas implements FabricGameTest {
         ServerPlayer op = jugador(h, "op_ret"), ana = jugador(h, "ana_ret"), beto = jugador(h, "beto_ret");
         montar(h, Set.of(op), List.of(op, ana, beto), m -> {
             enLlamada(ana, beto);
-            comprobar(Moviles.quitarMovil(op, beto.getUUID(), 0), "no se puede quitar el móvil");
+            comprobar(Moviles.quitarMovil(op, beto.getUUID(), 3), "no se puede quitar el móvil");
             comprobar(!Llamadas.ocupado(beto.getUUID()) && !Llamadas.ocupado(ana.getUUID()), "con el móvil retenido sigue en la llamada");
             m.reloj += 600_000L;
             MovilRed.nuevoSegundo();
