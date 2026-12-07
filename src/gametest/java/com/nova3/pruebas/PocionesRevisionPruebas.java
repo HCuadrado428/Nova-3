@@ -250,12 +250,12 @@ public class PocionesRevisionPruebas implements FabricGameTest {
         comprobar(z.startRiding(montura, true), "el zombi no se puede montar");
         montura.positionRider(z);
         double zNormal = z.getY() - montura.getY();
-        double desfase = zNormal - gigante;
+        double desfase = zNormal - enganche * 2;
         dar(z, Pociones.ENANO, 0);
         TicPociones.tic(z);
         montura.positionRider(z);
         double zEnano = z.getY() - montura.getY();
-        comprobar(Math.abs(zEnano - (gigante + desfase * 0.5D)) < 0.03D, "el jinete enano no se engancha a escala: " + zNormal + " → " + zEnano);
+        comprobar(Math.abs(zEnano - (enganche * 2 + desfase * 0.5D)) < 0.03D, "el jinete enano no se engancha a escala: " + zNormal + " → " + zEnano);
         h.succeed();
     }
 
