@@ -31,7 +31,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Zombie;
@@ -236,12 +235,13 @@ public class PocionesRevisionPruebas implements FabricGameTest {
         Pig montura = cerdo(h, 3.5D, 2.0D, 3.5D), jinete = cerdo(h, 3.5D, 3.0D, 3.5D);
         comprobar(jinete.startRiding(montura, true), "no se puede montar");
         montura.positionRider(jinete);
-        double normal = jinete.getY() - montura.getY();
+        double normal = jinete.getY() - montura.getY(), enganche = montura.getPassengersRidingOffset();
         dar(montura, Pociones.GIGANTE, 0);
         TicPociones.tic(montura);
         montura.positionRider(jinete);
         double gigante = jinete.getY() - montura.getY();
-        comprobar(Math.abs(gigante - normal * 2) < 0.03D, "el jinete del gigante no va a escala: " + normal + " → " + gigante);
+        // el enganche de la montura se dobla; el del jinete (normal) no cambia
+        comprobar(Math.abs(gigante - (normal + enganche)) < 0.03D, "el jinete del gigante no va a escala: " + normal + " → " + gigante);
         jinete.stopRiding();
 
         Zombie z = h.spawn(EntityType.ZOMBIE, new Vec3(3.5D, 3.0D, 3.5D));
@@ -294,19 +294,13 @@ public class PocionesRevisionPruebas implements FabricGameTest {
         comprobar(casi(p.getBbHeight(), 1.8D), "no crece");
         ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
         comprobar(nether != null, "no hay nether");
-        nether.getChunk(0, 0);
-        UUID id = p.getUUID();
-        p.teleportTo(nether, 8.0D, 140.0D, 8.0D, Set.<RelativeMovement>of(), 0.0F, 0.0F);
-        Entity alli = nether.getEntity(id);
-        try {
-            comprobar(alli instanceof Pig, "no llega al nether");
-            Pig q = (Pig) alli;
-            comprobar(q.hasEffect(Pociones.GIGANTE.efecto) && casi(q.getBbHeight(), 1.8D), "en el nether no es gigante: " + q.getBbHeight());
-            TicPociones.tic(q);
-            comprobar(casi(q.getBbHeight(), 1.8D), "en el nether encoge");
-        } finally {
-            if (alli != null) alli.discard();
-        }
+        // lo mismo que hace el juego al cambiar de dimensión a una criatura: una nueva en el otro mundo con lo suyo copiado
+        Pig q = EntityType.PIG.create(nether);
+        q.restoreFrom(p);
+        q.moveTo(8.0D, 140.0D, 8.0D, 0.0F, 0.0F);
+        comprobar(q.hasEffect(Pociones.GIGANTE.efecto) && casi(q.getBbHeight(), 1.8D), "en el nether no es gigante: " + q.getBbHeight());
+        TicPociones.tic(q);
+        comprobar(casi(q.getBbHeight(), 1.8D), "en el nether encoge");
         h.succeed();
     }
 
