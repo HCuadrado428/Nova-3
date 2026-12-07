@@ -25,6 +25,8 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -336,11 +338,26 @@ public final class Creativo {
         return true;
     }
 
-    /** El efecto de un estofado sospechoso: como los de las flores, corto. */
+    /** Los efectos que dan las flores de vanilla en un estofado sospechoso (los únicos que puede llevar uno del creativo de rango). */
+    private static Set<Integer> efectosDeFlores;
+
+    private static Set<Integer> efectosDeFlores() {
+        if (efectosDeFlores == null) {
+            Set<Integer> s = new java.util.HashSet<>();
+            for (MobEffect e : new MobEffect[]{MobEffects.SATURATION, MobEffects.NIGHT_VISION, MobEffects.FIRE_RESISTANCE, MobEffects.BLINDNESS,
+                    MobEffects.WEAKNESS, MobEffects.REGENERATION, MobEffects.JUMP, MobEffects.POISON, MobEffects.WITHER})
+                s.add(MobEffect.getId(e));
+            efectosDeFlores = Set.copyOf(s);
+        }
+        return efectosDeFlores;
+    }
+
+    /** El efecto de un estofado sospechoso: solo los de las flores de vanilla, cortos. */
     private static boolean estofadoInocuo(ListTag l) {
         if (l.size() > 4) return false;
         for (Tag t : l)
-            if (!(t instanceof CompoundTag c) || !soloClaves(c, "EffectId", "EffectDuration") || !entre(c.get("EffectId"), 0, 255)
+            if (!(t instanceof CompoundTag c) || !soloClaves(c, "EffectId", "EffectDuration") || !(c.get("EffectId") instanceof NumericTag id)
+                    || !efectosDeFlores().contains(id.getAsInt())
                     || (c.contains("EffectDuration") && !entre(c.get("EffectDuration"), 0, MAX_ESTOFADO))) return false;
         return true;
     }

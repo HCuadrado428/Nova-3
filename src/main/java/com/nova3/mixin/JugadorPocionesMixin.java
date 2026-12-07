@@ -20,6 +20,7 @@ public abstract class JugadorPocionesMixin {
 
     @ModifyReturnValue(method = "getDimensions", at = @At("RETURN"))
     private EntityDimensions nova3$tamano(EntityDimensions d) {
+        Tamanos.tocarCaja();
         float s = Tamanos.escala((Player) (Object) this);
         return s == 1.0F ? d : d.scale(s);
     }

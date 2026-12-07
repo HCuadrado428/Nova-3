@@ -11,7 +11,9 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
@@ -22,11 +24,11 @@ import org.joml.Vector3f;
  * Golpes, daño y caídas de las pociones (servidor; lo llaman los mixins de {@code LivingEntity}, {@code Player} y
  * {@code Mob}).
  * <ul>
- *   <li><b>Gigante:</b> empuja el triple, cae «menos» a su escala y, al caer de altura, da un pisotón (daño en área sin
- *       romper bloques, con tope contra jugadores).</li>
+ *   <li><b>Gigante:</b> empuja el triple, cae «menos» a su escala y, al caer de altura (3 bloques por su escala, no al
+ *       saltar), da un pisotón (daño en área sin romper bloques, con tope contra jugadores y con espera).</li>
  *   <li><b>Enano:</b> recibe ×1,5 de daño.</li>
  *   <li><b>Sed de sangre:</b> a puño limpio pega muy fuerte (atributo del efecto) y empuja muchísimo; con algo en la mano
- *       no pega. Contra jugadores, con tope. Quien muere así revienta en una nube (sin sangre).</li>
+ *       no pega. Contra jugadores, con tope de daño y de empujón; una criatura sedienta, con tope en lo que pega de más. Quien muere así revienta en una nube (sin sangre).</li>
  *   <li><b>Rebote:</b> sin daño de caída (salvo agachado, que no rebota). <b>Luna:</b> la caída cuenta un cuarto.</li>
  *   <li><b>Burbuja:</b> un golpe la revienta y no hace daño; hasta tocar el suelo, la caída tampoco.</li>
  *   <li><b>Niebla viviente:</b> los monstruos no te fijan como objetivo de lejos.</li>
@@ -38,13 +40,25 @@ public final class Golpes {
 
     /** Cuánto empujan de más el gigante y el puño sediento. */
     public static final double EMPUJE_GIGANTE = 0.8D, EMPUJE_SED = 2.0D;
-    /** Desde qué altura de caída pisa fuerte el gigante. */
+    /** Desde qué altura de caída pisa fuerte el gigante (en bloques de verdad, por su escala: ×2 desde 6, ×3 desde 9). */
     public static final float CAIDA_PISOTON = 3.0F;
+    /** Tics de espera entre dos pisotones. */
+    public static final int ESPERA_PISOTON = 40;
+    /** Contra un jugador, lo que se empuja de más (gigante y sed de sangre juntos) tiene este tope. */
+    public static final double EMPUJE_MAX_JUGADOR = 0.8D;
+    /** Lo que suma la sed de sangre al ataque por cada nivel (el modificador del efecto). */
+    public static final double ATAQUE_SED = 15.0D;
 
     /** Si es un puñetazo directo de alguien con sed de sangre (nada en la mano principal). */
     public static boolean punoSediento(DamageSource fuente) {
         return fuente.getEntity() instanceof Player p && fuente.getDirectEntity() == p && sediento(p) && p.getMainHandItem().isEmpty()
                 && fuente.is(DamageTypes.PLAYER_ATTACK);
+    }
+
+    /** Si es un golpe directo, cuerpo a cuerpo, de una criatura (que no es un jugador) con sed de sangre. */
+    public static boolean mordiscoSediento(DamageSource fuente) {
+        return fuente.getEntity() instanceof LivingEntity a && !(a instanceof Player) && fuente.getDirectEntity() == a && sediento(a)
+                && fuente.is(DamageTypes.MOB_ATTACK);
     }
 
     public static boolean sediento(LivingEntity e) {
@@ -78,6 +92,15 @@ public final class Golpes {
     public static float dano(LivingEntity v, DamageSource fuente, float cantidad) {
         if (v.level().isClientSide) return cantidad;
         if (v instanceof Player && punoSediento(fuente)) cantidad = Math.min(cantidad, Config.SERVIDOR.entero(Pociones.TOPE_SED));
+        // una criatura sedienta contra un jugador: lo que pega de más por la sed, con el mismo tope (su golpe de siempre,
+        // contado como en difícil, no se toca)
+        if (v instanceof Player && mordiscoSediento(fuente) && fuente.getEntity() instanceof LivingEntity a
+                && a.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)) {
+            MobEffectInstance sed = a.getEffect(Pociones.SED_DE_SANGRE.efecto);
+            double extra = sed == null ? 0.0D : ATAQUE_SED * (sed.getAmplifier() + 1);
+            double base = Math.max(0.0D, a.getAttributeValue(Attributes.ATTACK_DAMAGE) - extra);
+            cantidad = Math.min(cantidad, (float) (base * 1.5D) + Config.SERVIDOR.entero(Pociones.TOPE_SED));
+        }
         if (EstadoPociones.pasos(EstadoPociones.de(v)) < 0) cantidad *= 1.5F;
         return cantidad;
     }
@@ -88,6 +111,7 @@ public final class Golpes {
         double extra = 0.0D;
         if (EstadoPociones.pasos(EstadoPociones.de(a)) > 0) extra += EMPUJE_GIGANTE;
         if (punoSediento(fuente)) extra += EMPUJE_SED;
+        if (v instanceof Player) extra = Math.min(extra, EMPUJE_MAX_JUGADOR);
         if (extra > 0.0D) v.knockback(extra, a.getX() - v.getX(), a.getZ() - v.getZ());
     }
 
@@ -107,7 +131,14 @@ public final class Golpes {
     public static boolean sinDanoDeCaida(LivingEntity v, float distancia) {
         if (v.level().isClientSide) return false;
         int pasos = EstadoPociones.pasos(EstadoPociones.de(v));
-        if (pasos > 0 && distancia >= CAIDA_PISOTON) pisoton(v, pasos);
+        if (pasos > 0 && distancia >= CAIDA_PISOTON * Tamanos.escala(pasos)) {
+            DatosPociones d = DatosPociones.de(v);
+            long ahora = v.level().getGameTime();
+            if (ahora - d.ultimoPisoton >= ESPERA_PISOTON) {
+                d.ultimoPisoton = ahora;
+                pisoton(v, pasos);
+            }
+        }
         if (DatosPociones.de(v).caidaSegura || TicPociones.tiene(v, Pociones.BURBUJA)) return true;
         return TicPociones.tiene(v, Pociones.REBOTE) && !v.isSuppressingBounce();
     }

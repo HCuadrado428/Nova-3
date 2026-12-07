@@ -215,18 +215,27 @@ lo dicen), y salen solas en arrojadiza, persistente y flecha, como las del juego
 cliente solo dibuja lo que el servidor le cuenta de quien tiene cerca. La leche y morir lo quitan todo.
 
 - **Gigante** (×2; fuerte ×3) y **enano** (×½; fuerte ×⅓): cambian la caja, los ojos, la cámara, el alcance, el paso y
-  el salto, y se ven así para todos. El gigante empuja el triple y, al caer de 3 bloques o más, da un **pisotón** (daño
-  alrededor sin romper bloques); el enano recibe ×1,5 de daño y cabe por huecos pequeños. **Nunca te quedas atascado**:
-  si al crecer no cabes, te lleva a un sitio libre cercano o espera (y te avisa) hasta que quepas.
+  el salto, y se ven así para todos. El gigante empuja el triple y, al caer de 3 bloques por su tamaño (×2: 6; ×3: 9; un salto
+  normal no cuenta), da un **pisotón** (daño alrededor sin romper bloques; uno cada 2 segundos como mucho); el enano
+  recibe ×1,5 de daño y cabe por huecos pequeños. **Nunca te quedas atascado**: si al crecer no cabes, te lleva a un
+  sitio libre cercano al que se llegue por aire (nunca al otro lado de una pared) y sin peligro (ni lava, ni fuego, ni
+  cactus, ni polvo de nieve, ni agua), o espera (y te avisa) hasta que quepas. El alcance del gigante para bloques llega
+  hasta 5 (lo que acepta el servidor). Al reconectar o cambiar de dimensión sigues del mismo tamaño. Las monturas y
+  los jinetes gigantes o enanos se enganchan a su escala; el soporte de armadura no cambia de tamaño.
 - **Espejismo** (solo admins): los demás te ven con la piel y el nombre de otro jugador conectado al azar (el chat y el
-  tabulador no cambian). Nadie se disfraza de un admin en vanish.
+  tabulador no cambian; la etiqueta de rango no se copia y la puntuación de debajo del nombre es la del imitado). Nadie
+  se disfraza de un admin (op o con un rango que dé alguna sección del panel) ni de alguien en vanish: si el imitado
+  entra en vanish, se deja de imitar al momento.
 - **Ecolocalización**: lo ves todo negro; cada sonido cercano lanza una onda que dibuja un momento las aristas de los
-  bloques y las siluetas de lo que toca. **Agáchate para dar una palmada** que lo ilumina todo alrededor. La visión
+  bloques y las siluetas de lo que toca (no las de lo que es invisible para ti). **Agáchate para dar una palmada** que lo ilumina todo alrededor. La visión
   nocturna no lo anula.
 - **Sed de sangre** (solo admins): a puño limpio pegas muy fuerte y empujas muchísimo; con algo en la mano no pegas.
-  Rompes bloques más rápido. Quien muere así revienta en una nube (sin sangre).
+  Contra jugadores, el daño y el empujón tienen tope; una criatura con sed de sangre también tiene tope en lo que pega
+  de más a un jugador. Rompes bloques más rápido. Quien muere así revienta en una nube (sin sangre).
 - **Niebla viviente**: niebla a tu alrededor y los monstruos no te fijan como objetivo a más de 3 bloques.
-- **Cupido**: dos criaturas con cupido a 32 bloques o menos se atraen hasta juntarse (corazones). **Enemigo**: dos con
+- **Cupido**: dos criaturas con cupido se atraen hasta juntarse (corazones): un jugador nota a su pareja a 32 bloques o
+  menos, cualquier otra criatura a 16. Si la pareja es un jugador, solo con el PvP del servidor encendido, y el tirón a
+  un jugador tiene tope. **Agachado te resistes**: el tirón es mucho menor y puedes alejarte despacio. **Enemigo**: dos con
   enemigo se hacen daño cada segundo al estar a 5 bloques o menos, el doble si están pegados.
 - **Rebote**: al caer rebotas como en un bloque de slime, sin daño (agachado no rebotas). **Luna**: un cuarto de la
   gravedad, saltos altísimos y caída lenta. **Pies de hielo**: hielas el agua al andar, como Paso helado (el hielo se

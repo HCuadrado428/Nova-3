@@ -10,14 +10,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Burbuja: quien flota dentro de su burbuja no está «volando» (si no, el servidor le echaría por volar sin permiso a
- * los cuatro segundos, como si no tuviera levitación).
+ * Burbuja, rebote y luna: quien flota en su burbuja, rebota sin parar o cae despacio con poca gravedad no está «volando»
+ * (si no, el servidor le echaría por volar sin permiso a los cuatro segundos, como si no tuviera levitación).
  */
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ConexionPocionesMixin {
 
     @Inject(method = "noBlocksAround", at = @At("HEAD"), cancellable = true)
     private void nova3$burbujaNoVuela(Entity entidad, CallbackInfoReturnable<Boolean> cir) {
-        if (entidad instanceof LivingEntity v && v.hasEffect(Pociones.BURBUJA.efecto)) cir.setReturnValue(false);
+        if (entidad instanceof LivingEntity v && (v.hasEffect(Pociones.BURBUJA.efecto) || v.hasEffect(Pociones.REBOTE.efecto)
+                || v.hasEffect(Pociones.LUNA.efecto))) cir.setReturnValue(false);
     }
 }

@@ -31,8 +31,14 @@ public final class TicPociones {
 
     private TicPociones() {}
 
-    /** Cupido: a cuánto se notan dos enamorados, cuándo ya están juntos y el tirón máximo por tic. */
-    public static final double RADIO_CUPIDO = 32.0D, JUNTOS = 1.5D, TIRON_MAX = 0.8D;
+    /** Cupido: a cuánto se notan dos enamorados (si es un jugador o no), cuándo ya están juntos y el tirón máximo por tic. */
+    public static final double RADIO_CUPIDO = 32.0D, RADIO_CUPIDO_MOB = 16.0D, JUNTOS = 1.5D, TIRON_MAX = 0.8D, TIRON_MAX_JUGADOR = 0.3D;
+    /** Cupido: la velocidad máxima hacia la pareja (jugadores y lo demás). */
+    public static final double VELOCIDAD_JUGADOR = 0.5D, VELOCIDAD_MAX = 1.2D;
+    /** Cupido agachado: lo que queda del tirón y lo deprisa que se puede alejar. */
+    public static final double RESISTE = 0.15D, ALEJARSE = 0.05D;
+    /** Cupido: cada cuántos tics se busca pareja. */
+    public static final int BUSCAR_CUPIDO = 10;
     /** Enemigo: a cuánto empieza el daño y a cuánto se dobla. */
     public static final double RADIO_ENEMIGO = 5.0D, PEGADOS = 2.0D;
     /** Niebla viviente: más lejos de esto, los monstruos no te fijan como objetivo. */
@@ -67,7 +73,11 @@ public final class TicPociones {
         } else if (datos.caidaSegura && (e.onGround() || e.isInWater())) datos.caidaSegura = false;
         if (!conEfectos) return;
 
-        if (tiene(e, Pociones.CUPIDO)) cupido(e, nivel);
+        if (tiene(e, Pociones.CUPIDO)) cupido(e, nivel, datos);
+        else {
+            datos.parejaCupido = null;
+            datos.esperaCupido = 0;
+        }
         if (tiene(e, Pociones.ENEMIGO)) enemigo(e, nivel, datos);
         else datos.esperaEnemigo = 0;
         if (tiene(e, Pociones.NIEBLA_VIVIENTE)) niebla(e, nivel);
@@ -116,29 +126,60 @@ public final class TicPociones {
         return mejor;
     }
 
-    /** Cupido: se acerca a su pareja más cercana (las dos tiran, así que se encuentran a medio camino). */
-    private static void cupido(LivingEntity e, ServerLevel nivel) {
-        if (!cuenta(e)) return;
-        LivingEntity pareja = cercana(e, Pociones.CUPIDO, RADIO_CUPIDO);
+    /**
+     * Cupido: se acerca a su pareja (las dos tiran, así que se encuentran a medio camino). La pareja se busca cada
+     * {@link #BUSCAR_CUPIDO} tics y se guarda. Entre jugadores, solo con el PvP del servidor encendido, y con tope. Quien
+     * se agacha se resiste: el tirón es mucho menor y se puede alejar despacio. No toca la distancia de caída.
+     */
+    private static void cupido(LivingEntity e, ServerLevel nivel, DatosPociones datos) {
+        if (!cuenta(e)) {
+            datos.parejaCupido = null;
+            return;
+        }
+        LivingEntity pareja = parejaCupido(e, datos);
         if (pareja == null) return;
+        if (pareja instanceof Player && !nivel.getServer().isPvpAllowed()) return;
         int nivelEf = e.getEffect(Pociones.CUPIDO.efecto).getAmplifier();
         Vec3 dif = pareja.position().subtract(e.position());
         double d = dif.length();
         if (d > JUNTOS) {
-            Vec3 dir = dif.normalize();
-            double fuerza = Math.min(0.08D + (d - JUNTOS) * 0.035D * (1.0D + nivelEf * 0.5D), TIRON_MAX);
+            Vec3 dir = dif.scale(1.0D / d);
+            boolean jugador = e instanceof Player, resiste = e.isShiftKeyDown();
+            double fuerza = Math.min(0.08D + (d - JUNTOS) * 0.035D * (1.0D + nivelEf * 0.5D), jugador ? TIRON_MAX_JUGADOR : TIRON_MAX);
+            if (resiste) fuerza *= RESISTE;
             Vec3 v = e.getDeltaMovement();
-            // no se pueden separar: se anula lo que les aleja
-            double hacia = v.dot(dir);
-            if (hacia < 0.0D) v = v.subtract(dir.scale(hacia));
+            // no se pueden separar (agachado, solo despacio): se anula lo que les aleja
+            double hacia = v.dot(dir), minimo = resiste ? -ALEJARSE : 0.0D;
+            if (hacia < minimo) v = v.subtract(dir.scale(hacia - minimo));
             v = v.add(dir.scale(fuerza * 0.25D));
-            if (e.onGround() && e.horizontalCollision) v = v.add(0.0D, 0.42D, 0.0D);
+            // y lo que les acerca, con tope (se acumularía tic a tic)
+            double tope = jugador ? VELOCIDAD_JUGADOR : VELOCIDAD_MAX;
+            hacia = v.dot(dir);
+            if (hacia > tope) v = v.subtract(dir.scale(hacia - tope));
+            if (e.onGround() && e.horizontalCollision && !resiste) v = v.add(0.0D, 0.42D, 0.0D);
             e.setDeltaMovement(v);
-            e.hurtMarked = true;
-            e.resetFallDistance();
-        }
+            // el paquete de movimiento, solo si cambia
+            if (datos.tironMandado == null || datos.tironMandado.distanceToSqr(v) > 1.0E-4D) {
+                datos.tironMandado = v;
+                e.hurtMarked = true;
+            }
+        } else datos.tironMandado = null;
         if ((e.tickCount + e.getId()) % 10 == 0)
             nivel.sendParticles(ParticleTypes.HEART, e.getX(), e.getY() + e.getBbHeight() + 0.4D, e.getZ(), 1, 0.3D, 0.15D, 0.3D, 0.0D);
+    }
+
+    /** La pareja de cupido: la guardada si sigue valiendo; cada {@link #BUSCAR_CUPIDO} tics se busca de nuevo. */
+    private static LivingEntity parejaCupido(LivingEntity e, DatosPociones datos) {
+        double radio = e instanceof Player ? RADIO_CUPIDO : RADIO_CUPIDO_MOB;
+        LivingEntity p = datos.parejaCupido;
+        if (p != null && (p.isRemoved() || p.level() != e.level() || !tiene(p, Pociones.CUPIDO) || !cuenta(p) || p.distanceToSqr(e) > radio * radio))
+            p = null;
+        if (datos.esperaCupido <= 0) {
+            p = cercana(e, Pociones.CUPIDO, radio);
+            datos.esperaCupido = BUSCAR_CUPIDO;
+        } else datos.esperaCupido--;
+        datos.parejaCupido = p;
+        return p;
     }
 
     /** Enemigo: cada segundo, daño a quien tiene a otro con enemigo cerca (el doble si están pegados), con tope entre jugadores. */

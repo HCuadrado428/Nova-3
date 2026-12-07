@@ -3,6 +3,7 @@ package com.nova3.client.prueba;
 import com.mojang.authlib.GameProfile;
 import com.nova3.client.pociones.EcoCliente;
 import com.nova3.client.pociones.EspejismoCliente;
+import com.nova3.client.pociones.TamanoCliente;
 import com.nova3.pociones.EstadoPociones;
 import com.nova3.pociones.Pociones;
 import com.nova3.pociones.PocionNova;
@@ -23,8 +24,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+
+import org.joml.Matrix4f;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -36,7 +40,8 @@ import static com.nova3.client.prueba.PruebaCI.sin;
 
 /**
  * Los pasos de las pociones en la prueba en el juego (capturas 330 a 369): gigante y enano vistos por otro, en
- * tercera y en primera persona; el espejismo; la ecolocalización (la pantalla y la palmada); la burbuja; los pies de
+ * tercera y en primera persona, el gigante que va al nether y vuelve, el enano pegado a una pared con mucho campo de
+ * visión; el espejismo; la ecolocalización (la pantalla y la palmada); la burbuja; los pies de
  * hielo; los iconos de los efectos; las botellas y el soporte de pociones con una receta.
  *
  * <p>Los «otros jugadores» son jugadores de mentira que solo existen en este cliente: su estado se les pone a mano,
@@ -158,7 +163,24 @@ final class PasosPociones {
             otro(2, "Enana", 1.4D, 3.5D, 180.0F, -1);
             enServidor(sp -> ir(sp, 0.5D, 0.5D, 0.0F, 35.0F));
         });
-        sin("alcance_gigante", 2, () -> comprobar("el gigante no llega más lejos: " + mc.gameMode.getPickRange(), mc.gameMode.getPickRange() > 5.5F));
+        // en creativo el alcance ya es 5: el gigante no pasa de lo que acepta el servidor para bloques
+        sin("alcance_gigante", 2, () -> comprobar("el alcance del gigante pasa de lo que acepta el servidor: " + mc.gameMode.getPickRange(),
+                mc.gameMode.getPickRange() >= 4.99F && mc.gameMode.getPickRange() <= TamanoCliente.MAX_BLOQUES + 0.2F));
+        // al cambiar de dimensión sigue siendo gigante (en el servidor y en el cliente)
+        sin("gigante_al_nether", 40, () -> enServidor(sp -> {
+            ServerLevel nether = sp.server.getLevel(Level.NETHER);
+            if (nether != null) sp.teleportTo(nether, origen.getX() + 0.5D, 140.0D, origen.getZ() + 0.5D, 0.0F, 0.0F);
+        }));
+        sin("gigante_en_el_nether", 2, () -> {
+            comprobar("no llega al nether", mc.level.dimension() == Level.NETHER);
+            comprobar("en el nether no es gigante: " + mc.player.getBbHeight(), Math.abs(mc.player.getBbHeight() - 3.6F) < 0.01F);
+            enServidor(sp -> comprobar("en el nether el servidor no lo ve gigante: " + sp.getBbHeight(), Math.abs(sp.getBbHeight() - 3.6F) < 0.01F));
+        });
+        sin("gigante_vuelve", 40, () -> enServidor(sp -> sp.teleportTo(sp.server.overworld(), origen.getX() + 0.5D, ALTURA, origen.getZ() + 0.5D, 0.0F, 35.0F)));
+        sin("gigante_de_vuelta", 2, () -> {
+            comprobar("no vuelve al mundo normal", mc.level.dimension() == Level.OVERWORLD);
+            comprobar("al volver no es gigante: " + mc.player.getBbHeight(), Math.abs(mc.player.getBbHeight() - 3.6F) < 0.01F);
+        });
         paso("333_enano_tercera", 40, () -> {
             mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
             quitarOtros();
@@ -176,6 +198,37 @@ final class PasosPociones {
             otro(1, "Normal", 0.5D, 2.5D, 180.0F, 0);
             otro(2, "Gigante", -1.5D, 4.0D, 160.0F, 1);
             enServidor(sp -> ir(sp, 0.5D, 0.5D, 0.0F, -15.0F));
+        });
+
+        // enano ×⅓ pegado a una pared, con el campo de visión al máximo: no se ve a través
+        sin("enano_pared_preparar", 30, () -> {
+            quitarOtros();
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            mc.options.fov().set(110);
+            enServidor(sp -> {
+                BlockPos o = origen;
+                for (int x = -3; x <= 3; x++)
+                    for (int y = 0; y < 4; y++) sp.serverLevel().setBlockAndUpdate(o.offset(x, y, 2), Blocks.STONE.defaultBlockState());
+                ordenar(sp, "nova3 pocion quitar @s");
+                ordenar(sp, "nova3 pocion dar @s enano 600 2");
+                // la caja mide 0,2 de ancho: pegado a la pared (que empieza en z = 2), mirando en diagonal hacia ella
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 1.895D, 35.0F, 10.0F);
+            });
+        });
+        paso("346_enano_pared_fov", 10, () -> {
+            comprobar("el enano fuerte no mide un tercio: " + mc.player.getBbHeight(), Math.abs(mc.player.getBbHeight() - 0.6F) < 0.01F);
+            Matrix4f p = mc.gameRenderer.getProjectionMatrix(110.0D);
+            float cerca = p.m32() / (p.m22() - 1.0F);
+            comprobar("el plano cercano no encoge con el enano: " + cerca, cerca < 0.02F);
+        });
+        sin("enano_pared_fin", 5, () -> {
+            mc.options.fov().set(70);
+            enServidor(sp -> {
+                BlockPos o = origen;
+                for (int x = -3; x <= 3; x++)
+                    for (int y = 0; y < 4; y++) sp.serverLevel().setBlockAndUpdate(o.offset(x, y, 2), Blocks.AIR.defaultBlockState());
+                ordenar(sp, "nova3 pocion quitar @s");
+            });
         });
 
         // ---------------------------------------------------------------- espejismo

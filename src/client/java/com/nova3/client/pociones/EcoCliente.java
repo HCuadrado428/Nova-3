@@ -48,7 +48,8 @@ import java.util.Map;
  * encima de todo lo demás.
  *
  * <p>Rendimiento: ondas de como mucho {@link #RADIO_FUERTE} bloques, cada bloque se mira una sola vez (cuando el frente
- * de la onda pasa por él), solo las caras que dan al aire, con tope de aristas y de ondas a la vez.
+ * de la onda pasa por él: solo se recorre la capa de la esfera), solo las caras que dan al aire, con tope de aristas, de
+ * ondas a la vez y de ondas nuevas por tic. Las criaturas invisibles para uno no se revelan.
  */
 public final class EcoCliente {
 
@@ -56,6 +57,9 @@ public final class EcoCliente {
 
     public static final float VELOCIDAD = 0.7F, RADIO = 12.0F, RADIO_FUERTE = 20.0F;
     private static final int DURA_BLOQUE = 30, DURA_ENTE = 32, MAX_BLOQUES = 4000, MAX_ONDAS = 16;
+    /** Cuántas ondas nuevas (de sonidos) pueden salir en un mismo tic; la palmada sale siempre. */
+    private static final int MAX_NUEVAS_POR_TIC = 3;
+    private static int nuevasEsteTic;
     private static final float CR = 0.45F, CG = 0.82F, CB = 1.0F;
 
     private static final class Onda {
@@ -109,6 +113,8 @@ public final class EcoCliente {
         if (mc.player.distanceToSqr(x, y, z) > (max + 8) * (max + 8)) return;
         for (Onda o : ONDAS)
             if (o.r < VELOCIDAD * 3 && Math.abs(o.x - x) + Math.abs(o.y - y) + Math.abs(o.z - z) < 0.8D && o.max >= max) return;
+        if (!fuerte && nuevasEsteTic >= MAX_NUEVAS_POR_TIC) return;
+        nuevasEsteTic++;
         if (ONDAS.size() >= MAX_ONDAS) ONDAS.remove(0);
         ONDAS.add(new Onda(x, y, z, max));
         ondasLanzadas++;
@@ -121,6 +127,7 @@ public final class EcoCliente {
     }
 
     private static void tic(Minecraft mc) {
+        nuevasEsteTic = 0;
         if (!oyendo && mc.getSoundManager() != null) {
             oyendo = true;
             mc.getSoundManager().addListener((sonido, eventos) -> oir(sonido));
@@ -155,7 +162,10 @@ public final class EcoCliente {
         estaba = false;
     }
 
-    /** Los bloques (que dan al aire) y las criaturas que quedan entre r0 y r1 del centro de la onda. */
+    /**
+     * Los bloques (que dan al aire) y las criaturas que quedan entre r0 y r1 del centro de la onda. Solo se recorre esa
+     * capa de la esfera: para cada columna (dx, dy) se calcula qué dz caen dentro.
+     */
     private static void revelar(ClientLevel l, Onda o, float r0, float r1) {
         if (r1 <= r0) return;
         int R = Mth.ceil(r1);
@@ -163,33 +173,43 @@ public final class EcoCliente {
         int cx = Mth.floor(o.x), cy = Mth.floor(o.y), cz = Mth.floor(o.z);
         double a = r0 * r0, b = r1 * r1;
         for (int dx = -R; dx <= R; dx++)
-            for (int dy = -R; dy <= R; dy++)
-                for (int dz = -R; dz <= R; dz++) {
-                    double d = dx * dx + dy * dy + dz * dz;
+            for (int dy = -R; dy <= R; dy++) {
+                double xy = dx * dx + dy * dy;
+                if (xy >= b) continue;
+                int zMin = xy >= a ? 0 : Mth.ceil(Math.sqrt(a - xy)), zMax = Mth.ceil(Math.sqrt(b - xy));
+                for (int dz = zMin; dz <= zMax; dz++) {
+                    double d = xy + dz * dz;
                     if (d < a || d >= b) continue;
-                    m.set(cx + dx, cy + dy, cz + dz);
-                    BlockState s = l.getBlockState(m);
-                    if (s.isAir() || s.getCollisionShape(l, m).isEmpty()) continue;
-                    boolean alAire = false;
-                    for (Direction dir : Direction.values())
-                        if (l.getBlockState(v.setWithOffset(m, dir)).isAir()) {
-                            alAire = true;
-                            break;
-                        }
-                    if (!alAire) continue;
-                    long clave = m.asLong();
-                    BLOQUES.remove(clave);
-                    BLOQUES.put(clave, reloj);
-                    if (BLOQUES.size() > MAX_BLOQUES) {
-                        Iterator<Long> it = BLOQUES.keySet().iterator();
-                        it.next();
-                        it.remove();
-                    }
+                    mirar(l, m.set(cx + dx, cy + dy, cz + dz), v);
+                    if (dz != 0) mirar(l, m.set(cx + dx, cy + dy, cz - dz), v);
                 }
+            }
         Minecraft mc = Minecraft.getInstance();
-        for (Entity e : l.getEntities((Entity) null, new AABB(o.x - r1, o.y - r1, o.z - r1, o.x + r1, o.y + r1, o.z + r1), x -> x != mc.player)) {
+        for (Entity e : l.getEntities((Entity) null, new AABB(o.x - r1, o.y - r1, o.z - r1, o.x + r1, o.y + r1, o.z + r1),
+                x -> x != mc.player && mc.player != null && !x.isInvisibleTo(mc.player))) {
             double d = e.position().add(0.0D, e.getBbHeight() * 0.5D, 0.0D).distanceToSqr(o.x, o.y, o.z);
             if (d >= a && d < b) ENTES.put(e.getId(), reloj);
+        }
+    }
+
+    /** Apunta ese bloque si es sólido y da al aire. */
+    private static void mirar(ClientLevel l, BlockPos.MutableBlockPos m, BlockPos.MutableBlockPos v) {
+        BlockState s = l.getBlockState(m);
+        if (s.isAir() || s.getCollisionShape(l, m).isEmpty()) return;
+        boolean alAire = false;
+        for (Direction dir : Direction.values())
+            if (l.getBlockState(v.setWithOffset(m, dir)).isAir()) {
+                alAire = true;
+                break;
+            }
+        if (!alAire) return;
+        long clave = m.asLong();
+        BLOQUES.remove(clave);
+        BLOQUES.put(clave, reloj);
+        if (BLOQUES.size() > MAX_BLOQUES) {
+            Iterator<Long> it = BLOQUES.keySet().iterator();
+            it.next();
+            it.remove();
         }
     }
 
@@ -266,7 +286,7 @@ public final class EcoCliente {
             if (mc.level != null)
                 for (Map.Entry<Integer, Integer> en : ENTES.entrySet()) {
                     Entity e = mc.level.getEntity(en.getKey());
-                    if (e == null) continue;
+                    if (e == null || mc.player != null && e.isInvisibleTo(mc.player)) continue;
                     float a = Mth.clamp(1.0F - (reloj - en.getValue() + parcial) / DURA_ENTE, 0.0F, 1.0F);
                     AABB caja = e.getBoundingBox().move(Mth.lerp(parcial, e.xOld, e.getX()) - e.getX(),
                             Mth.lerp(parcial, e.yOld, e.getY()) - e.getY(), Mth.lerp(parcial, e.zOld, e.getZ()) - e.getZ());

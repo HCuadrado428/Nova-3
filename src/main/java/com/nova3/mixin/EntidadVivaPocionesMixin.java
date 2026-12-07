@@ -63,6 +63,7 @@ public abstract class EntidadVivaPocionesMixin implements DatosPociones.Con {
 
     @ModifyReturnValue(method = "getDimensions", at = @At("RETURN"))
     private EntityDimensions nova3$tamano(EntityDimensions d) {
+        Tamanos.tocarCaja();
         float s = Tamanos.escala((LivingEntity) (Object) this);
         return s == 1.0F ? d : d.scale(s);
     }

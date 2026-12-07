@@ -21,7 +21,8 @@
 		"EspejismoPielMixin",
 		"ParticulasPropiasMixin",
 		"SombraTamanoMixin",
-		"TamanoDibujoMixin"
+		"TamanoDibujoMixin",
+		"PlanoCercanoMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
