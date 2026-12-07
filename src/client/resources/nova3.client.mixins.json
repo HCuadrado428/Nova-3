@@ -31,7 +31,8 @@
 		"TermicaMixin",
 		"VistaPocionesMixin",
 		"PostChainCargaMixin",
-		"UsoPocionesMixin"
+		"UsoPocionesMixin",
+		"NombreVisibleInvoker"
 	],
 	"injectors": {
 		"defaultRequire": 1

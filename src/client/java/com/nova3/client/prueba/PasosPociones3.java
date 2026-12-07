@@ -3,6 +3,7 @@ package com.nova3.client.prueba;
 import com.mojang.authlib.GameProfile;
 import com.nova3.admin.Etiquetas;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.nova3.client.mixin.NombreVisibleInvoker;
 import com.nova3.client.pociones.ControlesCliente;
 import com.nova3.client.pociones.HuellasCliente;
 import com.nova3.client.pociones.MiedoCliente;
@@ -19,7 +20,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.RemotePlayer;
-import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -39,7 +39,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 
-import java.lang.reflect.Method;
 import java.util.List;
 import java.util.UUID;
 
@@ -234,7 +233,7 @@ final class PasosPociones3 {
                 sp.getAbilities().flying = true;
                 sp.onUpdateAbilities();
                 BlockPos o = origen;
-                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA + 4.0D, o.getZ() - 2.0D, 0.0F, 52.0F);
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA + 3.0D, o.getZ() - 1.0D, 0.0F, 50.0F);
             });
         });
         paso("434_huellas", 5, () -> mover = null);
@@ -462,11 +461,9 @@ final class PasosPociones3 {
         boolean sinHud = mc.options.hideGui;
         try {
             mc.options.hideGui = false;
-            Method m = LivingEntityRenderer.class.getDeclaredMethod("shouldShowName", LivingEntity.class);
-            m.setAccessible(true);
-            return (Boolean) m.invoke(mc.getEntityRenderDispatcher().getRenderer(e), e);
-        } catch (ReflectiveOperationException ex) {
-            throw new IllegalStateException("no se puede preguntar si se ve el nombre: " + ex);
+            if (!(mc.getEntityRenderDispatcher().getRenderer(e) instanceof NombreVisibleInvoker dibujo))
+                throw new IllegalStateException("no se puede preguntar si se ve el nombre de " + e);
+            return dibujo.nova3$verNombre(e);
         } finally {
             mc.options.hideGui = sinHud;
         }
