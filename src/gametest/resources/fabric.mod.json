@@ -25,7 +25,8 @@
 			"com.nova3.pruebas.VideosPruebas",
 			"com.nova3.pruebas.PocionesPruebas",
 			"com.nova3.pruebas.PocionesRevisionPruebas",
-			"com.nova3.pruebas.LlamadasPruebas"
+			"com.nova3.pruebas.LlamadasPruebas",
+			"com.nova3.pruebas.ReportesPruebas"
 		]
 	},
 	"depends": {

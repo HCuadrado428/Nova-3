@@ -46,6 +46,7 @@ public class Nova3 implements ModInitializer {
         com.nova3.movil.minegram.Minegram.registrar();
         Peluches.registrar();
         Panel.registrar();
+        com.nova3.admin.reportes.Reportes.registrar();
         PelucheEventos.registrar();
         Mapa.registrar();
         com.nova3.pociones.Pociones.registrar();

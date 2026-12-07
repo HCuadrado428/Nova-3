@@ -51,6 +51,7 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Fotos** | Tus fotos y vídeos: verlos, borrarlos y mandarlos a un chat |
 | **Minegram** | La red social del servidor: publicar fotos con pie, me gusta, comentarios, perfiles, seguir, buscar y avisos (mira «Minegram») |
 | **Mapa** | Lo que has explorado, tus puntos guardados, compartir tu ubicación y un GPS (mira «Mapa y GPS») |
+| **Ayuda** | Escribir a los admins: reportar a un jugador, un fallo, una pregunta u otra cosa, con una foto tuya si quieres; y tus reportes con su respuesta (mira «Panel de admins → Reportes») |
 
 La alarma, el fondo y el historial de llamadas se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo).
 
@@ -246,6 +247,7 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
 | **Mundo** | Hora (amanecer, mediodía, atardecer, medianoche) y clima (despejado, lluvia, tormenta) | Op, o un rango que la dé |
 | **Eventos** | Piñata, aviso a todos, cuenta atrás, búsqueda del tesoro y carrera (ver abajo) | Op, o un rango que la dé |
 | **Moderar** | Buscar a un jugador y congelarlo, silenciarlo, ver su inventario y su cofre de ender (los op, además, quitarle objetos), ir a su lado o traerlo, y su historial de moderación | Op, o un rango que la dé |
+| **Reportes** | Lo que mandan los jugadores desde la app Ayuda o con `/ayuda`: atenderlo, ir allí o al jugador, moderar a quien reportan y responder (le llega al móvil) | Op, o un rango que la dé (lo que va contra un admin, solo op) |
 | **Móvil** | De un jugador: leer sus chats, ver y ajustar su saldo, ver y borrar sus fotos (y reproducir sus vídeos), borrar sus publicaciones y comentarios de Minegram, quitarle el móvil; y el registro de lecturas | Solo op |
 
 - **Rangos:** son de Nova 3 (no hace falta LuckPerms). Hasta 32; un jugador tiene como mucho uno. La **etiqueta** del
@@ -314,7 +316,7 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
   Los castigos se guardan (si sales castigado, vuelves castigado) y el silencio y el móvil caducan solos.
   - **Congelado:** el servidor tira lo que mande su cliente: si se mueve, vuelve a su sitio; no rompe, no pone, no usa
     objetos ni entidades, no abre contenedores, no suelta ni mueve objetos y no le echan por «volar». De los comandos
-    solo puede `/msg`, `/tell`, `/w`, `/me`, `/teammsg`, `/list` y `/help` (así tampoco valen los de teletransporte de
+    solo puede `/msg`, `/tell`, `/w`, `/me`, `/teammsg`, `/list`, `/help` y `/ayuda` (así tampoco valen los de teletransporte de
     otros mods). Al congelarle se le baja de la montura y deja de usar lo que tuviera en la mano (comer, tensar el
     arco...). Tampoco escribe en carteles ni libros, no coge bloques con la rueda y los portales no le cambian de
     dimensión. Lo que sí puede pasarle: una perla de ender lanzada antes.
@@ -346,6 +348,33 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
     van en su propia cola (las últimas `moderacion.lecturas_maximo`, 5.000), así que por muchas acciones que se hagan
     nunca se borra una lectura. Los op las ven en Móvil → «Lecturas» y en el historial de cada jugador; quien no es op
     solo ve en el historial lo de la sección Moderar.
+- **Reportes:** un jugador manda un reporte desde la app **Ayuda** (tipo, a quién si es contra alguien, qué pasa en
+  300 letras como mucho y, si quiere, una foto de su galería; su posición y dimensión van solas) o, si no tiene el móvil
+  (o se lo han retenido), con **`/ayuda <texto>`**. Los silenciados y los congelados también pueden. Topes por jugador:
+  3 sin cerrar a la vez (`reportes.abiertos_maximo`), uno cada 60 segundos (`reportes.segundos_entre`) y 10 al día
+  (`reportes.por_dia`); y entre todos, como mucho 200 sin cerrar (`reportes.abiertos_total`): al llegar se rechazan
+  con su motivo.
+  - **Aviso:** a los admins conectados que pueden verlo (también en vanish) les llega un mensaje en el chat, solo para
+    ellos y con sonido; un clic en él ejecuta `/reportes <número>`, que vuelve a mirar el permiso y abre el panel en ese
+    reporte. Como mucho `reportes.avisos_por_minuto` (6) avisos por minuto entre todos; los que pasen llegan juntos en
+    un «N reportes nuevos» (clic: `/reportes`, que abre la sección). La pestaña dice cuántos hay sin atender.
+  - **En el panel:** lista con filtro (abiertos, los que atiendo, cerrados) y, de cada uno, la foto (se puede ampliar)
+    y, en una zona que se desplaza con la rueda, dónde y cuándo, el texto y la respuesta, enteros; **Atender** (te lo
+    quedas; si ya lo atiende otro admin, pide confirmación y a él le llega un aviso), **Ir allí**, **Ir al jugador**,
+    **Moderar a…** (abre Moderar con quien reportan, si tienes esa sección), **Responder y cerrar** (300 letras) y
+    **Reabrir**.
+  - **Quién ve qué:** un reporte **contra un admin** (op, o con un rango que dé alguna sección, al hacerlo o ahora)
+    solo lo ven los op, y **el reportado nunca** lo ve, lo atiende ni recibe su aviso, aunque sea op: si no hay otro op
+    conectado, espera, y lo dice el registro del servidor. Desde el móvil cada uno ve solo los suyos. La foto adjunta la
+    ve quien puede ver el reporte, y cada vez queda en el registro de lecturas con el número del reporte. Si su autor la
+    borra de la galería con el reporte sin cerrar, sale de su galería pero el archivo se guarda para los admins («el
+    autor la borró de su galería») hasta que se cierre; entonces se borra de verdad.
+  - **La respuesta** le llega al jugador al móvil (cartel, sonido y número en el icono) y al chat. Si quien responde
+    está en vanish, firma «el staff».
+  - **Registro:** atender (y a quién se lo quitó), ir allí, ir al jugador, responder y reabrir van al registro de
+    moderación con quién lo hizo. Crear un reporte lo hace un jugador: va solo al registro del servidor (`[Reportes]
+    ...`) y al archivo, para que muchos reportes no echen de la cola ninguna acción de moderación. Se guardan en
+    `data/nova3_reportes.dat`; de los cerrados, los `reportes.cerrados_maximo` (1.000) que se cerraron más tarde.
 
 ## Pociones
 
@@ -435,6 +464,9 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - Las llamadas: el interruptor de la app (`movil.llamadas.activa`), gente en una de grupo (`movil.llamadas.max_grupo`,
   6), vídeo por llamada y en total (`movil.llamadas.kbps_video`, 640; `movil.llamadas.kbps_total`, 8192) y segundos de
   tono antes de darla por perdida (`movil.llamadas.segundos_tono`, 30).
+- Los reportes: sin cerrar a la vez por jugador (`reportes.abiertos_maximo`, 3), segundos entre dos
+  (`reportes.segundos_entre`, 60), por día (`reportes.por_dia`, 10), cerrados guardados (`reportes.cerrados_maximo`, 1000),
+  sin cerrar entre todos (`reportes.abiertos_total`, 200) y avisos por minuto a los admins (`reportes.avisos_por_minuto`, 6).
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).

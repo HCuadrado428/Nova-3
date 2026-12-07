@@ -279,6 +279,21 @@ public final class FotosCliente {
         for (Forma f : Forma.values()) liberar(clave(id, f));
     }
 
+    /**
+     * Suelta lo que se tenga de esa foto (bytes y texturas) sin darla por borrada: la próxima vez que se dibuje se pide
+     * otra vez al servidor. El panel lo usa con la foto de un reporte, para que cada vez que un admin la abre el
+     * servidor lo sepa (y lo apunte).
+     */
+    public static void olvidarCopia(String id) {
+        MINIS.remove(id);
+        byte[] e = ENTERAS.remove(id);
+        if (e != null) bytesEnteras -= e.length;
+        NO_HAY.remove(id);
+        PEDIDAS.remove("m:" + id);
+        PEDIDAS.remove("f:" + id);
+        for (Forma f : Forma.values()) liberar(clave(id, f));
+    }
+
     private static void vaciar() {
         GALERIA.clear();
         galeriaRecibida = false;
