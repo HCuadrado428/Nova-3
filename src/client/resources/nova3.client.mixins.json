@@ -29,7 +29,9 @@
 		"SombraPocionesMixin",
 		"TermicaColorMixin",
 		"TermicaMixin",
-		"VistaPocionesMixin"
+		"VistaPocionesMixin",
+		"PostChainCargaMixin",
+		"UsoPocionesMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

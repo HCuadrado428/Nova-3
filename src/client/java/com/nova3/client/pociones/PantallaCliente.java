@@ -1,6 +1,7 @@
 package com.nova3.client.pociones;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -18,6 +19,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -28,6 +31,8 @@ import net.minecraft.client.renderer.PostPass;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -54,7 +59,8 @@ import java.util.function.Consumer;
  * Los de después del mundo se aplican tras dibujar el mundo y la mano, y antes del HUD ({@code PantallaPocionesMixin}).
  * Lo que mueve o deforma la imagen va con el ajuste «Efectos de distorsión». Con un paquete de shaders de Iris en uso se
  * apagan (se avisa una vez) para no romper su dibujo; los contornos de la térmica y lo del HUD siguen. Si un shader no se
- * puede cargar, se apaga ese y se apunta en el registro ({@link #fallos()}).
+ * puede cargar, se apaga ese y se apunta en el registro ({@link #fallos()}); al recargar los recursos se cierran todos y
+ * se vuelven a intentar. Si una cadena falla a medio crear, {@code PostChainCargaMixin} cierra lo que ya había hecho.
  *
  * <p>El <b>sedante</b> no usa shaders: párpados que se cierran a ratos y, el fuerte, pantalla negra (antes del HUD, así
  * que esconder el HUD no lo quita) con «Zzz…».
@@ -93,18 +99,68 @@ public final class PantallaCliente {
     private static int esperaSombra = 100;
     /** Sedante: tics desde que empezó a dormir (para el fundido a negro). */
     private static int dormido;
+    /** Térmica: donde se guarda la profundidad mientras se aplica su shader. */
+    private static TextureTarget profundidad;
 
     public static void registrar() {
         ClientTickEvents.END_CLIENT_TICK.register(PantallaCliente::tic);
         // la térmica, antes que los contornos de calor (que el juego pone después del mundo)
         WorldRenderEvents.LAST.register(c -> {
-            if (TermicaCliente.activa()) aplicar(TERMICA, c.tickDelta(), ef -> {});
+            if (TermicaCliente.activa()) termica(c.tickDelta());
         });
         HudRenderCallback.EVENT.register(PantallaCliente::hud);
         ClientPlayConnectionEvents.DISCONNECT.register((c, mc) -> mc.execute(() -> {
             for (Efecto e : TODOS) cerrar(e);
             avisadoIris = false;
         }));
+        // al recargar los recursos (F3+T, otro paquete de recursos) se cierran y se vuelven a intentar todos
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
+            @Override
+            public ResourceLocation getFabricId() {
+                return Nova3.id("pociones_pantalla");
+            }
+
+            @Override
+            public void onResourceManagerReload(ResourceManager recursos) {
+                reiniciar();
+            }
+        });
+    }
+
+    /** Cierra todas las cadenas y les quita la marca de fallo (se vuelven a cargar al usarlas). */
+    public static void reiniciar() {
+        for (Efecto e : TODOS) {
+            cerrar(e);
+            e.fallo = false;
+        }
+    }
+
+    /**
+     * La térmica se aplica en {@code WorldRenderEvents.LAST} (antes de los contornos de calor) y el shader borra la
+     * profundidad de la imagen principal: se guarda antes y se repone después, para que lo que se dibuje luego en
+     * {@code LAST} (otros mods, las huellas) siga quedando detrás de las paredes.
+     */
+    private static void termica(float parcial) {
+        if (TERMICA.fallo || irisActivo()) return;
+        RenderTarget principal = Minecraft.getInstance().getMainRenderTarget();
+        if (profundidad == null || profundidad.width != principal.width || profundidad.height != principal.height) {
+            soltarProfundidad();
+            profundidad = new TextureTarget(principal.width, principal.height, true, Minecraft.ON_OSX);
+        }
+        profundidad.copyDepthFrom(principal);
+        try {
+            aplicar(TERMICA, parcial, ef -> {});
+        } finally {
+            principal.copyDepthFrom(profundidad);
+            principal.bindWrite(true);
+        }
+    }
+
+    private static void soltarProfundidad() {
+        if (profundidad != null) {
+            profundidad.destroyBuffers();
+            profundidad = null;
+        }
     }
 
     /** Tras el mundo y la mano, antes del HUD (lo llama {@code PantallaPocionesMixin}). */
@@ -129,7 +185,8 @@ public final class PantallaCliente {
         }
         MobEffectInstance estatica = mc.player.getEffect(Pociones.ESTATICA.efecto);
         if (estatica != null) {
-            float k = (0.22F + rafaga) * entrada(estatica);
+            // las ráfagas (el parpadeo) van con el ajuste «Efectos de distorsión»; el grano, en el shader
+            float k = (0.22F + rafaga * distorsion) * entrada(estatica);
             aplicar(ESTATICA, parcial, ef -> {
                 ef.safeGetUniform("Intensidad").set(k);
                 ef.safeGetUniform("Distorsion").set(distorsion);
@@ -200,6 +257,7 @@ public final class PantallaCliente {
     }
 
     private static void cerrar(Efecto ef) {
+        if (ef == TERMICA) soltarProfundidad();
         if (ef.cadena != null) {
             try {
                 ef.cadena.close();

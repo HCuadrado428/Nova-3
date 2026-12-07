@@ -2,6 +2,8 @@ package com.nova3.client.prueba;
 
 import com.mojang.authlib.GameProfile;
 import com.nova3.admin.Etiquetas;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.nova3.client.pociones.ControlesCliente;
 import com.nova3.client.pociones.HuellasCliente;
 import com.nova3.client.pociones.MiedoCliente;
 import com.nova3.client.pociones.PantallaCliente;
@@ -14,13 +16,16 @@ import com.nova3.pociones.Rarezas;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -34,6 +39,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.UUID;
 
@@ -43,10 +49,10 @@ import static com.nova3.client.prueba.PruebaCI.paso;
 import static com.nova3.client.prueba.PruebaCI.sin;
 
 /**
- * Los pasos de la tercera tanda de pociones en la prueba en el juego (capturas 430 a 469): el fantasma visto por otro (de
- * frente y de reojo), el camaleón quieto y andando, las huellas, el imán, la visión térmica a través de una pared (sin
+ * Los pasos de la tercera tanda de pociones en la prueba en el juego (capturas 430 a 449): el fantasma visto por otro (de
+ * frente, comprobado en los píxeles de la pantalla, y de reojo; su nombre, escondido salvo para admins), el camaleón quieto y andando, las huellas, el imán, la visión térmica a través de una pared (sin
  * revelar a quien está en vanish), los efectos de pantalla (sepia, blanco y negro, ciego al color, estática, miedo,
- * mareo, sedante y dormido), los controles cambiados, los iconos y las botellas.
+ * mareo con su cámara y su zigzag, sedante y dormido), los controles cambiados, los iconos y las botellas.
  *
  * <p>Los «otros jugadores» son jugadores de mentira que solo existen en este cliente: su estado se les pone a mano, igual
  * que lo pondría el servidor. Lo de uno mismo sí lo decide el servidor integrado (con el comando de las pociones).
@@ -61,7 +67,9 @@ final class PasosPociones3 {
     /** Lo que se hace en cada tic del cliente (mover a los de mentira), o null. */
     private static volatile Runnable mover;
     private static int reloj;
-    private static double antesZ;
+    private static double antesX, antesZ, desvio;
+    /** Fantasma de frente: el centro de la pantalla con él escondido y sin esconder. */
+    private static int[] conFantasma, sinEsconder;
 
     private static void ordenar(ServerPlayer sp, String orden) {
         sp.server.getCommands().performPrefixedCommand(sp.createCommandSourceStack(), orden);
@@ -152,9 +160,36 @@ final class PasosPociones3 {
             marcar(f, Pociones.FANTASMA);
             otro(1, "Normal", 2.6D, 5.0D, 180.0F);
         });
-        sin("fantasma_de_frente_comprobar", 2, () ->
-                comprobar("al fantasma se le ve de frente: " + VistaPociones.alfa(de(0), 1.0F), VistaPociones.alfa(de(0), 1.0F) == 0.0F));
-        // girando la cabeza ~48°: el fantasma cae en el borde derecho de la pantalla
+        sin("fantasma_de_frente_comprobar", 2, () -> {
+            comprobar("al fantasma se le ve de frente: " + VistaPociones.alfa(de(0), 1.0F), VistaPociones.alfa(de(0), 1.0F) == 0.0F);
+            // el nombre: escondido para los demás, no para los admins que ven el vanish
+            boolean admin = Etiquetas.clienteVeVanish;
+            try {
+                Etiquetas.clienteVeVanish = false;
+                comprobar("al fantasma de frente se le ve el nombre", !nombreVisible(de(0)));
+                comprobar("al jugador normal no se le ve el nombre (la prueba no vale)", nombreVisible(de(1)));
+                Etiquetas.clienteVeVanish = true;
+                comprobar("un admin no ve el nombre del fantasma", nombreVisible(de(0)));
+            } finally {
+                Etiquetas.clienteVeVanish = admin;
+            }
+            // lo que de verdad hay en la pantalla: se compara con lo mismo sin fantasma (y con él sin esconder)
+            conFantasma = centro();
+            int e = de(0).getEntityData().get(EstadoPociones.ESTADO);
+            de(0).getEntityData().set(EstadoPociones.ESTADO, e & ~(1 << (8 + Pociones.FANTASMA.marca())));
+        });
+        sin("fantasma_sin_esconder", 2, () -> {
+            sinEsconder = centro();
+            Minecraft.getInstance().level.removeEntity(ID, Entity.RemovalReason.DISCARDED);
+        });
+        sin("fantasma_fondo", 4, () -> {
+            int[] fondo = centro();
+            double escondido = distintos(conFantasma, fondo), visible = distintos(sinEsconder, fondo);
+            comprobar("sin esconder, el jugador no se ve en el centro (la prueba no vale): " + visible, visible > 0.06D);
+            comprobar("al fantasma de frente se le ve en la pantalla: " + escondido, escondido < 0.01D);
+            marcar(otro(0, "Fanta", 0.5D, 5.0D, 180.0F), Pociones.FANTASMA);
+        });
+        // girando la cabeza ~48°: el fantasma cae en el borde izquierdo de la pantalla
         paso("431_fantasma_de_reojo", 20, () -> enServidor(sp -> ir(sp, 0.5D, 0.5D, 48.0F, 8.0F)));
         sin("fantasma_de_reojo_comprobar", 2, () ->
                 comprobar("al fantasma no se le ve de reojo", VistaPociones.alfa(de(0), 1.0F) == 1.0F));
@@ -184,17 +219,23 @@ final class PasosPociones3 {
         // ---------------------------------------------------------------- huellas
         sin("huellas_andar", 60, () -> {
             quitarOtros();
-            RemotePlayer h = otro(3, "Hue", -4.0D, 2.0D, 0.0F);
+            RemotePlayer h = otro(3, "Hue", 0.5D, 11.0D, 180.0F);
             marcar(h, Pociones.HUELLAS);
             reloj = 0;
+            // viene hacia la cámara haciendo eses; la cámara, en el aire y mirando hacia abajo
             mover = () -> {
                 RemotePlayer r = de(3);
                 if (r == null) return;
-                double t = reloj * 0.2D;
-                double x = -4.0D + t * 0.9D, z = 3.0D + Math.sin(t * 0.6D) * 2.0D;
-                colocar(r, x, z, (float) Math.toDegrees(Math.atan2(-0.9D, Math.cos(t * 0.6D) * 1.2D)));
+                double x = 0.5D + Math.sin(reloj * 0.12D) * 1.4D, z = 11.0D - reloj * 0.16D;
+                double dx = x - (r.getX() - origen.getX()), dz = z - (r.getZ() - origen.getZ());
+                colocar(r, x, z, (float) Math.toDegrees(Math.atan2(-dx, dz)));
             };
-            enServidor(sp -> ir(sp, 0.5D, -1.5D, 0.0F, 28.0F));
+            enServidor(sp -> {
+                sp.getAbilities().flying = true;
+                sp.onUpdateAbilities();
+                BlockPos o = origen;
+                sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA + 4.0D, o.getZ() - 2.0D, 0.0F, 52.0F);
+            });
         });
         paso("434_huellas", 5, () -> mover = null);
         sin("huellas_comprobar", 2, () ->
@@ -204,6 +245,8 @@ final class PasosPociones3 {
         sin("iman_preparar", 10, () -> {
             quitarOtros();
             enServidor(sp -> {
+                sp.getAbilities().flying = false;
+                sp.onUpdateAbilities();
                 ordenar(sp, "nova3 pocion dar @s iman 60");
                 ir(sp, 0.5D, 0.5D, 0.0F, 25.0F);
             });
@@ -291,10 +334,30 @@ final class PasosPociones3 {
             enServidor(sp -> comprobar("el mob falso existe en el servidor",
                     sp.serverLevel().getEntitiesOfClass(Zombie.class, new AABB(origen).inflate(30.0D)).isEmpty()));
         });
-        paso("443_mareo", 30, () -> enServidor(sp -> {
-            ordenar(sp, "nova3 pocion quitar @s");
-            ordenar(sp, "nova3 pocion dar @s mareo 60 2");
-        }));
+        paso("443_mareo", 30, () -> {
+            ControlesCliente.fotogramasMareo = 0;
+            ControlesCliente.giroMareoMax = 0.0F;
+            enServidor(sp -> {
+                ordenar(sp, "nova3 pocion quitar @s");
+                ordenar(sp, "nova3 pocion dar @s mareo 60 2");
+            });
+        });
+        sin("mareo_andar", 24, () -> {
+            comprobar("el mareo no mueve la cámara: " + ControlesCliente.fotogramasMareo + " fotogramas, " + ControlesCliente.giroMareoMax + "°",
+                    ControlesCliente.fotogramasMareo > 0 && ControlesCliente.giroMareoMax > 1.0F);
+            antesX = mc.player.getX();
+            antesZ = mc.player.getZ();
+            desvio = 0.0D;
+            mover = () -> desvio = Math.max(desvio, Math.abs(Minecraft.getInstance().player.getX() - antesX));
+            mc.options.keyUp.setDown(true);
+        });
+        sin("mareo_andar_comprobar", 4, () -> {
+            mc.options.keyUp.setDown(false);
+            mover = null;
+            comprobar("con mareo no se anda: " + (mc.player.getZ() - antesZ), mc.player.getZ() > antesZ + 1.0D);
+            comprobar("con mareo se anda recto: " + desvio, desvio > 0.15D);
+            enServidor(sp -> ir(sp, 0.5D, 0.5D, 0.0F, 3.0F));
+        });
         paso("444_sedante", 24, () -> enServidor(sp -> {
             ordenar(sp, "nova3 pocion quitar @s");
             ordenar(sp, "nova3 pocion dar @s sedante 60");
@@ -391,6 +454,47 @@ final class PasosPociones3 {
                 sp.setGameMode(GameType.CREATIVE);
             });
         });
+    }
+
+    /** Si el juego le dibujaría el nombre encima a esa criatura (con el HUD a la vista). */
+    private static boolean nombreVisible(LivingEntity e) {
+        Minecraft mc = Minecraft.getInstance();
+        boolean sinHud = mc.options.hideGui;
+        try {
+            mc.options.hideGui = false;
+            Method m = LivingEntityRenderer.class.getDeclaredMethod("shouldShowName", LivingEntity.class);
+            m.setAccessible(true);
+            return (Boolean) m.invoke(mc.getEntityRenderDispatcher().getRenderer(e), e);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException("no se puede preguntar si se ve el nombre: " + ex);
+        } finally {
+            mc.options.hideGui = sinHud;
+        }
+    }
+
+    /** Los píxeles del centro de la pantalla (donde está el fantasma de frente), del último fotograma. */
+    private static int[] centro() {
+        Minecraft mc = Minecraft.getInstance();
+        try (NativeImage img = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+            int w = img.getWidth(), h = img.getHeight();
+            int x0 = w / 2 - w / 20, x1 = w / 2 + w / 20, y0 = h / 2 - h / 5, y1 = h / 2 + h / 7;
+            int[] px = new int[(x1 - x0) * (y1 - y0)];
+            int i = 0;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++) px[i++] = img.getPixelRGBA(x, y);
+            return px;
+        }
+    }
+
+    /** La parte de los píxeles que cambian de verdad de una imagen a otra (de 0 a 1). */
+    private static double distintos(int[] a, int[] b) {
+        int n = 0;
+        for (int i = 0; i < a.length; i++) {
+            int x = a[i], y = b[i];
+            int d = Math.abs((x & 0xFF) - (y & 0xFF)) + Math.abs((x >> 8 & 0xFF) - (y >> 8 & 0xFF)) + Math.abs((x >> 16 & 0xFF) - (y >> 16 & 0xFF));
+            if (d > 40) n++;
+        }
+        return n / (double) a.length;
     }
 
     /** Un efecto de pantalla: se lo da al jugador, mirando a los colores del fondo, y mira que su shader se carga. */

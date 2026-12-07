@@ -48,8 +48,10 @@ public final class DatosPociones {
 
     /** Estática: cuánto falta para el próximo calambre. */
     int esperaCalambre;
-    /** Sedante fuerte: si estaba dormido el tic anterior (para levantarlo al acabar). */
+    /** Sedante fuerte: si estaba dormido el tic anterior (para levantarlo al acabar), dónde se durmió y el daño desde entonces. */
     boolean dormido;
+    Vec3 anclaSueno;
+    float danoDormido;
 
     /** Si cambió de tamaño hace menos de esos tics. */
     public static boolean cambioReciente(LivingEntity e, int tics) {

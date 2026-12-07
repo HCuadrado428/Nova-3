@@ -28,6 +28,9 @@ public final class ControlesCliente {
 
     /** Mareo: cuánto se tuerce el paso (normal y fuerte). */
     public static final float ZIGZAG = 0.6F, ZIGZAG_FUERTE = 0.95F;
+    /** Para la prueba en el juego: fotogramas en los que el mareo ha girado la cámara y el giro más grande (grados). */
+    public static int fotogramasMareo;
+    public static float giroMareoMax;
 
     public static void cambiar(LocalPlayer j) {
         Input in = j.input;
@@ -70,7 +73,10 @@ public final class ControlesCliente {
         k *= Mth.clamp(quedan / 40.0F, 0.0F, 1.0F);
         if (k <= 0.0F) return;
         float t = (mc.level == null ? 0 : mc.level.getGameTime() % 1000000L) + parcial;
-        pila.mulPose(Axis.ZP.rotationDegrees(Mth.sin(t * 0.07F) * 7.0F * k));
+        float giro = Mth.sin(t * 0.07F) * 7.0F * k;
+        fotogramasMareo++;
+        giroMareoMax = Math.max(giroMareoMax, Math.abs(giro));
+        pila.mulPose(Axis.ZP.rotationDegrees(giro));
         pila.mulPose(Axis.XP.rotationDegrees(Mth.sin(t * 0.05F + 1.0F) * 2.5F * k));
         pila.mulPose(Axis.YP.rotationDegrees(Mth.sin(t * 0.031F + 2.0F) * 2.0F * k));
     }

@@ -145,7 +145,7 @@ public class PocionesRarezasRevisionPruebas implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void imanNoRobaLoDeOtros(GameTestHelper h) {
         ServerPlayer leo = jugador(h, "iman_leo", 1.5D, 2.0D, 1.5D);
-        ServerPlayer mia = jugador(h, "iman_mia", 1.5D, 2.0D, 30.5D);
+        ServerPlayer mia = jugador(h, "iman_mia", 1.5D, 2.0D, 7.5D);
         ServerPlayer ana = jugador(h, "iman_ana", 6.5D, 2.0D, 1.5D);
         // lo que no es de nadie, sí
         ItemEntity libre = objeto(h, 1.5D, 2.5D, 4.5D);
@@ -165,6 +165,9 @@ public class PocionesRarezasRevisionPruebas implements FabricGameTest {
         comprobar(soltados.size() == 1, "al morir no suelta lo que lleva: " + soltados.size());
         ItemEntity deMuerto = soltados.get(0);
         dejar(h, deMuerto, -0.5D, 2.5D, 3.5D);
+        // y ella ya no está cerca (ha reaparecido lejos)
+        Vec3 lejos = h.absoluteVec(new Vec3(1.5D, 2.0D, 14.5D));
+        mia.setPos(lejos.x, lejos.y, lejos.z);
         dar(leo, Pociones.IMAN, 0);
         entre(List.of(leo, mia, ana), List.of(leo), () -> dosTics(leo));
         comprobar(haciaEl(libre, leo), "no atrae lo que no es de nadie");

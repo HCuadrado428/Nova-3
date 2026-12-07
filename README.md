@@ -245,23 +245,33 @@ cliente solo dibuja lo que el servidor le cuenta de quien tiene cerca. La leche 
   cambiados**: delante es detrás e izquierda es derecha; pensada para tirarla en arrojadiza.
 - **Huellas**: dejas un rastro de pisadas en el suelo que los que están cerca ven durante 30 segundos.
 - **Imán**: atraes los objetos sueltos que ves a 6 bloques o menos (la fuerte, 10); la experiencia no (el juego ya la
-  atrae). Agachado no atraes.
+  atrae). Agachado no atraes. No roba: no atrae lo que ha tirado otro jugador, lo que es para otro ni lo que otro ha
+  soltado al morir, ni lo que está más cerca de otro jugador que de ti.
 - **Sepia** (la fuerte, en **blanco y negro**) y **ciego al color** (como ve alguien con deuteranopía): solo cambia tu
   pantalla.
 - **Fantasma** (solo admins): los demás solo te ven de reojo, en el borde de su pantalla; mirado de frente no estás (ni
-  tu sombra, ni lo que llevas, ni tu nombre). Los monstruos no te eligen como objetivo, salvo si les pegas.
+  tu sombra, ni lo que llevas, ni tu nombre, ni las llamas si ardes). Los monstruos no te eligen como objetivo, salvo
+  si les pegas.
 - **Miedo** (solo admins): alucinaciones que solo ves tú (sonidos a tu espalda, sombras que cruzan, un monstruo quieto
   que te mira de reojo y desaparece si lo miras) y todo en verde enfermizo. Nada parpadea deprisa.
 - **Estática** (solo admins): interferencia en tu pantalla y en tu sonido, chispas alrededor y un calambre a quien
-  tocas (con espera; contra jugadores, solo con PvP y con tope).
+  tocas (con espera; contra jugadores, solo con PvP y con tope). A tu montura, tus pasajeros y tus mascotas no. El
+  grano y los parpadeos van con el ajuste «Efectos de distorsión».
 - **Sedante** (solo admins): más lento y con los párpados pesados; la fuerte te **duerme** tumbado en el suelo (no te
-  mueves ni pegas). No es dormir en una cama: no cuenta para saltarse la noche ni cambia el sueño de los demás. Un golpe
-  fuerte te despierta (te queda la flojita).
+  mueves, ni pegas, ni usas objetos). No es dormir en una cama: no cuenta para saltarse la noche ni cambia el sueño de
+  los demás. Te despierta cualquier golpe de alguien, el fuego, el veneno, ahogarte o un poco de daño sumado (te queda
+  la flojita), así que nadie muere dormido sin enterarse. Tiene tope de duración.
 - **Camaleón** (solo admins): quieto casi no se te ve; al moverte o pegar, se te ve más (y de cerca, algo más).
 - **Visión térmica** (solo admins): el mundo en tonos fríos y los seres vivos a 24 bloques o menos, a través de las
   paredes, con un contorno de calor. No revela a quien está en vanish ni a quien es invisible.
-- Fantasma y camaleón no esconden el nombre a los admins que pueden ver el vanish. Camaleón y visión térmica tienen tope
-  de duración. Los efectos de pantalla se apagan solos con un paquete de shaders de Iris (te lo dice).
+- Fantasma y camaleón no esconden el nombre a los admins que pueden ver el vanish. Camaleón, visión térmica y sedante
+  tienen tope de duración. Los efectos de pantalla se apagan solos con un paquete de shaders de Iris (te lo dice).
+- Fantasma y camaleón son solo dibujo: aún te delatan el sonido de tus pasos y de lo que haces, las partículas al
+  correr o caer, los minimapas de otros mods (que pintan a los jugadores cercanos) y los mobs que eligen objetivo con
+  su «cerebro» (piglins, aldeanos, warden...) en vez de la forma de siempre. Un cliente trucado puede verte igual.
+- **PvP**: sin el PvP del servidor, las pociones molestas o dañinas de Nova 3 (mareo, controles cambiados, sedante,
+  estática, miedo, enemigo, enano...) que otro jugador te tire (arrojadiza, persistente, flecha) no te hacen nada. Las
+  tuyas sí, y las buenas también.
 - Un admin en vanish no se ve afectado por el cupido ni el enemigo de otros.
 - **Comando** (solo op): `/nova3 pocion dar <objetivos> <poción> [segundos] [nivel]` y
   `/nova3 pocion quitar <objetivos> [poción]`. `/effect` también vale.
@@ -321,7 +331,8 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
   topes contra jugadores: daño por puñetazo de la sed de sangre (`pociones.sed_de_sangre.tope_jugadores`, 10), daño por
   segundo del enemigo (`pociones.enemigo.tope_jugadores`, 2), daño del pisotón (`pociones.pisoton.tope_jugadores`, 4) y
   del calambre de la estática (`pociones.estatica.tope_jugadores`, 2), en medios corazones; y lo más que duran la visión
-  térmica (`pociones.vision_termica.segundos_max`, 60) y el camaleón (`pociones.camaleon.segundos_max`, 120).
+  térmica (`pociones.vision_termica.segundos_max`, 60), el camaleón (`pociones.camaleon.segundos_max`, 120) y el sedante
+  (`pociones.sedante.segundos_max`, 90). El de la estática va de 0 a 2: el calambre nunca quita más.
 
 ## Compilar desde el código
 

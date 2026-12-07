@@ -81,7 +81,7 @@ public final class HuellasCliente {
             boolean izquierda = u[3] == 0;
             float giro = (float) Math.atan2(dz, dx);
             // un poco a un lado según el pie
-            double lado = (izquierda ? 1 : -1) * 0.14D * Math.max(0.5D, e.getBbWidth() / 0.6D);
+            double lado = (izquierda ? 1 : -1) * 0.16D * Math.max(0.5D, e.getBbWidth() / 0.6D);
             double x = e.getX() - Math.sin(giro) * lado, z = e.getZ() + Math.cos(giro) * lado;
             HUELLAS.addLast(new Huella(x, e.getY(), z, giro, izquierda, reloj));
             if (HUELLAS.size() > MAX) HUELLAS.removeFirst();
@@ -120,8 +120,8 @@ public final class HuellasCliente {
                 ps.mulPose(com.mojang.math.Axis.YP.rotation(-h.giro()));
                 Matrix4f m4 = ps.last().pose();
                 Matrix3f m3 = ps.last().normal();
-                // la pisada mira hacia +x; el pie izquierdo, de espejo
-                float l = 0.2F, an = 0.12F, u0 = h.izquierda() ? 1.0F : 0.0F, u1 = h.izquierda() ? 0.0F : 1.0F;
+                // la pisada mira hacia +x (la textura ocupa la mitad del ancho: unos 0,2 bloques); el pie izquierdo, de espejo
+                float l = 0.22F, an = 0.2F, u0 = h.izquierda() ? 1.0F : 0.0F, u1 = h.izquierda() ? 0.0F : 1.0F;
                 esquina(vc, m4, m3, -l, -an, u0, 1.0F, a, luz);
                 esquina(vc, m4, m3, -l, an, u1, 1.0F, a, luz);
                 esquina(vc, m4, m3, l, an, u1, 0.0F, a, luz);

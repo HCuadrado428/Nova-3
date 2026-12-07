@@ -11,13 +11,18 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.Potion;
@@ -139,7 +144,7 @@ public final class Pociones {
     // ------------------------------------------------------------------ topes contra jugadores
     public static final String TOPE_SED = "pociones.sed_de_sangre.tope_jugadores", TOPE_ENEMIGO = "pociones.enemigo.tope_jugadores",
             TOPE_PISOTON = "pociones.pisoton.tope_jugadores";
-    /** Estática: tope del calambre a jugadores. Térmica y camaleón: lo más que pueden durar (ventajas de PvP). */
+    /** Estática: tope del calambre a jugadores. Térmica y camaleón (ventajas de PvP) y sedante: lo más que pueden durar. */
     public static final String TOPE_ESTATICA = "pociones.estatica.tope_jugadores", MAX_TERMICA = "pociones.vision_termica.segundos_max",
             MAX_CAMALEON = "pociones.camaleon.segundos_max", MAX_SEDANTE = "pociones.sedante.segundos_max";
 
@@ -182,12 +187,14 @@ public final class Pociones {
                 "Enemigo: daño máximo por segundo que se hacen dos jugadores con enemigo (medios corazones).");
         Config.SERVIDOR.definirEntero(TOPE_PISOTON, 4, 0, 100,
                 "Gigante: daño máximo del pisotón a cada jugador (medios corazones).");
-        Config.SERVIDOR.definirEntero(TOPE_ESTATICA, 2, 0, 20,
-                "Estática: daño máximo de cada calambre a otro jugador (medios corazones; 0 = solo el chispazo).");
+        Config.SERVIDOR.definirEntero(TOPE_ESTATICA, 2, 0, 2,
+                "Estática: daño máximo de cada calambre a otro jugador (medios corazones; 0 = solo el chispazo; el calambre nunca quita más de 2).");
         Config.SERVIDOR.definirEntero(MAX_TERMICA, 60, 1, 3600,
                 "Visión térmica: lo más que puede durar, en segundos (una más larga se recorta).");
         Config.SERVIDOR.definirEntero(MAX_CAMALEON, 120, 1, 3600,
                 "Camaleón: lo más que puede durar, en segundos (una más larga se recorta).");
+        Config.SERVIDOR.definirEntero(MAX_SEDANTE, 90, 1, 3600,
+                "Sedante: lo más que puede durar, en segundos (una más larga se recorta; también la de /effect).");
         recetas();
         // las de admin no se cogen con el creativo limitado de un rango
         Creativo.pocionVetada = DE_ADMIN::contains;
@@ -237,6 +244,27 @@ public final class Pociones {
         for (PocionNova p : TODAS)
             if (p.id.equals(id)) return p;
         return null;
+    }
+
+    /**
+     * PvP: si no se le puede poner ese efecto a ese jugador porque se lo echa otro jugador (con una arrojadiza, una nube,
+     * una flecha o lo que sea suyo) y el servidor no tiene PvP. Solo los de Nova 3 que no son buenos (los molestos y los
+     * dañinos: mareo, controles cambiados, sedante, estática, enemigo, miedo, enano, ecolocalización...). Lo de uno
+     * mismo vale siempre.
+     */
+    public static boolean vetadaPorPvp(LivingEntity objetivo, MobEffectInstance efecto, Entity fuente) {
+        if (!(objetivo instanceof Player) || fuente == null || objetivo.level().isClientSide) return false;
+        PocionNova p = de(efecto.getEffect());
+        if (p == null || p.efecto.getCategory() == MobEffectCategory.BENEFICIAL) return false;
+        Entity quien = fuente;
+        for (int i = 0; i < 4 && quien instanceof TraceableEntity t; i++) {
+            Entity dueno = t.getOwner();
+            if (dueno == null || dueno == quien) break;
+            quien = dueno;
+        }
+        if (!(quien instanceof Player) || quien == objetivo) return false;
+        MinecraftServer servidor = objetivo.getServer();
+        return servidor != null && !servidor.isPvpAllowed();
     }
 
     /** Si esa botella ({@code nova3:espejismo_larga}) es solo para admins. */
