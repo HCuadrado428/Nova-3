@@ -11,13 +11,17 @@ import com.nova3.movil.chats.Chats;
 import com.nova3.movil.chats.DatosChats;
 import com.nova3.movil.datos.DatosMovil;
 import com.nova3.movil.red.MovilRed;
+import com.nova3.mixin.CanalAccessor;
+import com.nova3.mixin.ConexionJuegoAccessor;
 import com.nova3.registro.Sonidos;
+import io.netty.channel.Channel;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.Connection;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -27,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -36,6 +41,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
@@ -62,11 +68,12 @@ public final class Llamadas {
 
     // la configuración (el interruptor de la app es movil.llamadas.activa, como el de todas)
     public static final String MAX_GRUPO = "movil.llamadas.max_grupo", KBPS_LLAMADA = "movil.llamadas.kbps_video",
-            KBPS_TOTAL = "movil.llamadas.kbps_total", SEGUNDOS_TONO = "movil.llamadas.segundos_tono";
+            KBPS_TOTAL = "movil.llamadas.kbps_total", SEGUNDOS_TONO = "movil.llamadas.segundos_tono",
+            POR_MINUTO = "movil.llamadas.por_minuto";
 
     /** Por qué acaba una llamada (o por qué no empieza), como se le dice a cada uno. */
     public static final int FIN_COLGADA = 0, FIN_RECHAZADA = 1, FIN_SIN_RESPUESTA = 2, FIN_OCUPADO = 3, FIN_NO_DISPONIBLE = 4,
-            FIN_CORTADA = 5, FIN_PERDIDA = 6;
+            FIN_CORTADA = 5, FIN_PERDIDA = 6, FIN_ESPERA = 7;
     /** Los tipos del historial. */
     public static final int PERDIDA = 0, HECHA = 1, RECIBIDA = 2;
     /** Cuántas llamadas guarda el historial de cada uno. */
@@ -76,6 +83,16 @@ public final class Llamadas {
     public static final int MAX_FOTOGRAMA = 24 * 1024, MIN_FOTOGRAMA = 100, MAX_LADO_VIDEO = 320, MIN_LADO_VIDEO = 16, MAX_FPS = 10;
     /** Cada cuántos tics se mandan las caras y suena el tono. */
     public static final int TICS_CARAS = 5, TICS_TONO = 50;
+    /**
+     * Contra el spam: lo que espera quien llama para volver a llamar a la misma persona (o grupo) después de una llamada
+     * (se dobla con cada una seguida que no se coge, hasta {@link #ESPERA_MAX_MS}), lo que tiene que pasar entre dos
+     * «Llamada perdida» en el mismo chat y lo que tiene que pasar entre dos envíos del historial a un jugador.
+     */
+    public static final long ESPERA_MS = 5_000L, ESPERA_MAX_MS = 120_000L, PERDIDA_EN_CHAT_MS = 60_000L, HISTORIAL_CADA_MS = 1_000L;
+    /** Si una pareja lleva este tiempo sin llamarse, las seguidas vuelven a cero. */
+    private static final long SEGUIDAS_OLVIDO_MS = 600_000L;
+    /** El color de cielo que se manda de un admin en vanish: no dice ni la dimensión ni el bioma. */
+    public static final int CIELO_NEUTRO = 0xFF7BA4D8;
 
     // ------------------------------------------------------------------ los enganches para otros sistemas
 
@@ -106,6 +123,21 @@ public final class Llamadas {
     /** La hora (ms). Solo se cambia en las pruebas. */
     public static LongSupplier reloj = System::currentTimeMillis;
 
+    /** El tono: solo a quien recibe la llamada (no al mundo, que delataría dónde está). Solo se cambia en las pruebas. */
+    public static Consumer<ServerPlayer> tono = j -> j.playNotifySound(Sonidos.MOVIL_TONO, SoundSource.PLAYERS, 0.9F, 1.0F);
+
+    /**
+     * Si a ese jugador se le puede mandar vídeo ahora: su canal de red no va atascado. Si va lleno, el fotograma se tira
+     * (y sigue viendo el anterior) en vez de acumularse. Solo se cambia en las pruebas.
+     */
+    public static Predicate<ServerPlayer> canalLibre = j -> {
+        if (j.connection == null) return false;
+        Connection c = ((ConexionJuegoAccessor) j.connection).getNova3Conexion();
+        Channel canal = c == null ? null : ((CanalAccessor) c).getNova3Canal();
+        // sin canal (un jugador de mentira) no hay nada que se pueda atascar
+        return canal == null || canal.isWritable();
+    };
+
     // ------------------------------------------------------------------ el estado
 
     private static final Map<Integer, Llamada> LLAMADAS = new LinkedHashMap<>();
@@ -114,12 +146,22 @@ public final class Llamadas {
     private static int siguiente = 1;
     private static final TopeBytes TOPE = new TopeBytes();
     private static final Object TOTAL = "total";
+    /** De cada pareja «quien llama → a quién» (una persona o un grupo): {hasta cuándo espera, seguidas sin coger, cuándo acabó}. */
+    private static final Map<String, long[]> ESPERAS = new HashMap<>();
+    /** Cuándo ha intentado llamar cada uno en el último minuto. */
+    private static final Map<UUID, ArrayDeque<Long>> INTENTOS = new HashMap<>();
+    /** Cuándo se escribió la última «Llamada perdida» en cada chat. */
+    private static final Map<Integer, Long> PERDIDA_EN_CHAT = new HashMap<>();
+    /** Cuándo se le mandó el historial a cada uno, y a quién hay que mandárselo en cuanto se pueda. */
+    private static final Map<UUID, Long> HISTORIAL_ENVIADO = new HashMap<>();
+    private static final Set<UUID> HISTORIAL_PENDIENTE = new HashSet<>();
 
     public static void registrar() {
         Config.SERVIDOR.definirEntero(MAX_GRUPO, 6, 2, 8, "Llamadas: cuánta gente cabe en una llamada de grupo, contando a quien llama.");
         Config.SERVIDOR.definirEntero(KBPS_LLAMADA, 640, 64, 8192, "Llamadas: kilobits por segundo de vídeo (cámara de atrás) que se reenvían en cada llamada, sumando todo lo que sale hacia todos.");
         Config.SERVIDOR.definirEntero(KBPS_TOTAL, 8192, 256, 262144, "Llamadas: kilobits por segundo de vídeo que reenvía el servidor entre todas las llamadas.");
         Config.SERVIDOR.definirEntero(SEGUNDOS_TONO, 30, 5, 120, "Llamadas: segundos que suena una llamada antes de darla por perdida.");
+        Config.SERVIDOR.definirEntero(POR_MINUTO, 6, 1, 60, "Llamadas: cuántas llamadas puede intentar cada jugador por minuto (contra el spam).");
 
         String app = APP.id();
         MovilRed.alRecibir(app, "llamar", (j, b) -> llamar(j, b.readUUID(), b.readBoolean()));
@@ -135,17 +177,44 @@ public final class Llamadas {
             if (l != null) enviarEstado(j.server, l, j.getUUID());
         });
 
+        // quien sale de un grupo (o le quitan, o se borra) sale al momento de la llamada de ese grupo
+        Chats.alSalirDeGrupo = Chats.alSalirDeGrupo.andThen(Llamadas::revisarGrupo);
+
         ServerTickEvents.END_SERVER_TICK.register(Llamadas::tic);
         ServerPlayConnectionEvents.DISCONNECT.register((conexion, servidor) -> {
             UUID id = conexion.player.getUUID();
-            servidor.execute(() -> salir(servidor, id, FIN_CORTADA));
+            servidor.execute(() -> alDesconectar(servidor, id));
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
             LLAMADAS.clear();
             DE.clear();
             TOPE.vaciar();
+            ESPERAS.clear();
+            INTENTOS.clear();
+            PERDIDA_EN_CHAT.clear();
+            HISTORIAL_ENVIADO.clear();
+            HISTORIAL_PENDIENTE.clear();
             Voz.fijar(Map.of());
         });
+    }
+
+    /** Ese jugador ha salido del servidor: se le saca de su llamada y se olvida todo lo suyo que hay en memoria. */
+    public static void alDesconectar(MinecraftServer s, UUID id) {
+        salir(s, id, FIN_CORTADA);
+        TOPE.olvidar(claveFps(id));
+        Voz.olvidar(id);
+        INTENTOS.remove(id);
+        HISTORIAL_ENVIADO.remove(id);
+        HISTORIAL_PENDIENTE.remove(id);
+    }
+
+    private static String claveFps(UUID id) {
+        return "fps:" + id;
+    }
+
+    /** Si lleva cuenta de lo que manda por segundo (para las pruebas: al salir del servidor se olvida). */
+    public static boolean conCuentaDeVideo(UUID id) {
+        return TOPE.tiene(claveFps(id));
     }
 
     /** «1:05» o «1:02:03». */
@@ -190,6 +259,67 @@ public final class Llamadas {
         return puedeEstar(jb) ? jb : null;
     }
 
+    /** Si ese jugador sigue en el grupo de esa llamada (en una entre dos, siempre). */
+    static boolean sigueEnGrupo(MinecraftServer s, Llamada l, UUID quien) {
+        if (!l.esGrupo()) return true;
+        Chat c = DatosChats.de(s).chat(l.chat);
+        return c != null && c.grupo && c.es(quien);
+    }
+
+    /**
+     * Si ese jugador sigue teniendo permiso para estar en esa llamada ({@link #permisoLlamar}, que puede cambiar en
+     * mitad de una): quien recibe, si quien llamó aún podría llamarle; quien llamó, en una entre dos, si aún podría
+     * llamar al otro.
+     */
+    private static boolean sigueConPermiso(ServerPlayer j, Llamada l) {
+        if (j.getUUID().equals(l.quien)) {
+            if (l.esGrupo() || l.llamadosIds.isEmpty()) return true;
+            return permisoLlamar.test(j, l.llamadosIds.get(0));
+        }
+        ServerPlayer q = Agenda.conectado(l.quien);
+        return q == null || permisoLlamar.test(q, j.getUUID());
+    }
+
+    // ------------------------------------------------------------------ contra el spam
+
+    private static String pareja(UUID quien, UUID aQuien) {
+        return quien + ">" + aQuien;
+    }
+
+    private static String pareja(UUID quien, int grupo) {
+        return quien + ">g" + grupo;
+    }
+
+    /**
+     * Si {@code quien} puede intentar ahora esa llamada: no está esperando tras la última a esa misma pareja y no ha
+     * pasado de {@link #POR_MINUTO} intentos en el último minuto. Si puede, se le cuenta el intento.
+     */
+    private static boolean dejaIntentar(UUID quien, String pareja, long ahora) {
+        long[] e = ESPERAS.get(pareja);
+        if (e != null && ahora < e[0]) return false;
+        ArrayDeque<Long> q = INTENTOS.computeIfAbsent(quien, u -> new ArrayDeque<>());
+        while (!q.isEmpty() && ahora - q.peekFirst() >= 60_000L) q.pollFirst();
+        if (q.size() >= Config.SERVIDOR.entero(POR_MINUTO)) return false;
+        q.addLast(ahora);
+        return true;
+    }
+
+    /** Acaba una llamada de esa pareja: espera 5 s (o el doble con cada una seguida que no se ha cogido). */
+    private static void esperaTras(String pareja, boolean cogida, long ahora) {
+        long[] e = ESPERAS.computeIfAbsent(pareja, k -> new long[3]);
+        if (cogida || ahora - e[2] > SEGUIDAS_OLVIDO_MS) e[1] = 0;
+        if (!cogida) e[1]++;
+        long ms = ESPERA_MS << Math.min(10, Math.max(0, e[1] - 1));
+        e[0] = ahora + Math.min(ESPERA_MAX_MS, ms);
+        e[2] = ahora;
+    }
+
+    /** Hasta cuándo (ms) espera {@code quien} para volver a llamar a {@code aQuien}, o 0 si no espera. */
+    public static long esperaHasta(UUID quien, UUID aQuien) {
+        long[] e = ESPERAS.get(pareja(quien, aQuien));
+        return e == null ? 0 : e[0];
+    }
+
     // ------------------------------------------------------------------ llamar
 
     /**
@@ -204,15 +334,22 @@ public final class Llamadas {
         MinecraftServer s = a.server;
         long ahora = reloj.getAsLong();
         String nombreB = DatosChats.de(s).nombre(b);
+        if (!dejaIntentar(a.getUUID(), pareja(a.getUUID(), b), ahora)) {
+            fin(s, a.getUUID(), FIN_ESPERA, nombreB);
+            return null;
+        }
         ServerPlayer jb = alcanzable(a, b);
         if (jb == null) {
             apuntar(s, a.getUUID(), b, -1, nombreB, HECHA, video, 0, ahora, false);
             fin(s, a.getUUID(), FIN_NO_DISPONIBLE, nombreB);
             return null;
         }
-        if (DE.containsKey(b)) {
+        Llamada suya = DE.get(b);
+        if (suya != null) {
             apuntar(s, a.getUUID(), b, -1, nombreB, HECHA, video, 0, ahora, false);
-            apuntar(s, b, a.getUUID(), -1, a.getGameProfile().getName(), PERDIDA, video, 0, ahora, true);
+            // mientras siga en esa llamada, solo la primera vez que le llama cada uno le queda como perdida
+            if (suya.ocupadoAvisado.add(a.getUUID()))
+                apuntar(s, b, a.getUUID(), -1, a.getGameProfile().getName(), PERDIDA, video, 0, ahora, true);
             fin(s, a.getUUID(), FIN_OCUPADO, nombreB);
             return null;
         }
@@ -234,11 +371,16 @@ public final class Llamadas {
         Chat c = DatosChats.de(s).chat(chat);
         if (c == null || !c.grupo || !c.es(a.getUUID())) return null;
         long ahora = reloj.getAsLong();
+        if (!dejaIntentar(a.getUUID(), pareja(a.getUUID(), c.id), ahora)) {
+            fin(s, a.getUUID(), FIN_ESPERA, c.nombre);
+            return null;
+        }
         int max = Config.SERVIDOR.entero(MAX_GRUPO);
         List<ServerPlayer> invitados = new ArrayList<>();
         for (UUID m : c.miembros.keySet()) {
             if (invitados.size() >= max - 1) break;
-            if (m.equals(a.getUUID()) || DE.containsKey(m) || !permisoLlamar.test(a, m)) continue;
+            // a un admin en vanish no le suena (para quien no puede verle, no está conectado)
+            if (m.equals(a.getUUID()) || DE.containsKey(m) || !permisoLlamar.test(a, m) || !Agenda.seVeConectado(a, m)) continue;
             ServerPlayer jm = Agenda.conectado(m);
             if (puedeEstar(jm)) invitados.add(jm);
         }
@@ -288,6 +430,11 @@ public final class Llamadas {
         if (l == null || !puedeEstar(j)) return false;
         Llamada.Miembro m = l.miembro(j.getUUID());
         if (m == null || m.estado != Llamada.SONANDO) return false;
+        if (!sigueEnGrupo(j.server, l, j.getUUID())) {
+            // ya no está en el grupo: ni la coge ni le sigue sonando
+            salir(j.server, j.getUUID(), FIN_CORTADA);
+            return false;
+        }
         long ahora = reloj.getAsLong();
         m.estado = Llamada.DENTRO;
         m.entro = ahora;
@@ -335,13 +482,25 @@ public final class Llamadas {
     }
 
     /**
-     * Mira si ese jugador puede seguir en su llamada (lleva el móvil y nada se lo impide); si no, le saca. Se hace
-     * cada segundo con todos los que están en una llamada. @return si se le ha sacado
+     * Mira si ese jugador puede seguir en su llamada (lleva el móvil, nada se lo impide, sigue teniendo permiso y, si es
+     * de grupo, sigue en el grupo); si no, le saca. Se hace cada segundo con todos los que están en una llamada.
+     * @return si se le ha sacado
      */
     public static boolean revisar(ServerPlayer j) {
-        if (!DE.containsKey(j.getUUID()) || puedeEstar(j)) return false;
+        Llamada l = DE.get(j.getUUID());
+        if (l == null) return false;
+        if (puedeEstar(j) && sigueEnGrupo(j.server, l, j.getUUID()) && sigueConPermiso(j, l)) return false;
         salir(j.server, j.getUUID(), FIN_CORTADA);
         return true;
+    }
+
+    /** Alguien ha dejado de estar en ese grupo de chat: se saca de su llamada a quien ya no está en él. */
+    public static void revisarGrupo(MinecraftServer s, int chat) {
+        for (Llamada l : new ArrayList<>(LLAMADAS.values())) {
+            if (l.chat != chat) continue;
+            for (Llamada.Miembro m : l.miembros())
+                if (LLAMADAS.containsKey(l.id) && DE.get(m.id) == l && !sigueEnGrupo(s, l, m.id)) salir(s, m.id, FIN_CORTADA);
+        }
     }
 
     /**
@@ -392,14 +551,16 @@ public final class Llamadas {
         }
         LLAMADAS.remove(l.id);
         TOPE.olvidar(l);
-        recalcularVoz();
+        recalcularVoz(l);
+        if (l.esGrupo()) esperaTras(pareja(l.quien, l.chat), l.inicio >= 0, ahora);
+        else if (!l.llamadosIds.isEmpty()) esperaTras(pareja(l.quien, l.llamadosIds.get(0)), l.inicio >= 0, ahora);
         String quien = DatosChats.de(s).nombre(l.quien);
         apunte.apuntar(s, quien, List.copyOf(l.llamados), l.video, l.inicio < 0 ? -1 : ahora - l.inicio);
     }
 
     /** Ha cambiado algo de la llamada: la voz se recalcula y todos reciben el estado nuevo. */
     private static void cambiada(MinecraftServer s, Llamada l) {
-        recalcularVoz();
+        recalcularVoz(l);
         enviarATodos(s, l);
     }
 
@@ -408,7 +569,7 @@ public final class Llamadas {
     /** Silencia (o no) el micro de ese jugador en su llamada. @return si estaba en una */
     public static boolean silenciar(ServerPlayer j, boolean silenciado) {
         Llamada l = DE.get(j.getUUID());
-        if (l == null) return false;
+        if (l == null || !puedeEstar(j)) return false;
         l.miembro(j.getUUID()).silenciado = silenciado;
         cambiada(j.server, l);
         return true;
@@ -417,7 +578,7 @@ public final class Llamadas {
     /** Cambia la cámara de ese jugador ({@link Llamada#CAM_NO}, delantera o trasera). @return si ha cambiado */
     public static boolean camara(ServerPlayer j, int camara) {
         Llamada l = DE.get(j.getUUID());
-        if (l == null || camara < Llamada.CAM_NO || camara > Llamada.CAM_TRASERA) return false;
+        if (l == null || !puedeEstar(j) || camara < Llamada.CAM_NO || camara > Llamada.CAM_TRASERA) return false;
         Llamada.Miembro m = l.miembro(j.getUUID());
         if (m.estado != Llamada.DENTRO) return false;
         m.camara = camara;
@@ -449,27 +610,29 @@ public final class Llamadas {
      */
     public static boolean fotograma(ServerPlayer j, byte[] jpeg) {
         Llamada l = DE.get(j.getUUID());
-        if (l == null || jpeg == null || jpeg.length < MIN_FOTOGRAMA || jpeg.length > MAX_FOTOGRAMA) return false;
+        if (l == null || !puedeEstar(j) || jpeg == null || jpeg.length < MIN_FOTOGRAMA || jpeg.length > MAX_FOTOGRAMA) return false;
         Llamada.Miembro m = l.miembro(j.getUUID());
         if (m.estado != Llamada.DENTRO || m.camara != Llamada.CAM_TRASERA) return false;
         int[] medida = Jpeg.medida(jpeg);
         if (medida == null || medida[0] < MIN_LADO_VIDEO || medida[1] < MIN_LADO_VIDEO || medida[0] > MAX_LADO_VIDEO || medida[1] > MAX_LADO_VIDEO)
             return false;
         long ahora = reloj.getAsLong();
-        List<Llamada.Miembro> otros = new ArrayList<>();
-        for (Llamada.Miembro o : l.miembros.values())
-            if (o.estado == Llamada.DENTRO && o != m) otros.add(o);
+        // a quien tiene el canal atascado no se le manda: se le tira (y sigue viendo el anterior)
+        List<ServerPlayer> otros = new ArrayList<>();
+        for (Llamada.Miembro o : l.miembros.values()) {
+            if (o.estado != Llamada.DENTRO || o == m) continue;
+            ServerPlayer jo = Agenda.conectado(o.id);
+            if (jo != null && canalLibre.test(jo)) otros.add(jo);
+        }
         if (otros.isEmpty()) return false;
-        if (!TOPE.gastar("fps:" + j.getUUID(), 1, MAX_FPS, ahora)) return false;
+        if (!TOPE.gastar(claveFps(j.getUUID()), 1, MAX_FPS, ahora)) return false;
         long coste = (long) jpeg.length * otros.size();
         if (TOPE.usado(l, ahora) + coste > Config.SERVIDOR.entero(KBPS_LLAMADA) * 125L
                 || TOPE.usado(TOTAL, ahora) + coste > Config.SERVIDOR.entero(KBPS_TOTAL) * 125L) return false;
         TOPE.sumar(l, coste, ahora);
         TOPE.sumar(TOTAL, coste, ahora);
         m.ultimoFotograma = jpeg;
-        for (Llamada.Miembro o : otros) {
-            ServerPlayer jo = Agenda.conectado(o.id);
-            if (jo == null) continue;
+        for (ServerPlayer jo : otros) {
             MovilRed.enviar(jo, APP.id(), "fotograma", b -> {
                 b.writeUUID(m.id);
                 b.writeByteArray(jpeg);
@@ -487,27 +650,33 @@ public final class Llamadas {
 
     // ------------------------------------------------------------------ la voz
 
-    /** Rehace la regla de quién oye a quién: cada uno de los que están dentro, a los demás de dentro (si no está silenciado). */
-    private static void recalcularVoz() {
+    /**
+     * Rehace la parte de esa llamada en la regla de quién oye a quién (las demás llamadas no se tocan): cada uno de los
+     * que están dentro, a los demás de dentro (si no está silenciado). Si la llamada ya ha acabado, se quita su parte.
+     */
+    private static void recalcularVoz(Llamada l) {
         Map<UUID, Set<UUID>> socios = new HashMap<>();
-        for (Llamada l : LLAMADAS.values()) {
+        if (LLAMADAS.containsKey(l.id)) {
             List<Llamada.Miembro> dentro = l.dentro();
             for (Llamada.Miembro m : dentro) {
                 if (m.silenciado) continue;
                 Set<UUID> oyen = new HashSet<>();
                 for (Llamada.Miembro o : dentro)
                     if (o != m) oyen.add(o.id);
-                socios.put(m.id, oyen);
+                if (!oyen.isEmpty()) socios.put(m.id, oyen);
             }
         }
-        Voz.fijar(socios);
+        Voz.cambiar(l.vozPuesta, socios);
+        l.vozPuesta = new HashSet<>(socios.keySet());
     }
 
     // ------------------------------------------------------------------ cada tic
 
     private static void tic(MinecraftServer s) {
-        if (LLAMADAS.isEmpty()) return;
         long ahora = reloj.getAsLong();
+        if (!HISTORIAL_PENDIENTE.isEmpty()) enviarHistoriales(s, ahora);
+        if (s.getTickCount() % 1200 == 0) olvidarViejo(ahora);
+        if (LLAMADAS.isEmpty()) return;
         for (Llamada l : new ArrayList<>(LLAMADAS.values())) caducar(s, l, ahora);
         int t = s.getTickCount();
         if (t % 20 == 0) {
@@ -524,10 +693,16 @@ public final class Llamadas {
         if (t % TICS_CARAS == 0) for (Llamada l : LLAMADAS.values()) enviarCaras(s, l, ahora);
     }
 
-    /** El tono, en el sitio de quien recibe la llamada: lo oyen también los que estén a su lado. */
+    /** El tono, solo para quien recibe la llamada (si se oyera alrededor, delataría dónde está, por ejemplo en vanish). */
     private static void sonar(ServerPlayer j) {
-        if (j == null) return;
-        j.level().playSound(null, j.getX(), j.getY(), j.getZ(), Sonidos.MOVIL_TONO, SoundSource.PLAYERS, 0.9F, 1.0F);
+        if (j != null) tono.accept(j);
+    }
+
+    /** Lo del spam que ya no hace falta recordar (cada minuto). */
+    private static void olvidarViejo(long ahora) {
+        ESPERAS.values().removeIf(e -> ahora >= e[0] && ahora - e[2] > SEGUIDAS_OLVIDO_MS);
+        INTENTOS.values().removeIf(q -> q.isEmpty() || ahora - q.peekLast() >= 60_000L);
+        PERDIDA_EN_CHAT.values().removeIf(t -> ahora - t >= PERDIDA_EN_CHAT_MS);
     }
 
     // ------------------------------------------------------------------ lo que se manda
@@ -556,8 +731,11 @@ public final class Llamadas {
         String nombre = nombrePara(s, l, para);
         int presupuesto = presupuesto(l);
         List<EstadoLlamada.Persona> gente = new ArrayList<>();
-        for (Llamada.Miembro m : l.miembros.values())
+        for (Llamada.Miembro m : l.miembros.values()) {
+            // en una de grupo, de un admin en vanish no se sabe nada (salvo que llame él)
+            if (l.esGrupo() && !m.id.equals(para) && !m.id.equals(l.quien) && !Agenda.seVeConectado(j, m.id)) continue;
             gente.add(new EstadoLlamada.Persona(m.id, m.nombre, m.estado, m.camara, m.silenciado, Voz.conectado(m.id)));
+        }
         EstadoLlamada e = new EstadoLlamada(l.id, l.video, l.chat, nombre, l.quien,
                 l.inicio < 0 ? -1 : (int) Math.min(Integer.MAX_VALUE, ahora - l.inicio), queda, Voz.disponible(), presupuesto, gente);
         MovilRed.enviar(j, APP.id(), "estado", e::escribir);
@@ -605,8 +783,12 @@ public final class Llamadas {
         return c;
     }
 
-    /** El color aproximado del cielo que tiene encima ese jugador: el de su bioma, según la hora y si llueve. */
-    static int cielo(ServerPlayer p) {
+    /**
+     * El color aproximado del cielo que tiene encima ese jugador: el de su bioma, según la hora y si llueve. De un admin
+     * en vanish, uno neutro: no se sabe ni en qué dimensión ni en qué bioma está.
+     */
+    public static int cielo(ServerPlayer p) {
+        if (Agenda.comoDesconectado.test(p.getUUID())) return CIELO_NEUTRO;
         Level l = p.level();
         if (l.dimension() == Level.NETHER) return 0xFF3A1410;
         if (l.dimension() == Level.END) return 0xFF181024;
@@ -629,7 +811,7 @@ public final class Llamadas {
         String nombre = nombrePara(s, l, m.id);
         if (m.estado == Llamada.SONANDO) {
             apuntar(s, m.id, l.esGrupo() ? null : l.quien, l.chat, nombre, PERDIDA, l.video, 0, ahora, perdida);
-            if (perdida && !l.esGrupo()) escribirPerdida(s, l, m.id);
+            if (perdida && !l.esGrupo()) escribirPerdida(s, l, m.id, ahora);
             return;
         }
         long desde = Math.max(m.entro, l.inicio);
@@ -637,15 +819,19 @@ public final class Llamadas {
         apuntar(s, m.id, otro, l.chat, nombre, m.id.equals(l.quien) ? HECHA : RECIBIDA, l.video, ms, ahora, false);
     }
 
-    /** En el chat entre los dos queda «Llamada perdida», de parte de quien llamó (y a él le llega como un mensaje). */
-    private static void escribirPerdida(MinecraftServer s, Llamada l, UUID quien) {
+    /**
+     * En el chat entre los dos queda «Llamada perdida», de parte de quien llamó (y a él le llega como un mensaje). Solo
+     * si ese chat ya existía (si se abriera uno, quedaría abierta una vía para llamar a un admin en vanish) y si no hay
+     * otra de hace menos de {@link #PERDIDA_EN_CHAT_MS} (contra el spam).
+     */
+    private static void escribirPerdida(MinecraftServer s, Llamada l, UUID quien, long ahora) {
         if (!Apps.activa(Chats.APP.id())) return;
         DatosChats d = DatosChats.de(s);
         Chat c = d.privado(l.quien, quien);
-        if (c == null) {
-            c = d.nuevoPrivado(l.quien, quien);
-            d.cambiado();
-        }
+        if (c == null) return;
+        Long antes = PERDIDA_EN_CHAT.get(c.id);
+        if (antes != null && ahora - antes < PERDIDA_EN_CHAT_MS) return;
+        PERDIDA_EN_CHAT.put(c.id, ahora);
         CompoundTag adjunto = new CompoundTag();
         adjunto.putString("tipo", "llamada");
         adjunto.putBoolean("video", l.video);
@@ -677,8 +863,32 @@ public final class Llamadas {
         suyo.put("h", h);
         if (nueva) suyo.putInt("sin_ver", Math.min(99, suyo.getInt("sin_ver") + 1));
         d.cambiado();
+        enviarHistorial(s, para, reloj.getAsLong());
+    }
+
+    /**
+     * Le manda a ese jugador su historial, pero como mucho una vez cada {@link #HISTORIAL_CADA_MS}: si ya se le mandó
+     * hace menos, queda pendiente y se le manda en cuanto toque ({@link #enviarHistoriales}).
+     */
+    private static void enviarHistorial(MinecraftServer s, UUID para, long ahora) {
+        Long antes = HISTORIAL_ENVIADO.get(para);
+        if (antes != null && ahora - antes < HISTORIAL_CADA_MS && ahora >= antes) {
+            HISTORIAL_PENDIENTE.add(para);
+            return;
+        }
+        HISTORIAL_PENDIENTE.remove(para);
         ServerPlayer j = Agenda.conectado(para);
-        if (j != null) Movil.enviarDatos(j, APP.id());
+        if (j == null) return;
+        HISTORIAL_ENVIADO.put(para, ahora);
+        Movil.enviarDatos(j, APP.id());
+    }
+
+    /** Manda los historiales pendientes a los que ya les toca. Cada tic (y en las pruebas, a mano). */
+    public static void enviarHistoriales(MinecraftServer s, long ahora) {
+        for (UUID u : new ArrayList<>(HISTORIAL_PENDIENTE)) {
+            Long antes = HISTORIAL_ENVIADO.get(u);
+            if (antes == null || ahora - antes >= HISTORIAL_CADA_MS || ahora < antes) enviarHistorial(s, u, ahora);
+        }
     }
 
     /** El historial de ese jugador (para las pruebas): la más nueva primero. */

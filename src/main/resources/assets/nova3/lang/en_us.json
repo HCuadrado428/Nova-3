@@ -454,5 +454,7 @@
   "movil.nova3.llamadas.fin.ocupado": "Busy",
   "movil.nova3.llamadas.fin.no_disponible": "Not available",
   "movil.nova3.llamadas.fin.cortada": "Call dropped",
-  "movil.nova3.llamadas.fin.perdida": "Missed call"
+  "movil.nova3.llamadas.fin.perdida": "Missed call",
+  "movil.nova3.llamadas.fin.espera": "Wait a moment",
+  "movil.nova3.llamadas.sin_imagen": "No picture"
 }

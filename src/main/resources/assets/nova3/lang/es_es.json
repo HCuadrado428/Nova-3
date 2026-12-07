@@ -454,5 +454,7 @@
   "movil.nova3.llamadas.fin.ocupado": "Ocupado",
   "movil.nova3.llamadas.fin.no_disponible": "No disponible",
   "movil.nova3.llamadas.fin.cortada": "Se ha cortado",
-  "movil.nova3.llamadas.fin.perdida": "Llamada perdida"
+  "movil.nova3.llamadas.fin.perdida": "Llamada perdida",
+  "movil.nova3.llamadas.fin.espera": "Espera un poco",
+  "movil.nova3.llamadas.sin_imagen": "Sin imagen"
 }

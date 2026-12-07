@@ -21,6 +21,10 @@ import java.util.UUID;
  * tiene la cámara puesta, la videollamada: los demás a pantalla completa (en mosaico si son varios) y mi imagen pequeña
  * arriba a la derecha. Con mi cámara de atrás, mi imagen es un hueco por el que se ve el mundo de verdad (lo mismo que
  * se manda), y el HUD y la mano no se dibujan.
+ *
+ * <p><b>Hueco conocido:</b> con una pantalla abierta el juego dibuja el HUD aunque esté quitado ({@code hideGui}) y solo
+ * se salta sus propias partes; lo que otros mods dibujan con {@code HudRenderCallback} (Fabric lo llama al final, sin
+ * mirar {@code hideGui}) sí puede salir en el vídeo de la cámara de atrás.
  */
 public class VistaLlamada extends Vista {
 
@@ -28,12 +32,16 @@ public class VistaLlamada extends Vista {
     static final int HX = W - 44, HY = 16, HW = 38, HH = 50;
     private static final int R_GRANDE = 12, R_PEQUE = 9;
     private static final int TICS_FIN = 45;
+    /** Lo que se espera el primer fotograma de la cámara de atrás de alguien antes de decir que no llega imagen. */
+    private static final long SIN_IMAGEN_MS = 6000L;
 
     /** Sin botones ni rótulos: solo el vídeo. */
     private boolean completa;
     private int ticsFin = -1;
     /** Si he puesto yo {@code hideGui} (para la cámara de atrás) y cómo estaba. */
     private boolean guiQuitada, guiAntes;
+    /** Cuántos fotogramas seguidos se han dibujado ya con el HUD quitado (con la cámara de atrás). */
+    private int sinHud;
 
     // ------------------------------------------------------------------ cuándo se ve qué
 
@@ -75,10 +83,36 @@ public class VistaLlamada extends Vista {
         return trasera() && conVideo() ? new int[]{HX, HY, HW, HH} : null;
     }
 
+    /**
+     * Cada fotograma, al empezar a dibujar el móvil (el mundo y el HUD de este fotograma ya están dibujados). Con la cámara
+     * de atrás: primero se quita el HUD y solo se copia el mundo cuando ya se ha dibujado al menos un fotograma entero sin
+     * él (si se acaba de quitar ahora, este fotograma aún lo lleva, con la barra y el chat).
+     */
     @Override
     public boolean fotogramaPropio(GuiGraphics g) {
-        if (trasera() && LlamadasCliente.estado != null) VideoLlamadaCliente.fotograma(LlamadasCliente.estado.presupuesto());
+        if (!trasera()) {
+            sinHud = 0;
+            return false;
+        }
+        quitarGui();
+        boolean limpio = sinHud >= 1;
+        sinHud = Math.min(sinHud + 1, 1000);
+        if (limpio && LlamadasCliente.estado != null) VideoLlamadaCliente.fotograma(LlamadasCliente.estado.presupuesto());
         return false;
+    }
+
+    /** Quita el HUD (y la mano) para la cámara de atrás; si estaba puesto, la cuenta de fotogramas sin él vuelve a cero. */
+    private void quitarGui() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!guiQuitada) {
+            guiAntes = mc.options.hideGui;
+            guiQuitada = true;
+            sinHud = 0;
+        }
+        if (!mc.options.hideGui) {
+            mc.options.hideGui = true;
+            sinHud = 0;
+        }
     }
 
     @Override
@@ -94,13 +128,7 @@ public class VistaLlamada extends Vista {
             }
         }
         // con la cámara de atrás, ni HUD ni mano (en lo que se manda tampoco)
-        Minecraft mc = Minecraft.getInstance();
-        boolean quiero = trasera();
-        if (quiero && !guiQuitada) {
-            guiAntes = mc.options.hideGui;
-            guiQuitada = true;
-        }
-        if (quiero) mc.options.hideGui = true;
+        if (trasera()) quitarGui();
         else {
             restaurarGui();
             if (VideoLlamadaCliente.mandando()) VideoLlamadaCliente.parar();
@@ -287,11 +315,19 @@ public class VistaLlamada extends Vista {
 
     /** Lo que se ve de una persona en su recuadro: su vídeo, su modelo (cámara de delante) o su inicial. */
     private void persona(GuiGraphics g, EstadoLlamada.Persona p, int x, int y, int w, int h) {
+        if (p.camara() != Llamada.CAM_TRASERA) VideoLlamadaCliente.olvidarEspera(p.id());
         switch (p.camara()) {
             case Llamada.CAM_TRASERA -> {
                 if (!VideoLlamadaCliente.dibujar(g, p.id(), x, y, w, h)) {
                     g.fillGradient(x, y, x + w, y + h, 0xFF1D2B38, 0xFF0F1419);
-                    Ui.centrado(g, I18n.get("movil.nova3.llamadas.conectando"), x + w / 2, y + h / 2 - 4, Ui.TEXTO2);
+                    if (VideoLlamadaCliente.esperandoMs(p.id()) < SIN_IMAGEN_MS)
+                        Ui.centrado(g, I18n.get("movil.nova3.llamadas.conectando"), x + w / 2, y + h / 2 - 4, Ui.TEXTO2);
+                    else {
+                        // no llega imagen (la conexión no da): su inicial, como sin cámara, y que se sepa por qué
+                        int r = Math.max(8, Math.min(22, Math.min(w, h) / 5));
+                        Gente.avatar(g, p.nombre(), false, x + w / 2, y + h / 2 - 6, r, false);
+                        Ui.centrado(g, Ui.cortar(I18n.get("movil.nova3.llamadas.sin_imagen"), w - 8), x + w / 2, y + h / 2 + r, Ui.TEXTO2);
+                    }
                 }
             }
             case Llamada.CAM_DELANTERA -> CaraCliente.dibujar(g, p.id(), p.nombre(), LlamadasCliente.CARAS.get(p.id()), x, y, w, h);

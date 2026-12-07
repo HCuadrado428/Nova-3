@@ -1,5 +1,6 @@
 package com.nova3.movil.llamadas;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -11,9 +12,9 @@ import java.util.function.Predicate;
  * El puente con Simple Voice Chat, sin usar su API: así el mod arranca aunque no esté. Lo rellena el plugin
  * ({@link com.nova3.movil.llamadas.voz.PluginVoz}), que solo carga el propio chat de voz si está instalado.
  *
- * <p>Aquí está, en Java puro, la regla de «a quién se reenvía lo que dice cada uno»: {@link Llamadas} la rehace cada vez
- * que alguien entra, sale o se silencia ({@link #fijar}), y el plugin solo la consulta desde el hilo de red del chat de
- * voz. Por eso lo que se lee entre hilos es un mapa que no cambia: se sustituye entero.
+ * <p>Aquí está, en Java puro, la regla de «a quién se reenvía lo que dice cada uno»: {@link Llamadas} cambia la parte de
+ * una llamada cada vez que alguien de ella entra, sale o se silencia ({@link #cambiar}), y el plugin solo la consulta
+ * desde el hilo de red del chat de voz. Por eso lo que se lee entre hilos es un mapa que no cambia: se sustituye entero.
  */
 public final class Voz {
 
@@ -56,13 +57,28 @@ public final class Voz {
         HABLA.clear();
     }
 
-    /** Pone la regla nueva de quién oye a quién (se copia: lo que se pasa puede cambiar después sin que afecte). */
+    /** Pone la regla nueva de quién oye a quién, entera (se copia: lo que se pasa puede cambiar después sin que afecte). */
     public static void fijar(Map<UUID, Set<UUID>> nuevos) {
-        Map<UUID, Set<UUID>> copia = new HashMap<>();
-        nuevos.forEach((de, para) -> {
+        socios = Map.of();
+        cambiar(Set.of(), nuevos);
+    }
+
+    /**
+     * Cambia solo una parte de la regla (la de una llamada): quita lo de {@code quitar} y pone lo de {@code poner}; lo
+     * demás se queda como estaba. Solo desde el hilo del servidor.
+     */
+    public static void cambiar(Collection<UUID> quitar, Map<UUID, Set<UUID>> poner) {
+        Map<UUID, Set<UUID>> copia = new HashMap<>(socios);
+        for (UUID u : quitar) copia.remove(u);
+        poner.forEach((de, para) -> {
             if (!para.isEmpty()) copia.put(de, Set.copyOf(para));
         });
         socios = Map.copyOf(copia);
+    }
+
+    /** La regla entera como está ahora (no cambia: para guardarla y volver a ponerla en las pruebas). */
+    public static Map<UUID, Set<UUID>> regla() {
+        return socios;
     }
 
     /** A quién hay que reenviar lo que dice ese jugador (vacío si no está en llamada o tiene el micro silenciado). */
@@ -80,8 +96,12 @@ public final class Voz {
         return destinos(de).contains(para);
     }
 
-    /** Ha llegado un paquete del micro de ese jugador (desde el hilo del chat de voz). */
+    /**
+     * Ha llegado un paquete del micro de ese jugador (desde el hilo del chat de voz). Solo se apunta si está en una
+     * llamada con el micro abierto: de los demás no hace falta saberlo (ni guardarlo).
+     */
     public static void marcarHabla(UUID quien, long ahora) {
+        if (!socios.containsKey(quien)) return;
         HABLA.put(quien, ahora);
     }
 
@@ -91,7 +111,7 @@ public final class Voz {
         return t != null && ahora - t <= HABLA_MS;
     }
 
-    /** Olvida a ese jugador (al salir de la llamada). */
+    /** Olvida a ese jugador (al salir de la llamada o del servidor). */
     public static void olvidar(UUID quien) {
         HABLA.remove(quien);
     }

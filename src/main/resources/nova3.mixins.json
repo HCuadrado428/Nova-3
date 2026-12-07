@@ -3,8 +3,10 @@
 	"package": "com.nova3.mixin",
 	"compatibilityLevel": "JAVA_17",
 	"mixins": [
+		"CanalAccessor",
 		"ComandoListaMixin",
 		"ConexionJugadorMixin",
+		"ConexionJuegoAccessor",
 		"FuenteComandosMixin",
 		"JugadorMixin",
 		"JugadorServidorMixin",

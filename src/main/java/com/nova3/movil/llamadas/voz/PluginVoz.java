@@ -27,7 +27,8 @@ import java.util.UUID;
  *       estático (sin posición): se oye a cualquier distancia y en cualquier dimensión.</li>
  *   <li>A quien ya le llega por el móvil se le quita la copia normal de cercanía, para que no lo oiga dos veces si están
  *       al lado. A los demás que estén cerca les sigue llegando como siempre.</li>
- *   <li>Si los dos están en el mismo grupo del chat de voz, no se hace nada: ya se oyen.</li>
+ *   <li>Si los dos están en el mismo grupo del chat de voz, no se hace nada: ya se oyen. A quien tiene el chat de voz
+ *       apagado no se le manda, y lo que otro plugin haya cancelado tampoco se reenvía.</li>
  * </ul>
  */
 public class PluginVoz implements VoicechatPlugin {
@@ -70,7 +71,8 @@ public class PluginVoz implements VoicechatPlugin {
     private static void micro(MicrophonePacketEvent e) {
         VoicechatServerApi a = api;
         VoicechatConnection yo = e.getSenderConnection();
-        if (a == null || yo == null) return;
+        // si otro plugin lo ha parado (le ha silenciado, por ejemplo), tampoco va por el móvil
+        if (a == null || yo == null || e.isCancelled()) return;
         UUID mio = yo.getPlayer().getUuid();
         Voz.marcarHabla(mio, System.currentTimeMillis());
         Set<UUID> destinos = Voz.destinos(mio);
@@ -78,7 +80,8 @@ public class PluginVoz implements VoicechatPlugin {
         StaticSoundPacket paquete = null;
         for (UUID otro : destinos) {
             VoicechatConnection c = a.getConnectionOf(otro);
-            if (c == null || !c.isInstalled() || mismoGrupo(yo, c)) continue;
+            // a quien tiene el chat de voz apagado (o no lo tiene) no se le manda nada
+            if (c == null || !c.isInstalled() || c.isDisabled() || mismoGrupo(yo, c)) continue;
             if (paquete == null) paquete = e.getPacket().toStaticSoundPacket();
             a.sendStaticSoundPacketTo(c, paquete);
         }

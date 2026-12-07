@@ -129,12 +129,13 @@ La app **Teléfono** tiene dos pestañas: **Recientes** (perdidas en rojo, hecha
 una devuelve la llamada igual que fue) y **Contactos** (tu agenda, con un botón de llamar y otro de videollamada). En
 la cabecera de un chat (entre dos o de grupo) también hay un teléfono.
 
-- **Te llaman**: suena el tono en tu sitio (lo oye quien esté al lado) y, con el móvil guardado, sale un cartel arriba:
-  **N** la coge y **Mayús+N** la rechaza, sin abrir el móvil (la tecla se cambia en Controles → Nova 3). Con el móvil
-  abierto sale la pantalla de la llamada. A los 30 segundos sin cogerla queda como **perdida**: en el historial (con un
-  número sobre el icono hasta que lo miras) y, si es entre dos, en vuestro chat. Si estás en otra, a quien llama le sale
-  **Ocupado**.
-- **Hablando**: con el móvil guardado, una pastilla arriba con quién y cuánto lleva (**N** cuelga). En la pantalla:
+- **Te llaman**: suena el tono (solo lo oyes tú) y, con el móvil guardado, sale un cartel arriba: **K** la coge y
+  **Mayús+K** la rechaza, sin abrir el móvil (la tecla se cambia en Controles → Nova 3; es la K para no chocar con la N
+  de Simple Voice Chat). Con el móvil abierto sale la pantalla de la llamada. A los 30 segundos sin cogerla queda como
+  **perdida**: en el historial (con un número sobre el icono hasta que lo miras) y, si es entre dos y ya teníais chat,
+  en vuestro chat. Si estás en otra, a quien llama le sale **Ocupado** (y a ti solo te queda una perdida suya, aunque
+  insista).
+- **Hablando**: con el móvil guardado, una pastilla arriba con quién y cuánto lleva (**K** cuelga). En la pantalla:
   silenciar el micro, poner la cámara y colgar. Morir no corta la llamada; salir del servidor o quedarte sin móvil, sí.
 - **La voz va por Simple Voice Chat** (mod aparte, en el servidor y en los clientes; recomendada la última para 1.20.1):
   lo que dices le llega a los de la llamada **a cualquier distancia y en cualquier dimensión**, sin posición, además de
@@ -149,15 +150,23 @@ la cabecera de un chat (entre dos o de grupo) también hay un teléfono.
   es un hueco por el que ves el mundo, sin HUD ni mano). Botones: micro, cámara, colgar, cambiar de cámara y pantalla
   completa (tocar la pantalla devuelve los botones).
 - **De grupo**: desde un chat de grupo, suena a los que estén conectados, con móvil y libres, hasta 6 contándote a ti.
-  Se oyen todos; en vídeo, en mosaico. Si alguien cuelga, los demás siguen.
+  Se oyen todos; en vídeo, en mosaico. Si alguien cuelga, los demás siguen. Quien sale del grupo (o al que quitan) sale
+  al momento de la llamada. Si sois muchos con la cámara de atrás, el vídeo baja de imágenes por segundo y luego de
+  tamaño antes que dejar de verse; si aun así no llega imagen, sale «Sin imagen».
+- **Contra el spam**: después de colgar o rechazar, quien llamó espera 5 segundos para volver a llamar a esa persona (o
+  grupo), el doble con cada una seguida que no se coge (hasta 2 minutos); cada uno puede intentar como mucho
+  `movil.llamadas.por_minuto` llamadas por minuto (6); y en un chat no se escribe más de una «Llamada perdida» por minuto.
+  A quien lo intenta antes le sale «Espera un poco».
 - **Vanish y moderación**: a un admin en vanish no se le puede llamar (sale «No disponible», igual que a un
-  desconectado) salvo que tenga un chat contigo; él sí puede llamar. Para admins, cada llamada queda en el registro del
+  desconectado) salvo que tenga un chat contigo; él sí puede llamar. No le suenan las llamadas de grupo ni sale en
+  ellas (salvo que llame él), su tono no se oye alrededor y su cámara de delante enseña un cielo neutro (ni dimensión
+  ni bioma). Una llamada perdida no abre un chat que no existía. Para admins, cada llamada queda en el registro del
   servidor con `[Moderación]`: quién llamó a quién y cuánto duró, nunca lo que se dijo ni se vio.
 - **Para admins**: el servidor decide quién está en cada llamada y solo reenvía voz y vídeo a los de esa llamada. El
   vídeo de la cámara de atrás pasa por el servidor con tope: `movil.llamadas.kbps_video` (640 kbps por llamada, sumando
   lo que sale hacia todos) y `movil.llamadas.kbps_total` (8192 kbps entre todas); lo que no cabe se tira y se sigue
   viendo la imagen anterior. Cada imagen se mira antes de reenviarla (que sea un JPEG, que no pase de 24 KB ni de
-  320 px de lado, y 10 por segundo como mucho por persona). Las llamadas van en memoria: si el servidor se reinicia,
+  320 px de lado, y 10 por segundo como mucho por persona), y a quien tiene la conexión atascada no se le manda. Las llamadas van en memoria: si el servidor se reinicia,
   se cortan.
 
 ## Minegram

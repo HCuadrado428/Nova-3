@@ -220,6 +220,8 @@ public class LlamadasPruebas implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void perdidaALos30Segundos(GameTestHelper h) {
         ServerPlayer a = jugador(h, "tpe_ana"), b = jugador(h, "tpe_beto");
+        // la perdida solo se escribe en un chat que ya existe
+        comprobar(Chats.abrirPrivado(a, b.getUUID()) != null, "no se abre el chat");
         Llamada l = Llamadas.llamar(a, b.getUUID(), false);
         comprobar(l != null, "no suena");
         // a los 29 s sigue sonando
@@ -403,12 +405,12 @@ public class LlamadasPruebas implements FabricGameTest {
         comprobar(!Llamadas.fotograma(a, jpeg(400, 300, 2)), "se reenvía un fotograma demasiado grande de lado");
         comprobar(!Llamadas.fotograma(a, new byte[Llamadas.MAX_FOTOGRAMA + 1]), "se reenvía uno que ocupa demasiado");
         comprobar(!Llamadas.fotograma(c, foto), "se reenvía de quien no tiene la cámara de atrás");
-        // a quien le está sonando no le llega nada
+        // a quien le está sonando no le llega nada (la llama d: a c le toca esperar para volver a llamar a d)
         Llamadas.colgar(c);
-        Llamada l = Llamadas.llamar(c, d.getUUID(), true);
+        Llamada l = Llamadas.llamar(d, c.getUUID(), true);
         comprobar(l != null, "no suena la segunda");
-        comprobar(!Llamadas.camara(d, Llamada.CAM_TRASERA), "quien aún no la ha cogido puede poner la cámara");
-        Llamadas.colgar(c);
+        comprobar(!Llamadas.camara(c, Llamada.CAM_TRASERA), "quien aún no la ha cogido puede poner la cámara");
+        Llamadas.colgar(d);
         Llamadas.colgar(a);
         h.succeed();
     }
@@ -470,17 +472,20 @@ public class LlamadasPruebas implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void reenvioDeVozPuro(GameTestHelper h) {
         UUID x = id("tvz_x"), y = id("tvz_y"), z = id("tvz_z");
-        // Voz es global: se trabaja con una copia de la regla que hay y se deja como estaba
+        // Voz es global: se guarda la regla que hay (la de otras pruebas) y se vuelve a poner tal cual
+        Map<UUID, Set<UUID>> antes = Voz.regla();
         Voz.fijar(Map.of(x, Set.of(y, z), y, Set.of(x)));
         try {
             comprobar(Voz.destinos(x).equals(Set.of(y, z)) && Voz.destinos(z).isEmpty(), "los destinos no son los de la regla");
             comprobar(Voz.quitarCopia(x, y) && !Voz.quitarCopia(z, x), "la copia de cercanía se quita a quien no toca");
             Voz.marcarHabla(x, 1000L);
             comprobar(Voz.habla(x, 1200L) && !Voz.habla(x, 2000L) && !Voz.habla(y, 1000L), "quién habla no sale bien");
+            // quien no está en una llamada (o la tiene silenciada) no se apunta
+            Voz.marcarHabla(z, 1000L);
+            comprobar(!Voz.habla(z, 1100L), "se apunta que habla quien no está en una llamada");
         } finally {
             Voz.olvidar(x);
-            // ninguna otra prueba deja llamadas a medias: la regla vuelve a estar vacía
-            Voz.fijar(Map.of());
+            Voz.fijar(antes);
         }
         h.succeed();
     }
@@ -493,6 +498,347 @@ public class LlamadasPruebas implements FabricGameTest {
         comprobar(Jpeg.medida(new byte[10]) == null && Jpeg.medida(null) == null, "acepta cualquier cosa");
         TopeBytes t = new TopeBytes();
         comprobar(t.gastar("k", 600, 1000, 5_500L) && !t.gastar("k", 600, 1000, 5_900L) && t.gastar("k", 600, 1000, 6_000L), "el tope por segundo no va");
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ los grupos: quien sale, sale de la llamada
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void salirDelGrupoSacaDeLaLlamada(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tsg_ana"), b = jugador(h, "tsg_beto"), c = jugador(h, "tsg_carla"), d = jugador(h, "tsg_dani");
+        Chat g = Chats.crearGrupo(a, "Salida", List.of(b.getUUID(), c.getUUID(), d.getUUID()));
+        comprobar(g != null, "no se crea el grupo");
+        Llamada l = Llamadas.llamarGrupo(a, g.id, false);
+        comprobar(l != null && Llamadas.coger(b) && Llamadas.coger(c), "no empieza la de grupo");
+        // a b le echan del grupo en mitad de la llamada: fuera al momento, sin esperar al repaso
+        List<Envio> e = capturar(() -> comprobar(Chats.quitar(a, g.id, b.getUUID()), "no se puede quitar a b"));
+        comprobar(fin(e, b) == Llamadas.FIN_CORTADA && Llamadas.de(b.getUUID()) == null, "al echarle del grupo sigue en la llamada");
+        comprobar(Voz.destinos(a.getUUID()).equals(Set.of(c.getUUID())) && Voz.destinos(b.getUUID()).isEmpty(), "le sigue llegando la voz");
+        // d sale del grupo mientras le suena: deja de sonarle y ya no la puede coger
+        comprobar(Chats.salir(d, g.id), "d no puede salir");
+        comprobar(!Llamadas.ocupado(d.getUUID()) && !Llamadas.coger(d), "a quien ha salido le sigue sonando");
+        comprobar(Llamadas.de(a.getUUID()) == l && Llamadas.de(c.getUUID()) == l, "la llamada de los que quedan se ha roto");
+        // sale c: a se queda solo y se acaba
+        comprobar(Chats.salir(c, g.id), "c no puede salir");
+        comprobar(!Llamadas.ocupado(a.getUUID()) && !Llamadas.ocupado(c.getUUID()), "la llamada sigue con uno solo");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void fueraDelGrupoNoCogeNiSigue(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tfg_ana"), b = jugador(h, "tfg_beto"), c = jugador(h, "tfg_carla");
+        Chat g = Chats.crearGrupo(a, "Fuera", List.of(b.getUUID(), c.getUUID()));
+        comprobar(g != null, "no se crea el grupo");
+        Llamadas.llamarGrupo(a, g.id, true);
+        comprobar(Llamadas.coger(b), "b no la coge");
+        // aunque no llegue el aviso de los chats (lo saca otro sistema), el repaso y el coger lo miran
+        DatosChats d = DatosChats.de(h.getLevel().getServer());
+        d.sacar(g, b.getUUID());
+        comprobar(Llamadas.revisar(b) && !Llamadas.ocupado(b.getUUID()), "el repaso no saca a quien ya no está en el grupo");
+        d.sacar(g, c.getUUID());
+        comprobar(!Llamadas.coger(c) && !Llamadas.ocupado(c.getUUID()), "quien ya no está en el grupo la coge");
+        comprobar(!Llamadas.ocupado(a.getUUID()), "la llamada sigue sin nadie");
+        // el grupo borrado (se queda vacío): fuera todos
+        Chat g2 = Chats.crearGrupo(a, "Borrado", List.of(b.getUUID()));
+        comprobar(g2 != null, "no se crea el segundo grupo");
+        comprobar(Llamadas.llamarGrupo(a, g2.id, false) != null && Llamadas.coger(b), "no empieza la del segundo grupo");
+        d.sacar(g2, b.getUUID());
+        d.sacar(g2, a.getUUID());
+        comprobar(d.chat(g2.id) == null, "el grupo vacío no se borra");
+        comprobar(Llamadas.revisar(a) && !Llamadas.ocupado(a.getUUID()) && !Llamadas.ocupado(b.getUUID()), "la llamada de un grupo borrado sigue");
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ el vanish no se descubre
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void tonoSoloAQuienRecibe(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tto_ana"), b = jugador(h, "tto_beto"), c = jugador(h, "tto_carla");
+        List<UUID> suena = new ArrayList<>();
+        Consumer<ServerPlayer> antes = Llamadas.tono;
+        Llamadas.tono = j -> suena.add(j.getUUID());
+        try {
+            Llamadas.llamar(a, b.getUUID(), false);
+            comprobar(suena.equals(List.of(b.getUUID())), "el tono no le suena solo a quien recibe: " + suena);
+            Llamadas.colgar(a);
+            Chat g = Chats.crearGrupo(a, "Tono", List.of(b.getUUID(), c.getUUID()));
+            suena.clear();
+            Llamadas.llamarGrupo(a, g.id, false);
+            comprobar(suena.size() == 2 && suena.containsAll(List.of(b.getUUID(), c.getUUID())), "en grupo el tono no va a cada uno: " + suena);
+            Llamadas.colgar(a);
+        } finally {
+            Llamadas.tono = antes;
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void vanishEnGrupoYCielo(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tvg_ana"), b = jugador(h, "tvg_beto"), admin = jugador(h, "tvg_admin");
+        Chat g = Chats.crearGrupo(a, "Con admin", List.of(b.getUUID(), admin.getUUID()));
+        comprobar(g != null, "no se crea el grupo");
+        BiPredicate<ServerPlayer, UUID> verAntes = Agenda.verConectado;
+        Predicate<UUID> desconAntes = Agenda.comoDesconectado;
+        // como el vanish: nadie le ve conectado menos él
+        Agenda.verConectado = verAntes.and((para, quien) -> !quien.equals(admin.getUUID()) || para.getUUID().equals(admin.getUUID()));
+        Agenda.comoDesconectado = desconAntes.or(u -> u.equals(admin.getUUID()));
+        try {
+            List<Envio> e = capturar(() -> comprobar(Llamadas.llamarGrupo(a, g.id, false) != null, "no se puede llamar al grupo"));
+            comprobar(!Llamadas.ocupado(admin.getUUID()) && cuantos(e, admin, "estado") == 0, "al admin en vanish le suena la de grupo");
+            EstadoLlamada eb = estado(e, b);
+            comprobar(eb != null && eb.persona(admin.getUUID()) == null, "el admin en vanish sale en la gente de la llamada");
+            Llamadas.colgar(a);
+            // si llama él, sí se sabe
+            List<Envio> e2 = capturar(() -> comprobar(Llamadas.llamarGrupo(admin, g.id, false) != null, "el admin no puede llamar al grupo"));
+            EstadoLlamada ea = estado(e2, a);
+            comprobar(ea != null && ea.persona(admin.getUUID()) != null, "cuando llama él no sale quién llama");
+            Llamadas.colgar(admin);
+            // su cielo no dice dónde está
+            comprobar(Llamadas.cielo(admin) == Llamadas.CIELO_NEUTRO, "el cielo del admin en vanish dice dónde está");
+            comprobar(Llamadas.cielo(a) != Llamadas.CIELO_NEUTRO, "el cielo de los demás es el neutro");
+        } finally {
+            Agenda.verConectado = verAntes;
+            Agenda.comoDesconectado = desconAntes;
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void perdidaSinChatNoLoAbre(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tpc_ana"), b = jugador(h, "tpc_beto");
+        Llamada l = Llamadas.llamar(a, b.getUUID(), false);
+        comprobar(l != null, "no suena");
+        Llamadas.caducar(h.getLevel().getServer(), l, l.creada + 30_000L);
+        comprobar(Llamadas.sinVer(h.getLevel().getServer(), b.getUUID()) == 1, "no queda la perdida en el historial");
+        comprobar(DatosChats.de(h.getLevel().getServer()).privado(a.getUUID(), b.getUUID()) == null, "la perdida abre un chat que no había");
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ contra el spam
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void esperaPorPareja(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tep_ana"), b = jugador(h, "tep_beto");
+        long[] t = {50_000_000L};
+        LongSupplier antes = Llamadas.reloj;
+        Llamadas.reloj = () -> t[0];
+        try {
+            comprobar(Llamadas.llamar(a, b.getUUID(), false) != null, "no suena la primera");
+            Llamadas.colgar(b);
+            // justo después de que la rechace, a no puede volver a llamarle
+            List<Envio> e = capturar(() -> comprobar(Llamadas.llamar(a, b.getUUID(), false) == null, "se puede volver a llamar al momento"));
+            comprobar(fin(e, a) == Llamadas.FIN_ESPERA && cuantos(e, b, "estado") == 0, "no se dice que espere, o a b le suena");
+            // b a a, sí (la espera es de quien llama)
+            comprobar(Llamadas.llamar(b, a.getUUID(), false) != null, "b no puede devolver la llamada");
+            Llamadas.colgar(b);
+            // a los 5 s, sí; si la vuelve a rechazar, el doble
+            t[0] += Llamadas.ESPERA_MS;
+            comprobar(Llamadas.llamar(a, b.getUUID(), false) != null, "a los 5 s no se puede llamar");
+            Llamadas.colgar(b);
+            t[0] += Llamadas.ESPERA_MS;
+            comprobar(Llamadas.llamar(a, b.getUUID(), false) == null, "tras dos seguidas la espera no crece");
+            t[0] += Llamadas.ESPERA_MS;
+            comprobar(Llamadas.llamar(a, b.getUUID(), false) != null, "tras 10 s no se puede llamar");
+            // si la coge, vuelve a ser de 5 s
+            comprobar(Llamadas.coger(b), "b no la coge");
+            Llamadas.colgar(a);
+            comprobar(Llamadas.esperaHasta(a.getUUID(), b.getUUID()) == t[0] + Llamadas.ESPERA_MS, "después de una cogida la espera no vuelve a 5 s");
+        } finally {
+            Llamadas.reloj = antes;
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void topeDeLlamadasPorMinuto(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tpm_ana");
+        List<ServerPlayer> otros = new ArrayList<>();
+        for (String n : List.of("tpm_b", "tpm_c", "tpm_d", "tpm_e")) otros.add(jugador(h, n));
+        long[] t = {60_000_000L};
+        LongSupplier antes = Llamadas.reloj;
+        Llamadas.reloj = () -> t[0];
+        try {
+            conOpcion(Llamadas.POR_MINUTO, 3, () -> {
+                for (int i = 0; i < 3; i++) {
+                    comprobar(Llamadas.llamar(a, otros.get(i).getUUID(), false) != null, "no deja la llamada " + (i + 1));
+                    Llamadas.colgar(a);
+                    t[0] += 1000L;
+                }
+                List<Envio> e = capturar(() -> comprobar(Llamadas.llamar(a, otros.get(3).getUUID(), false) == null, "deja pasar del tope por minuto"));
+                comprobar(fin(e, a) == Llamadas.FIN_ESPERA, "no se dice que espere");
+                t[0] += 60_000L;
+                comprobar(Llamadas.llamar(a, otros.get(3).getUUID(), false) != null, "pasado el minuto sigue sin dejar");
+                Llamadas.colgar(a);
+            });
+        } finally {
+            Llamadas.reloj = antes;
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void unaPerdidaEnElChatPorMinuto(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tpu_ana"), b = jugador(h, "tpu_beto");
+        Chat c = Chats.abrirPrivado(a, b.getUUID());
+        comprobar(c != null, "no se abre el chat");
+        long[] t = {70_000_000L};
+        LongSupplier antes = Llamadas.reloj;
+        Llamadas.reloj = () -> t[0];
+        try {
+            int[] escritas = {0};
+            Runnable perdida = () -> {
+                Llamada l = Llamadas.llamar(a, b.getUUID(), false);
+                comprobar(l != null, "no suena");
+                Mensaje antesDe = c.ultimo();
+                t[0] = l.creada + 30_000L;
+                Llamadas.caducar(h.getLevel().getServer(), l, t[0]);
+                if (c.ultimo() != antesDe) escritas[0]++;
+            };
+            perdida.run();
+            comprobar(escritas[0] == 1, "la primera perdida no se escribe");
+            t[0] += Llamadas.ESPERA_MS;
+            perdida.run();
+            comprobar(escritas[0] == 1, "se escribe otra perdida a los 35 s");
+            t[0] += 30_000L;
+            perdida.run();
+            comprobar(escritas[0] == 2, "pasado el minuto no se escribe la perdida");
+        } finally {
+            Llamadas.reloj = antes;
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void ocupadoRepetidoUnaPerdida(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tor_ana"), b = jugador(h, "tor_beto"), c = jugador(h, "tor_carla");
+        enLlamada(b, c);
+        for (int i = 0; i < 3; i++) comprobar(Llamadas.llamar(a, b.getUUID(), false) == null, "se puede llamar a quien está ocupado");
+        int deAna = 0;
+        ListTag hb = Llamadas.historial(h.getLevel().getServer(), b.getUUID());
+        for (int i = 0; i < hb.size(); i++) {
+            CompoundTag x = hb.getCompound(i);
+            if (x.getByte("t") == Llamadas.PERDIDA && x.hasUUID("o") && x.getUUID("o").equals(a.getUUID())) deAna++;
+        }
+        comprobar(deAna == 1 && Llamadas.sinVer(h.getLevel().getServer(), b.getUUID()) == 1, "cada «ocupado» repetido cuenta como perdida: " + deAna);
+        Llamadas.colgar(b);
+        h.succeed();
+    }
+
+    /** Cuántas veces se le ha mandado a ese jugador su historial (los datos guardados de la app). */
+    private static long historiales(List<Envio> enviado, ServerPlayer j) {
+        return enviado.stream().filter(e -> e.para().equals(j.getUUID()) && e.app().equals(Movil.BASE) && e.tipo().equals("datos")
+                && new FriendlyByteBuf(e.datos().copy()).readUtf().equals("llamadas")).count();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void historialConLimite(GameTestHelper h) {
+        ServerPlayer x = jugador(h, "thl_x"), y = jugador(h, "thl_y"), z = jugador(h, "thl_z");
+        long[] t = {80_000_000L};
+        LongSupplier antes = Llamadas.reloj;
+        Llamadas.reloj = () -> t[0];
+        try {
+            List<Envio> uno = capturar(() -> {
+                Llamadas.llamar(x, y.getUUID(), false);
+                Llamadas.colgar(y);
+            });
+            comprobar(historiales(uno, x) == 1 && historiales(uno, y) == 1, "la primera vez no se manda el historial al momento");
+            // en el mismo segundo, otra: a x no se le manda aún
+            List<Envio> dos = capturar(() -> {
+                Llamadas.llamar(z, x.getUUID(), false);
+                Llamadas.colgar(x);
+                Llamadas.enviarHistoriales(h.getLevel().getServer(), t[0] + 500L);
+            });
+            comprobar(historiales(dos, x) == 0, "el historial se manda a cada llamada");
+            List<Envio> tres = capturar(() -> Llamadas.enviarHistoriales(h.getLevel().getServer(), t[0] + Llamadas.HISTORIAL_CADA_MS));
+            comprobar(historiales(tres, x) == 1, "el historial pendiente no se manda luego");
+        } finally {
+            Llamadas.reloj = antes;
+        }
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ lo barato
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void canalAtascadoNoRecibeVideo(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tca_ana"), b = jugador(h, "tca_beto"), c = jugador(h, "tca_carla");
+        Chat g = Chats.crearGrupo(a, "Canal", List.of(b.getUUID(), c.getUUID()));
+        Llamadas.llamarGrupo(a, g.id, true);
+        comprobar(Llamadas.coger(b) && Llamadas.coger(c) && Llamadas.camara(a, Llamada.CAM_TRASERA), "no empieza la videollamada");
+        Predicate<ServerPlayer> antes = Llamadas.canalLibre;
+        Llamadas.canalLibre = j -> !j.getUUID().equals(b.getUUID());
+        try {
+            byte[] foto = jpeg(64, 64, 11);
+            List<Envio> e = capturar(() -> comprobar(Llamadas.fotograma(a, foto), "no se reenvía"));
+            comprobar(cuantos(e, b, "fotograma") == 0 && cuantos(e, c, "fotograma") == 1, "se le manda vídeo a quien tiene el canal lleno");
+        } finally {
+            Llamadas.canalLibre = antes;
+            Llamadas.colgar(a);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void desconectarseLimpia(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tdl_ana"), b = jugador(h, "tdl_beto");
+        enLlamada(a, b);
+        Llamadas.camara(a, Llamada.CAM_TRASERA);
+        comprobar(Llamadas.fotograma(a, jpeg(64, 64, 12)), "no se reenvía");
+        long ahora = System.currentTimeMillis();
+        Voz.marcarHabla(a.getUUID(), ahora);
+        comprobar(Llamadas.conCuentaDeVideo(a.getUUID()) && Voz.habla(a.getUUID(), ahora), "no se apunta lo de la llamada");
+        Llamadas.alDesconectar(h.getLevel().getServer(), a.getUUID());
+        comprobar(!Llamadas.ocupado(b.getUUID()), "al salir del servidor no se corta");
+        comprobar(!Llamadas.conCuentaDeVideo(a.getUUID()) && !Voz.habla(a.getUUID(), ahora), "al salir del servidor queda lo suyo en memoria");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void moderacionEnElRepasoYEnCadaAccion(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tmr_ana"), b = jugador(h, "tmr_beto"), c = jugador(h, "tmr_carla");
+        BiPredicate<ServerPlayer, UUID> permisoAntes = Llamadas.permisoLlamar;
+        Predicate<ServerPlayer> usarAntes = Llamadas.puedeUsar;
+        boolean[] bloqueado = {false};
+        UUID[] castigado = {null};
+        Llamadas.permisoLlamar = permisoAntes.and((quien, aQuien) -> !bloqueado[0] || !aQuien.equals(b.getUUID()));
+        Llamadas.puedeUsar = usarAntes.and(j -> !j.getUUID().equals(castigado[0]));
+        try {
+            // la moderación le quita el permiso a mitad de llamada: el repaso le saca
+            enLlamada(a, b);
+            bloqueado[0] = true;
+            List<Envio> e = capturar(() -> comprobar(Llamadas.revisar(b), "el repaso no mira el permiso de llamar"));
+            comprobar(fin(e, a) == Llamadas.FIN_CORTADA && !Llamadas.ocupado(a.getUUID()), "a la otra persona no se le corta");
+            // castigado: hasta el repaso, no puede tocar nada
+            enLlamada(a, c);
+            castigado[0] = c.getUUID();
+            comprobar(!Llamadas.silenciar(c, true) && !Llamadas.camara(c, Llamada.CAM_TRASERA), "el castigado puede tocar el micro o la cámara");
+            castigado[0] = null;
+            Llamadas.camara(c, Llamada.CAM_TRASERA);
+            castigado[0] = c.getUUID();
+            comprobar(!Llamadas.fotograma(c, jpeg(64, 64, 13)), "el castigado puede mandar vídeo");
+            Llamadas.colgar(a);
+        } finally {
+            Llamadas.permisoLlamar = permisoAntes;
+            Llamadas.puedeUsar = usarAntes;
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void vozSoloDeLaLlamadaQueCambia(GameTestHelper h) {
+        ServerPlayer a = jugador(h, "tvl_ana"), b = jugador(h, "tvl_beto");
+        UUID fantasma = id("tvl_fantasma"), otro = id("tvl_otro");
+        // una regla que no es de esta llamada (como la de otra llamada en curso)
+        Voz.cambiar(Set.of(), Map.of(fantasma, Set.of(otro)));
+        try {
+            enLlamada(a, b);
+            Llamadas.silenciar(a, true);
+            Llamadas.colgar(a);
+            comprobar(Voz.destinos(fantasma).equals(Set.of(otro)), "al cambiar una llamada se rehace la voz de todas");
+            comprobar(Voz.destinos(a.getUUID()).isEmpty() && Voz.destinos(b.getUUID()).isEmpty(), "la voz de la llamada acabada sigue");
+        } finally {
+            Voz.cambiar(Set.of(fantasma), Map.of());
+        }
         h.succeed();
     }
 }

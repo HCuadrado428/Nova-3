@@ -31,8 +31,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p><b>Mandar.</b> Con la misma lectura sin tirones de los vídeos ({@link CapturaGpu}: copia reducida en la tarjeta
  * gráfica y lectura unos fotogramas después) se toma, {@link #FPS} veces por segundo, el centro de la pantalla en
  * vertical (3:4), sin HUD ni mano. El JPEG se hace en otro hilo, del tamaño que dé lo que me toca por segundo
- * ({@code presupuesto} del estado): 240×320 si cabe bien y, si no, 160×213. Si el ordenador va justo, se salta un
- * fotograma (no se acumulan).
+ * ({@code presupuesto} del estado): 240×320 si cabe bien y, si no, 160×213. Si no da (un grupo grande con varios
+ * mandando vídeo), primero se bajan las imágenes por segundo (hasta 1) y luego el tamaño, antes que no mandar nada. Si
+ * el ordenador va justo, se salta un fotograma (no se acumulan).
  *
  * <p><b>Recibir.</b> Cada fotograma se descomprime en otro hilo y se copia a una textura que se reutiliza. Si llega uno
  * mientras se descomprime otro, se queda solo el más nuevo. Mientras no llega el siguiente se ve el último: nunca negro.
@@ -44,6 +45,10 @@ public final class VideoLlamadaCliente {
     public static final int FPS = 8;
     /** Los dos tamaños del vídeo que mando, y lo que tiene que caber por fotograma para usar el grande. */
     public static final int ANCHO_GRANDE = 240, ALTO_GRANDE = 320, ANCHO_PEQUE = 160, ALTO_PEQUE = 213, BYTES_GRANDE = 9000;
+    /** Lo que tiene que caber por imagen para no bajar de imágenes por segundo. */
+    public static final int BYTES_MIN = 1500;
+    /** Si una imagen no cabe, se prueba más pequeña: a estas escalas del tamaño elegido. */
+    private static final float[] ESCALAS = {1.0F, 0.75F, 0.5F, 0.375F};
     private static final float CALIDAD = 0.75F;
 
     private static final ExecutorService FONDO = Hilos.grupo("Nova3-Videollamada", 2);
@@ -63,6 +68,8 @@ public final class VideoLlamadaCliente {
     }
 
     private static final Map<UUID, Pantalla> PANTALLAS = new HashMap<>();
+    /** Desde cuándo se espera la primera imagen de cada uno (para no quedarse en «Conectando cámara…» para siempre). */
+    private static final Map<UUID, Long> ESPERANDO = new HashMap<>();
     private static int generacion;
 
     static void registrar() {
@@ -159,6 +166,17 @@ public final class VideoLlamadaCliente {
     }
 
     /** Cuántos fotogramas de esa persona se han enseñado, y hace cuánto el último (ms; -1 si ninguno). */
+    /** Cuánto lleva esperando la primera imagen de esa persona (ms); empieza a contar la primera vez que se pregunta. */
+    public static long esperandoMs(UUID de) {
+        long ahora = Util.getMillis();
+        return ahora - ESPERANDO.computeIfAbsent(de, u -> ahora);
+    }
+
+    /** Esa persona ya no tiene la cámara de atrás: si la vuelve a poner, se espera desde cero. */
+    public static void olvidarEspera(UUID de) {
+        ESPERANDO.remove(de);
+    }
+
     public static int recibidos(UUID de) {
         Pantalla p = PANTALLAS.get(de);
         return p == null ? 0 : p.recibidos;
@@ -175,6 +193,7 @@ public final class VideoLlamadaCliente {
         for (Pantalla p : PANTALLAS.values())
             if (p.tex != null) RANURAS.soltar(p.textura, p.tex);
         PANTALLAS.clear();
+        ESPERANDO.clear();
     }
 
     public static int texturasVivas() {
@@ -187,8 +206,11 @@ public final class VideoLlamadaCliente {
     private static final AtomicInteger PENDIENTES = new AtomicInteger();
     private static long ultimaCopia;
     private static int orden, envio;
-    /** Lo que se ha mandado (para la prueba en el juego). */
-    public static int enviados, ultimoBytes, ultimoAncho;
+    /** Lo que se ha mandado (para la prueba en el juego): cuántos, cómo era el último y a cuántos por segundo va. */
+    public static int enviados, ultimoBytes, ultimoAncho, fpsAhora = FPS;
+    /** Los dos primeros fotogramas mandados desde que se puso la cámara de atrás (para la prueba en el juego). */
+    public static final byte[][] PRIMEROS = new byte[2][];
+    private static int deEsta;
 
     /**
      * Lo llama la pantalla de la llamada en cada fotograma, con la cámara de atrás puesta, antes de dibujar el móvil
@@ -199,8 +221,11 @@ public final class VideoLlamadaCliente {
         int gen = envio;
         CAPTURA.recoger(false, (px, n, dato, ms) -> comprimir(px, (int[]) dato, gen));
         long ahora = Util.getMillis();
-        if (ahora - ultimaCopia < 1000L / FPS || PENDIENTES.get() >= 2 || !CAPTURA.hayLibre()) return;
-        int porFotograma = Math.min(Llamadas.MAX_FOTOGRAMA - 256, Math.max(1500, presupuesto / FPS));
+        // con poco presupuesto se bajan primero las imágenes por segundo; luego, el tamaño (en comprimir)
+        int fps = Math.max(1, Math.min(FPS, presupuesto / BYTES_MIN));
+        fpsAhora = fps;
+        if (ahora - ultimaCopia < 1000L / fps || PENDIENTES.get() >= 2 || !CAPTURA.hayLibre()) return;
+        int porFotograma = Math.min(Llamadas.MAX_FOTOGRAMA - 256, Math.max(Llamadas.MIN_FOTOGRAMA, presupuesto / fps));
         boolean grande = porFotograma >= BYTES_GRANDE;
         int w = grande ? ANCHO_GRANDE : ANCHO_PEQUE, h = grande ? ALTO_GRANDE : ALTO_PEQUE;
         try {
@@ -224,14 +249,28 @@ public final class VideoLlamadaCliente {
             try {
                 int w = medida[0], h = medida[1];
                 if (abgr.length != w * h) return;
-                byte[] jpeg = Imagenes.jpegQueQuepa(Imagenes.deEnteros(CapturaGpu.aRgb(abgr), w, h), CALIDAD, medida[2]);
+                int[] rgb = CapturaGpu.aRgb(abgr);
+                // si no cabe, más pequeña: mejor una imagen pequeña que ninguna
+                byte[] jpeg = null;
+                int ancho = w;
+                for (float escala : ESCALAS) {
+                    int nw = Math.round(w * escala), nh = Math.round(h * escala);
+                    if (nw < Llamadas.MIN_LADO_VIDEO || nh < Llamadas.MIN_LADO_VIDEO) break;
+                    int[] px = escala == 1.0F ? rgb : Imagenes.reescalar(rgb, w, h, nw, nh);
+                    jpeg = Imagenes.jpegQueQuepa(Imagenes.deEnteros(px, nw, nh), CALIDAD, medida[2]);
+                    ancho = nw;
+                    if (jpeg != null) break;
+                }
                 if (jpeg == null) return;
+                byte[] listo = jpeg;
+                int anchoListo = ancho;
                 Minecraft.getInstance().execute(() -> {
                     if (gen != envio || LlamadasCliente.miCamara() != com.nova3.movil.llamadas.Llamada.CAM_TRASERA) return;
-                    MovilCliente.accion(Llamadas.APP.id(), "fotograma", b -> b.writeByteArray(jpeg));
+                    MovilCliente.accion(Llamadas.APP.id(), "fotograma", b -> b.writeByteArray(listo));
+                    if (deEsta < PRIMEROS.length) PRIMEROS[deEsta++] = listo;
                     enviados++;
-                    ultimoBytes = jpeg.length;
-                    ultimoAncho = w;
+                    ultimoBytes = listo.length;
+                    ultimoAncho = anchoListo;
                 });
             } catch (Throwable e) {
                 Nova3.LOG.warn("[Videollamada] No se ha podido comprimir un fotograma", e);
@@ -244,6 +283,8 @@ public final class VideoLlamadaCliente {
     /** Deja de mandar y suelta lo de la tarjeta gráfica. En el hilo del juego. */
     static void parar() {
         envio++;
+        deEsta = 0;
+        PRIMEROS[0] = PRIMEROS[1] = null;
         if (CAPTURA.tieneRecursos()) {
             CAPTURA.recoger(true, (px, n, dato, ms) -> {});
             CAPTURA.liberar();

@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 
 /**
@@ -60,6 +61,13 @@ public final class Chats {
      * Quien lo cambie debe encadenar con el que hubiera: {@code Chats.permisoAbrir = Chats.permisoAbrir.and(...)}.
      */
     public static BiPredicate<ServerPlayer, UUID> permisoAbrir = (quien, aQuien) -> true;
+
+    /**
+     * El enganche para otros sistemas: «alguien ha dejado de estar en ese grupo» (ha salido, le han quitado o el grupo
+     * se ha borrado al quedarse vacío). Se llama al momento, ya fuera. Lo usan las llamadas para sacarle de la del grupo.
+     * Quien lo cambie debe encadenar con el que hubiera: {@code Chats.alSalirDeGrupo = Chats.alSalirDeGrupo.andThen(...)}.
+     */
+    public static BiConsumer<MinecraftServer, Integer> alSalirDeGrupo = (servidor, chat) -> {};
 
     public static void registrar() {
         Config.SERVIDOR.definirEntero(LARGO, 256, 16, LARGO_MAXIMO, "Chats: cuántas letras puede tener un mensaje como mucho.");
@@ -364,6 +372,7 @@ public final class Chats {
         d.cambiado();
         decirFuera(a.getUUID(), c.id);
         avisarATodos(c);
+        alSalirDeGrupo.accept(a.server, c.id);
         return true;
     }
 
@@ -389,6 +398,7 @@ public final class Chats {
         d.cambiado();
         decirFuera(quien, c.id);
         avisarATodos(c);
+        alSalirDeGrupo.accept(a.server, c.id);
         return true;
     }
 }

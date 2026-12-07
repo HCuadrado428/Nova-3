@@ -35,6 +35,11 @@ public final class TopeBytes {
         return true;
     }
 
+    /** Si lleva cuenta de esa clave (para las pruebas). */
+    public boolean tiene(Object clave) {
+        return cuentas.containsKey(clave);
+    }
+
     public void olvidar(Object clave) {
         cuentas.remove(clave);
     }

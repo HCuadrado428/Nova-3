@@ -199,7 +199,7 @@ public final class LlamadasCliente {
         VideoLlamadaCliente.registrar();
 
         TECLA = KeyBindingHelper.registerKeyBinding(
-                new KeyMapping("key.nova3.llamada", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N, "key.categories.nova3"));
+                new KeyMapping("key.nova3.llamada", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.nova3"));
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (TECLA.consumeClick()) {
                 if (mc.player != null && mc.screen == null) pulsarTecla();

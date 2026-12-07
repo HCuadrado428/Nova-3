@@ -27,7 +27,7 @@ public final class AvisoLlamada {
 
     /** El nombre de la tecla de coger y colgar, como sale en Controles. */
     static String tecla() {
-        return LlamadasCliente.TECLA == null ? "N" : LlamadasCliente.TECLA.getTranslatedKeyMessage().getString().toUpperCase();
+        return LlamadasCliente.TECLA == null ? "K" : LlamadasCliente.TECLA.getTranslatedKeyMessage().getString().toUpperCase();
     }
 
     /** Qué dice el final de una llamada, por su motivo. */
@@ -39,6 +39,7 @@ public final class AvisoLlamada {
             case Llamadas.FIN_NO_DISPONIBLE -> "movil.nova3.llamadas.fin.no_disponible";
             case Llamadas.FIN_CORTADA -> "movil.nova3.llamadas.fin.cortada";
             case Llamadas.FIN_PERDIDA -> "movil.nova3.llamadas.fin.perdida";
+            case Llamadas.FIN_ESPERA -> "movil.nova3.llamadas.fin.espera";
             default -> "movil.nova3.llamadas.fin.colgada";
         });
     }

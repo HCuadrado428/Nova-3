@@ -41,7 +41,7 @@ public final class CapturaGpu {
     private final boolean[] lleno;
     private final Object[] dato;
     private TextureTarget destino;
-    private int lector, lectorTextura = -1, ancho, alto;
+    private int lector, ancho, alto;
     private long fotogramas;
 
     /**
@@ -130,10 +130,9 @@ public final class CapturaGpu {
             int textura = main.getColorTextureId();
             if (lector == 0) lector = GL30.glGenFramebuffers();
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, lector);
-            if (lectorTextura != textura) {
-                GL30.glFramebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, textura, 0);
-                lectorTextura = textura;
-            }
+            // se engancha en cada copia: al cambiar el tamaño de la ventana (o con F11) el juego rehace la textura de la
+            // pantalla y puede darle el mismo número, así que mirar si el número ha cambiado no basta
+            GL30.glFramebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, textura, 0);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, destino.frameBufferId);
             // en la tarjeta gráfica, la y va de abajo arriba
             GlStateManager._glBlitFrameBuffer(x0, H - y1, x1, H - y0, 0, 0, ancho, alto, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
@@ -203,7 +202,6 @@ public final class CapturaGpu {
         destino = null;
         if (lector != 0) GL30.glDeleteFramebuffers(lector);
         lector = 0;
-        lectorTextura = -1;
     }
 
     /** Si tiene algo puesto en la tarjeta gráfica. */

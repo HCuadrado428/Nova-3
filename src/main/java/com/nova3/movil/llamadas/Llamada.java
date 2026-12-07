@@ -1,8 +1,10 @@
 package com.nova3.movil.llamadas;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -51,6 +53,10 @@ public final class Llamada {
     /** Todos a los que se ha llamado, aunque ya no estén (para el registro de moderación). */
     final List<String> llamados = new ArrayList<>();
     final List<UUID> llamadosIds = new ArrayList<>();
+    /** Quienes han llamado a alguien de esta llamada y les ha dado «ocupado»: solo la primera vez cuenta como perdida. */
+    final Set<UUID> ocupadoAvisado = new HashSet<>();
+    /** Los que tienen puesta su parte en la regla de la voz por esta llamada (para cambiar solo la suya). */
+    Set<UUID> vozPuesta = new HashSet<>();
 
     Llamada(int id, UUID quien, int chat, String grupo, boolean video, long creada) {
         this.id = id;
