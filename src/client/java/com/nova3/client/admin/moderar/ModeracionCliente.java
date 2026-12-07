@@ -73,6 +73,12 @@ public final class ModeracionCliente {
     public static int chatsTotal;
     public static final List<ChatDe> CHATS = new ArrayList<>();
     public static int mensajesChat = -1;
+    /**
+     * El último chat (y de quién) que ha pedido la vista: lo que llegue de otro (una respuesta tardía de uno que ya se ha
+     * dejado) se tira. Lo pone {@link VistaMoviles#leer}.
+     */
+    public static int chatPedido = -1;
+    public static UUID chatPedidoDe;
     public static boolean mensajesMas;
     /** Los mensajes del chat que se lee, del más viejo al más nuevo. */
     public static final List<Mensaje> MENSAJES = new ArrayList<>();
@@ -199,8 +205,10 @@ public final class ModeracionCliente {
             version++;
         });
         PanelCliente.alRecibir(v, "mensajes", b -> {
-            b.readUUID();
+            UUID de = b.readUUID();
             int chat = b.readVarInt();
+            // llega tarde, de un chat que ya no se está leyendo
+            if (chat != chatPedido || !de.equals(chatPedidoDe)) return;
             boolean primera = b.readBoolean();
             if (primera || chat != mensajesChat) MENSAJES.clear();
             mensajesChat = chat;
@@ -241,6 +249,14 @@ public final class ModeracionCliente {
             String id = b.readUtf(Fotos.LARGO_ID);
             FOTOS.removeIf(f -> f.id().equals(id));
             PUBLICACIONES.removeIf(p -> p.foto().equals(id));
+            // en el chat que se está leyendo, lo mismo que ha hecho el servidor: el mensaje que solo la llevaba se va y
+            // el que además tenía texto se queda con el texto
+            for (java.util.ListIterator<Mensaje> it = MENSAJES.listIterator(); it.hasNext(); ) {
+                Mensaje x = it.next();
+                if (!"foto".equals(x.tipoAdjunto()) || !id.equals(x.adjunto().getString("id"))) continue;
+                if (x.texto().isEmpty()) it.remove();
+                else it.set(new Mensaje(x.n(), x.autor(), x.nombre(), x.texto(), x.cuando(), null, x.otros()));
+            }
             version++;
         });
         PanelCliente.alRecibir(v, "publicaciones", b -> {
@@ -331,7 +347,8 @@ public final class ModeracionCliente {
         VIDEOS_PANEL.clear();
         filtro = aviso = "";
         inventarioDe = historialDe = chatsDe = bancoDe = fotosDe = publicacionesDe = comentariosDe = null;
-        mensajesChat = -1;
+        mensajesChat = chatPedido = -1;
+        chatPedidoDe = null;
         version++;
     }
 }

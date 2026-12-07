@@ -123,7 +123,7 @@ public final class Moderacion {
         PanelRed.bloqueado = PanelRed.bloqueado.or(Moderacion::congelado);
         Chats.puedeEscribir = Chats.puedeEscribir.and(j -> !silenciadoConAviso(j));
         Minegram.puedeComentar = Minegram.puedeComentar.and(j -> !silenciadoConAviso(j));
-        Fotos.verTambien = Fotos.verTambien.or(Moviles::verFotoComoAdmin);
+        Fotos.verComoAdmin = Fotos.verComoAdmin.or(Moviles::verFotoComoAdmin);
         ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((mensaje, quien, tipo) -> !silenciadoConAviso(quien));
 
         ServerLifecycleEvents.SERVER_STARTED.register(DatosModeracion::de);

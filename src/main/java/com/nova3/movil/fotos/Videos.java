@@ -25,7 +25,7 @@ import java.util.function.Consumer;
 /**
  * Los vídeos cortos de la cámara, en el servidor. Un vídeo es un elemento más de la galería ({@link DatosFotos}, con su
  * duración): el mismo id, el mismo índice, la misma miniatura ({@code <id>.min.jpg}, su primer fotograma), las mismas
- * reglas para verlo ({@link Fotos#puedeVer}), para borrarlo y para mandarlo a un chat o publicarlo en Minegram. Lo que
+ * reglas para verlo ({@link Fotos#puedeVerSinAdmin}: el de otro, un admin solo lo ve desde el panel), para borrarlo y para mandarlo a un chat o publicarlo en Minegram. Lo que
  * cambia es el archivo ({@code <id>.vid}, ver {@link VideoArchivo}) y cómo se baja: entero, leído del disco a trozos
  * ({@link Bajadas#mandarArchivo}), con la clave {@code v:<id>}, al pedir {@code video} (o {@code foto_video} desde
  * Minegram).
@@ -85,6 +85,11 @@ public final class Videos {
     private record Tarea(UUID quien, Consumer<String> fin, Runnable trabajo) {}
     private static final ArrayDeque<Tarea> COLA = new ArrayDeque<>();
     private static final Set<UUID> EN_MARCHA = new HashSet<>();
+    /**
+     * De quién se estaba validando un vídeo cuando le quitaron el móvil: ese vídeo ya no se guarda, aunque al acabar se
+     * lo hayan devuelto (un castigo corto). Se olvida al acabar la validación.
+     */
+    private static final Set<UUID> CORTADOS = new HashSet<>();
 
     static void registrar() {
         Config.SERVIDOR.definirEntero(POR_JUGADOR, 30, 0, 500, "Vídeos: cuántos vídeos puede tener guardados cada jugador (aparte de las fotos). 0 = no se pueden grabar.");
@@ -218,14 +223,12 @@ public final class Videos {
     private static void acabada(UUID quien) {
         validando = Math.max(0, validando - 1);
         EN_MARCHA.remove(quien);
+        CORTADOS.remove(quien);
         Tarea sig = COLA.poll();
         if (sig != null) arrancar(sig);
     }
 
-    /**
-     * Un jugador se ha ido (o un admin le ha quitado el móvil): lo que tenía esperando turno se tira. El que ya se está
-     * validando acaba, pero no se guarda si le han quitado el móvil ({@link #guardado}).
-     */
+    /** Un jugador se ha ido: lo que tenía esperando turno se tira. El que ya se está validando acaba y se guarda. */
     public static void olvidar(UUID quien) {
         List<Tarea> fuera = new ArrayList<>();
         COLA.removeIf(t -> t.quien().equals(quien) && fuera.add(t));
@@ -233,6 +236,16 @@ public final class Videos {
             EN_MARCHA.remove(quien);
             t.fin().accept(Subidas.CADUCADA);
         }
+    }
+
+    /**
+     * Un admin le ha quitado el móvil: lo que tenía esperando turno se tira ({@link #olvidar}) y el que se está
+     * validando acaba, pero queda marcado y no se guarda ({@link #guardado}), aunque se lo devuelvan antes de acabar.
+     */
+    public static void cortar(UUID quien) {
+        olvidar(quien);
+        // lo que queda en marcha después de olvidar es el que se está validando
+        if (EN_MARCHA.contains(quien)) CORTADOS.add(quien);
     }
 
     /** Cuántos vídeos esperan turno para validarse y cuántos se están validando (para las pruebas). */
@@ -307,8 +320,9 @@ public final class Videos {
                                  boolean bien, Consumer<String> fin) {
         DatosFotos d2 = DatosFotos.de(s);
         // mientras se preparaba ha podido entrar otro: los topes se miran otra vez
-        // y si mientras tanto le han quitado el móvil, tampoco se guarda
-        String falla = !bien ? Fotos.DISCO : MovilRed.retenido.test(j) ? Subidas.CADUCADA : cabe(d2, dueno, v.video().length);
+        // y si mientras tanto le han quitado el móvil (aunque ya se lo hayan devuelto), tampoco se guarda
+        boolean cortado = CORTADOS.contains(dueno) || MovilRed.retenido.test(j);
+        String falla = !bien ? Fotos.DISCO : cortado ? Subidas.CADUCADA : cabe(d2, dueno, v.video().length);
         if (falla != null) {
             Fotos.borrarArchivos(s, id);
             fin.accept(falla);
@@ -342,18 +356,20 @@ public final class Videos {
     }
 
     /**
-     * Ese jugador pide un vídeo entero. Si puede verlo, sale leído del disco a trozos; si no (o no existe),
-     * {@code no_hay}, como con las fotos. Lo que ya está en camino no se pide dos veces.
+     * Ese jugador pide un vídeo entero por el móvil. Si lo ve sin ser admin ({@link Fotos#puedeVerSinAdmin}), sale
+     * leído del disco a trozos; si no (o no existe), {@code no_hay}, como con las fotos. Un admin ve los vídeos de
+     * otros solo desde el panel ({@code ver_video}, que lo apunta como tal), nunca por aquí. Lo que ya está en camino no
+     * se pide dos veces.
      */
     public static void pedir(ServerPlayer j, String id) {
         DatosFotos.Foto f = Fotos.idValido(id) ? DatosFotos.de(j.server).foto(id) : null;
-        if (f == null || !Fotos.puedeVer(j, id)) {
+        if (f == null || !Fotos.puedeVerSinAdmin(j, f)) {
             Fotos.noHay(j, id);
             return;
         }
         if (!f.video()) return;
         // mientras sale se vuelve a mirar si lo puede ver (se ha salido del chat, se ha borrado...): si no, se corta
-        mandar(j, f, () -> Fotos.puedeVer(j, id));
+        mandar(j, f, () -> DatosFotos.de(j.server).foto(id) == f && Fotos.puedeVerSinAdmin(j, f));
     }
 
     /**
@@ -386,5 +402,6 @@ public final class Videos {
         validando = 0;
         COLA.clear();
         EN_MARCHA.clear();
+        CORTADOS.clear();
     }
 }

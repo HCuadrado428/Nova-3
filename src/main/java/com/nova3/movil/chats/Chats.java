@@ -271,8 +271,9 @@ public final class Chats {
 
     /**
      * Quita de esos chats la foto (o el vídeo) con ese id: los mensajes que solo la llevaban a ella se van, y los que
-     * además tenían texto se quedan con el texto. A la gente de esos chats le llega la lista al día. Es para cuando un
-     * admin la borra; no comprueba permisos.
+     * además tenían texto se quedan con el texto. A la gente de esos chats que está conectada le llega la lista al día y,
+     * para el chat que tenga abierto, cada mensaje quitado ({@code quitado}: chat y número) o cambiado ({@code mensaje},
+     * sin avisar). Es para cuando un admin la borra; no comprueba permisos.
      *
      * @return cuántos mensajes se han cambiado o quitado
      */
@@ -282,15 +283,39 @@ public final class Chats {
         for (int n : chats) {
             Chat c = d.chat(n);
             if (c == null) continue;
-            int antes = cuantos;
+            List<Long> quitados = new ArrayList<>();
+            List<Mensaje> cambiados = new ArrayList<>();
             for (java.util.ListIterator<Mensaje> it = c.mensajes.listIterator(); it.hasNext(); ) {
                 Mensaje m = it.next();
                 if (!"foto".equals(m.tipoAdjunto()) || !id.equals(m.adjunto().getString("id"))) continue;
-                cuantos++;
-                if (m.texto().isEmpty()) it.remove();
-                else it.set(new Mensaje(m.n(), m.autor(), m.nombre(), m.texto(), m.cuando(), null, m.otros()));
+                if (m.texto().isEmpty()) {
+                    it.remove();
+                    quitados.add(m.n());
+                } else {
+                    Mensaje sin = new Mensaje(m.n(), m.autor(), m.nombre(), m.texto(), m.cuando(), null, m.otros());
+                    it.set(sin);
+                    cambiados.add(sin);
+                }
             }
-            if (cuantos > antes) avisarATodos(c);
+            if (quitados.isEmpty() && cambiados.isEmpty()) continue;
+            cuantos += quitados.size() + cambiados.size();
+            avisarATodos(c);
+            for (UUID quien : c.miembros.keySet()) {
+                ServerPlayer j = Agenda.conectado(quien);
+                // con el móvil retenido no le llega nada: al devolvérselo recibe la lista entera y vuelve a pedir las páginas
+                if (j == null || !loVe(c, quien) || MovilRed.retenido.test(j)) continue;
+                for (long q : quitados)
+                    MovilRed.enviar(j, APP.id(), "quitado", b -> {
+                        b.writeVarInt(c.id);
+                        b.writeLong(q);
+                    });
+                for (Mensaje m : cambiados)
+                    MovilRed.enviar(j, APP.id(), "mensaje", b -> {
+                        b.writeVarInt(c.id);
+                        m.escribir(b);
+                        b.writeBoolean(false);
+                    });
+            }
         }
         if (cuantos > 0) d.cambiado();
         return cuantos;

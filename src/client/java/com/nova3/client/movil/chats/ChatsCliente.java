@@ -176,6 +176,13 @@ public final class ChatsCliente {
             AvisoChat.mostrar(grupo ? r.nombre() : m.nombre(), grupo ? m.nombre() + ": " + texto : texto);
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(Sonidos.MOVIL_MENSAJE, 1.0F));
         });
+        // un admin ha borrado la foto (o el vídeo) que llevaba ese mensaje: se va del chat abierto
+        MovilCliente.alRecibir(app, "quitado", b -> {
+            int chat = b.readVarInt();
+            long n = b.readLong();
+            Conversacion c = CONVERSACIONES.get(chat);
+            if (c != null) c.mensajes.remove(n);
+        });
         MovilCliente.alRecibir(app, "miembros", b -> {
             miembrosDe = b.readVarInt();
             creador = b.readUUID();

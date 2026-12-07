@@ -345,6 +345,11 @@ final class PasosModeracion {
         // en el chat, el mensaje dice que es un vídeo y cuánto dura
         paso("269_moviles_chat_con_video", 30, () -> PruebaCI.comprobar("en el chat leído no está el vídeo",
                 ModeracionCliente.MENSAJES.stream().anyMatch(m -> "foto".equals(m.tipoAdjunto()) && m.adjunto().getString("id").equals(videoDeAna))));
+        // se borra desde moderación con el chat abierto: el mensaje se va de lo que se está leyendo, sin volver a pedirlo
+        sin("modvideo_borrar", 15, () -> enServidor(sp -> PruebaCI.comprobar("no se borra el vídeo desde moderación",
+                com.nova3.admin.moderar.Moviles.borrarFoto(sp, videoDeAna, "prueba"))));
+        paso("269b_moviles_chat_video_borrado", 30, () -> PruebaCI.comprobar("en el chat leído sigue el vídeo borrado",
+                ModeracionCliente.MENSAJES.stream().noneMatch(m -> "foto".equals(m.tipoAdjunto()) && m.adjunto().getString("id").equals(videoDeAna))));
 
         // quitarle el móvil a quien está grabando: la grabación se tira
         sin("modvideo_camara", 30, () -> {

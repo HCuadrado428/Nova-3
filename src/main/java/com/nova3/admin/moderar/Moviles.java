@@ -236,19 +236,8 @@ public final class Moviles {
             Moderacion.aviso(j, S, "panel.nova3.moviles.no_hay");
             return false;
         }
-        if (!loVeSinSerAdmin(j, f)) apuntarUnaVez(j, "ver_video", f);
+        if (!Fotos.puedeVerSinAdmin(j, f)) apuntarUnaVez(j, "ver_video", f);
         return Videos.mandar(j, f, () -> Panel.puede(j, S) && DatosFotos.de(s).foto(id) == f);
-    }
-
-    /** Si ese admin vería esa foto aunque no lo fuera: es suya, está en un chat suyo o está publicada en Minegram. */
-    private static boolean loVeSinSerAdmin(ServerPlayer j, DatosFotos.Foto f) {
-        if (f.dueno.equals(j.getUUID()) || Minegram.publica(j.server, f.id)) return true;
-        DatosChats dc = DatosChats.de(j.server);
-        for (int n : f.chats) {
-            Chat c = dc.chat(n);
-            if (c != null && c.es(j.getUUID())) return true;
-        }
-        return false;
     }
 
     /** Apunta esa lectura de esa foto o vídeo, pero la misma de ese admin solo una vez cada {@link #FOTO_CADA_MS}. */
@@ -263,8 +252,9 @@ public final class Moviles {
     }
 
     /**
-     * La ampliación de {@link Fotos#puedeVer} para los admins: quien puede usar la sección Móvil ve cualquier foto, y
-     * cada foto que no podría ver de otra manera queda apuntada (la misma, una vez cada {@link #FOTO_CADA_MS}).
+     * La puerta de los admins en {@link Fotos#puedeVer} ({@link Fotos#verComoAdmin}): quien puede usar la sección Móvil
+     * ve cualquier foto (y la miniatura de un vídeo), y cada una que no podría ver de otra manera queda apuntada (la
+     * misma, una vez cada {@link #FOTO_CADA_MS}). Los vídeos no pasan por aquí: {@link #verVideo}.
      */
     static boolean verFotoComoAdmin(ServerPlayer j, DatosFotos.Foto f) {
         if (j.server == null || !Panel.puede(j, S)) return false;
@@ -421,8 +411,9 @@ public final class Moviles {
         Ubicacion.pararTodas(s, id);
         Subidas.olvidar(id);
         Bajadas.olvidar(id);
-        // los vídeos que esperan turno para validarse, fuera (el que se está validando ya no se guardará)
-        Videos.olvidar(id);
+        // los vídeos que esperan turno para validarse, fuera (el que se está validando ya no se guardará, aunque se lo
+        // devuelvan antes de que acabe)
+        Videos.cortar(id);
     }
 
     // ------------------------------------------------------------------ lecturas

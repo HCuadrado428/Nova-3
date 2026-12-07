@@ -286,11 +286,13 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
     100.000); sale en el historial de la cuenta como «Ajuste del banco» con el motivo, y en `[Banco]` con quién lo hizo.
   - **Fotos, vídeos y Minegram:** los vídeos salen en la galería del jugador con lo que duran y, en grande, se
     reproducen en el panel (play/pausa y barra de tiempo); se piden por el panel (`ver_video`) y cada reproducción de un
-    vídeo ajeno se apunta como lectura (el mismo vídeo, una vez cada 10 minutos por admin). Borrar una foto o un vídeo
+    vídeo ajeno se apunta como lectura (el mismo vídeo, una vez cada 10 minutos por admin). Es la única vía: por el
+    móvil, un admin solo ve los vídeos que vería sin serlo (suyos, de sus chats o publicados). Borrar una foto o un vídeo
     quita sus archivos (`.jpg` o `.vid` y la miniatura), su publicación de Minegram y, en los chats donde se mandó, el
-    mensaje que solo la llevaba a ella (si el mensaje tenía texto, se queda el texto).
+    mensaje que solo la llevaba a ella (si el mensaje tenía texto, se queda el texto); quien tenga ese chat abierto, y el
+    panel del admin, lo ven al momento.
   - **Quitar el móvil y vídeos:** se cortan el vídeo a medio subir, los que se están bajando, el que espera turno para
-    validarse y el que se está validando (acaba, pero no se guarda); en su juego se tira lo que estuviera grabando. El
+    validarse y el que se está validando (acaba, pero no se guarda aunque le devuelvan el móvil antes); en su juego se tira lo que estuviera grabando. El
     silencio tampoco deja mandar un vídeo a un chat ni publicarlo con pie.
   - **Registro:** cada acción va al registro del servidor (`[Moderación] …`) y a `data/nova3_moderacion.dat` (guarda
     las últimas `moderacion.registro_maximo` líneas, 5.000). Las lecturas de la lista de chats, de chats, fotos privadas,

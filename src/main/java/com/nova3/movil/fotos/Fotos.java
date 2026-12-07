@@ -62,8 +62,10 @@ import java.util.function.LongSupplier;
  *
  * <p><b>Vídeos.</b> Un vídeo corto es un elemento más de la galería, con su duración: ver {@link Videos}.
  *
- * <p><b>Quién ve qué.</b> {@link #puedeVer}: su dueño y la gente que está AHORA en algún chat donde se mandó (y lo que
- * añada {@link #verTambien}: Minegram deja ver a cualquiera con móvil las fotos publicadas, mientras lo estén). A quien no puede se le contesta lo mismo que si la foto no existiera.
+ * <p><b>Quién ve qué.</b> {@link #puedeVerSinAdmin}: su dueño y la gente que está AHORA en algún chat donde se mandó (y
+ * lo que añada {@link #verTambien}: Minegram deja ver a cualquiera con móvil las fotos publicadas, mientras lo estén).
+ * {@link #puedeVer} añade los admins ({@link #verComoAdmin}, que lo apunta). A quien no puede se le contesta lo mismo que
+ * si la foto no existiera. Los vídeos ajenos solo se ven sin ser admin: un admin los reproduce desde el panel.
  */
 public final class Fotos {
 
@@ -101,11 +103,16 @@ public final class Fotos {
     public static LongSupplier ahora = System::currentTimeMillis;
 
     /**
-     * Quién más puede ver una foto aparte de su dueño y los de sus chats. Por defecto, nadie. Es la puerta para el
-     * panel de admins (moderación): quien la cambie debe encadenar con la que hubiera,
-     * {@code Fotos.verTambien = Fotos.verTambien.or(...)}.
+     * Quién más puede ver una foto aparte de su dueño y los de sus chats, sin ser admin (Minegram: las publicadas). Por
+     * defecto, nadie. Quien la cambie debe encadenar con la que hubiera, {@code Fotos.verTambien = Fotos.verTambien.or(...)}.
      */
     public static BiPredicate<ServerPlayer, DatosFotos.Foto> verTambien = (j, f) -> false;
+
+    /**
+     * La puerta de los admins (moderación): si puede ver una foto que no vería de otra manera. Quien la cambie la apunta
+     * como lectura y encadena con la que hubiera. Solo la usa {@link #puedeVer} (fotos y miniaturas), nunca los vídeos.
+     */
+    public static BiPredicate<ServerPlayer, DatosFotos.Foto> verComoAdmin = (j, f) -> false;
 
     /** Lo que hay que hacer cuando se borra una foto (Minegram quita sus publicaciones): servidor e id de la foto. */
     private static final List<java.util.function.BiConsumer<MinecraftServer, String>> AL_BORRAR = new java.util.ArrayList<>();
@@ -203,12 +210,20 @@ public final class Fotos {
     // ------------------------------------------------------------------ permisos
 
     /**
-     * Si ese jugador puede ver (bajar) esa foto: es suya, está ahora en algún chat al que se mandó, o lo permite
-     * {@link #verTambien}. Si la foto no existe, no.
+     * Si ese jugador puede ver (bajar) esa foto: la ve sin ser admin ({@link #puedeVerSinAdmin}) o lo permite
+     * {@link #verComoAdmin} (que lo apunta). Si la foto no existe, no.
      */
     public static boolean puedeVer(ServerPlayer j, String id) {
         DatosFotos.Foto f = DatosFotos.de(j.server).foto(id);
         if (f == null) return false;
+        return puedeVerSinAdmin(j, f) || verComoAdmin.test(j, f);
+    }
+
+    /**
+     * Si ese jugador ve esa foto (o vídeo) sin ser admin: es suya, está ahora en algún chat al que se mandó, o lo permite
+     * {@link #verTambien} (publicada en Minegram). No apunta nada.
+     */
+    public static boolean puedeVerSinAdmin(ServerPlayer j, DatosFotos.Foto f) {
         if (f.dueno.equals(j.getUUID())) return true;
         DatosChats dc = DatosChats.de(j.server);
         for (int chat : f.chats) {

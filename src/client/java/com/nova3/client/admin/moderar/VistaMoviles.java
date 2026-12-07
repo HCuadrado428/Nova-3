@@ -77,6 +77,9 @@ public class VistaMoviles extends VistaModeracion {
     /** Abre (o pide más de) un chat: cada página que se pide queda apuntada en el servidor como lectura. */
     public void leer(int id, long antesDe) {
         chat = id;
+        // lo que llegue tarde de otro chat (o de otra persona) se tira
+        ModeracionCliente.chatPedido = id;
+        ModeracionCliente.chatPedidoDe = elegido;
         // abrirlo de nuevo: lo de la vez anterior ya no vale (si no, la lista se quedaría donde estaba, sin lo último)
         if (antesDe == Long.MAX_VALUE) {
             ModeracionCliente.MENSAJES.clear();

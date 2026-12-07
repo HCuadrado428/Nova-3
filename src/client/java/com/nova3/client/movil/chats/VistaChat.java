@@ -242,7 +242,12 @@ public class VistaChat extends Vista {
         List<Burbuja> bs = new ArrayList<>(conv.mensajes.size());
         int total = HUECO + (conv.hayMas ? ALTO_ANTERIORES : 0);
         for (Mensaje m : conv.mensajes.values()) {
-            Burbuja b = burbujas.computeIfAbsent(m.n(), n -> new Burbuja(m, r.grupo()));
+            // un mensaje que ha cambiado (un admin ha borrado su foto) se vuelve a montar
+            Burbuja b = burbujas.get(m.n());
+            if (b == null || !b.m.equals(m)) {
+                b = new Burbuja(m, r.grupo());
+                burbujas.put(m.n(), b);
+            }
             bs.add(b);
             total += b.alto + HUECO;
         }
