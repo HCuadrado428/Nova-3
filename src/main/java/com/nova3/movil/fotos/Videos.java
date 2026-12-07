@@ -192,7 +192,8 @@ public final class Videos {
         MinecraftServer s = j.server;
         UUID dueno = j.getUUID();
         DatosFotos d = DatosFotos.de(s);
-        String motivo = cabe(d, dueno, datos.length);
+        // sin móvil por castigo no se guarda nada (lo que llegó entero justo antes de quitárselo, tampoco)
+        String motivo = MovilRed.retenido.test(j) ? Subidas.CADUCADA : cabe(d, dueno, datos.length);
         if (motivo != null) {
             fin.accept(motivo);
             return;
@@ -221,8 +222,11 @@ public final class Videos {
         if (sig != null) arrancar(sig);
     }
 
-    /** Un jugador se ha ido: lo que tenía esperando turno se tira. */
-    static void olvidar(UUID quien) {
+    /**
+     * Un jugador se ha ido (o un admin le ha quitado el móvil): lo que tenía esperando turno se tira. El que ya se está
+     * validando acaba, pero no se guarda si le han quitado el móvil ({@link #guardado}).
+     */
+    public static void olvidar(UUID quien) {
         List<Tarea> fuera = new ArrayList<>();
         COLA.removeIf(t -> t.quien().equals(quien) && fuera.add(t));
         for (Tarea t : fuera) {
@@ -303,7 +307,8 @@ public final class Videos {
                                  boolean bien, Consumer<String> fin) {
         DatosFotos d2 = DatosFotos.de(s);
         // mientras se preparaba ha podido entrar otro: los topes se miran otra vez
-        String falla = !bien ? Fotos.DISCO : cabe(d2, dueno, v.video().length);
+        // y si mientras tanto le han quitado el móvil, tampoco se guarda
+        String falla = !bien ? Fotos.DISCO : MovilRed.retenido.test(j) ? Subidas.CADUCADA : cabe(d2, dueno, v.video().length);
         if (falla != null) {
             Fotos.borrarArchivos(s, id);
             fin.accept(falla);
@@ -347,19 +352,32 @@ public final class Videos {
             return;
         }
         if (!f.video()) return;
-        String clave = CLAVE + id;
-        if (Bajadas.pendiente(j.getUUID(), Fotos.APP.id(), clave)) return;
         // mientras sale se vuelve a mirar si lo puede ver (se ha salido del chat, se ha borrado...): si no, se corta
+        mandar(j, f, () -> Fotos.puedeVer(j, id));
+    }
+
+    /**
+     * Pone en cola ese vídeo para ese jugador, leído del disco a trozos (clave {@code v:<id>}, app fotos), sin mirar si
+     * puede verlo: eso lo mira quien llama, y {@code sigue} cada pocos trozos mientras sale. Si se corta porque ya no
+     * puede, {@code no_hay}; si no cabe o no se puede leer, {@code sin_video}. Lo que ya está en camino no se pone dos
+     * veces. Lo usan el móvil ({@link #pedir}) y el panel de admins.
+     *
+     * @return si está en camino
+     */
+    public static boolean mandar(ServerPlayer j, DatosFotos.Foto f, java.util.function.BooleanSupplier sigue) {
+        String id = f.id, clave = CLAVE + id;
+        if (Bajadas.pendiente(j.getUUID(), Fotos.APP.id(), clave)) return true;
         boolean puesto = Bajadas.mandarArchivo(j, Fotos.APP.id(), clave, Fotos.archivoVideo(j.server, id), f.bytes,
-                () -> Fotos.puedeVer(j, id), motivo -> {
+                sigue, motivo -> {
                     if (motivo.equals(Bajadas.SIN_PERMISO)) Fotos.noHay(j, id);
                     else sinVideo(j, id);
                 });
         if (!puesto) sinVideo(j, id);
+        return puesto;
     }
 
     /** Ahora no se le puede mandar ese vídeo (demasiados en camino, o el archivo no se puede leer): que no lo espere. */
-    static void sinVideo(ServerPlayer j, String id) {
+    public static void sinVideo(ServerPlayer j, String id) {
         if (!j.hasDisconnected()) MovilRed.enviar(j, Fotos.APP.id(), "sin_video", b -> b.writeUtf(id, Fotos.LARGO_ID));
     }
 

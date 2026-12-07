@@ -83,6 +83,16 @@ public final class SubidasCliente {
         });
     }
 
+    /**
+     * Tira las subidas de esa app que haya en marcha (un admin le ha quitado el móvil: el servidor ya no las atiende).
+     * A cada una se le dice que se ha cortado.
+     */
+    public static void tirar(String app) {
+        List<Subida> suyas = new ArrayList<>();
+        SUBIDAS.removeIf(s -> s.app.equals(app) && suyas.add(s));
+        for (Subida s : suyas) s.fin.accept(Subidas.CADUCADA);
+    }
+
     private static void iniciar() {
         if (iniciado) return;
         iniciado = true;

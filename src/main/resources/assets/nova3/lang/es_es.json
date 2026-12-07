@@ -679,5 +679,10 @@
   "movil.nova3.fotos.video": "Vídeo",
   "movil.nova3.fotos.borrar_pregunta.video": "¿Borrar este vídeo?",
   "movil.nova3.fotos.video_no": "No se puede ver el vídeo ahora",
-  "movil.nova3.camara.error.lento": "Vídeo demasiado pesado"
+  "movil.nova3.camara.error.lento": "Vídeo demasiado pesado",
+  "panel.nova3.registro.ver_video": "Vio su vídeo",
+  "panel.nova3.moviles.video": "vídeo",
+  "panel.nova3.moviles.reproducir": "Reproducir",
+  "panel.nova3.moviles.pausa": "Pausa",
+  "panel.nova3.moviles.video_no": "No se puede ver el vídeo ahora"
 }

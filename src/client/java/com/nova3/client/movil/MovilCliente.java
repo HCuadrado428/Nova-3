@@ -46,6 +46,13 @@ public final class MovilCliente {
      * no lo tiene, {@link Long#MAX_VALUE} si es hasta que se lo devuelvan. Mientras, el móvil solo enseña un aviso.
      */
     public static long castigoHasta;
+    /** Lo que se hace al quitarle el móvil un admin (antes de cerrarlo): lo apuntan las apps que tienen algo en marcha. */
+    private static final java.util.List<Runnable> AL_QUITAR = new java.util.ArrayList<>();
+
+    /** Una app quiere enterarse de cuándo un admin le quita el móvil a este jugador (para cortar lo que tenga en marcha). */
+    public static void alQuitarMovil(Runnable que) {
+        AL_QUITAR.add(que);
+    }
 
     /** Si un admin le ha quitado el móvil y todavía no se lo ha devuelto. */
     public static boolean castigado() {
@@ -119,6 +126,8 @@ public final class MovilCliente {
             long queda = b.readLong();
             boolean antes = castigado();
             castigoHasta = queda < 0 ? Long.MAX_VALUE : queda == 0 ? 0 : net.minecraft.Util.getMillis() + queda;
+            // se lo acaban de quitar: lo que tuviera en marcha se corta antes de cerrar (si no, al cerrar se guardaría)
+            if (!antes && castigado()) for (Runnable r : AL_QUITAR) r.run();
             // si estaba mirando el móvil cuando se lo quitan (o se lo devuelven), se vuelve a abrir como toca
             Minecraft mc = Minecraft.getInstance();
             if (antes != castigado() && mc.screen instanceof MovilScreen) mc.setScreen(null);

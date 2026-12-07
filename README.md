@@ -200,7 +200,7 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
 | **Mundo** | Hora (amanecer, mediodía, atardecer, medianoche) y clima (despejado, lluvia, tormenta) | Op, o un rango que la dé |
 | **Eventos** | Piñata, aviso a todos, cuenta atrás, búsqueda del tesoro y carrera (ver abajo) | Op, o un rango que la dé |
 | **Moderar** | Buscar a un jugador y congelarlo, silenciarlo, ver su inventario y su cofre de ender (los op, además, quitarle objetos), ir a su lado o traerlo, y su historial de moderación | Op, o un rango que la dé |
-| **Móvil** | De un jugador: leer sus chats, ver y ajustar su saldo, ver y borrar sus fotos, borrar sus publicaciones y comentarios de Minegram, quitarle el móvil; y el registro de lecturas | Solo op |
+| **Móvil** | De un jugador: leer sus chats, ver y ajustar su saldo, ver y borrar sus fotos (y reproducir sus vídeos), borrar sus publicaciones y comentarios de Minegram, quitarle el móvil; y el registro de lecturas | Solo op |
 
 - **Rangos:** son de Nova 3 (no hace falta LuckPerms). Hasta 32; un jugador tiene como mucho uno. La **etiqueta** del
   rango sale delante del nombre en el chat, en el tabulador y encima de la cabeza, sin tocar los equipos del marcador.
@@ -284,8 +284,14 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
     también en creativo) y queda apuntado con sus datos resumidos y dónde ha acabado.
   - **Banco:** ajustar pide motivo (40 letras como mucho) y tiene un tope por ajuste (`moderacion.ajuste_maximo`,
     100.000); sale en el historial de la cuenta como «Ajuste del banco» con el motivo, y en `[Banco]` con quién lo hizo.
-  - **Fotos y Minegram:** borrar una foto la quita de la galería y de Minegram, y deja de verse en los chats donde se
-    mandó (el mensaje se queda, sin la foto).
+  - **Fotos, vídeos y Minegram:** los vídeos salen en la galería del jugador con lo que duran y, en grande, se
+    reproducen en el panel (play/pausa y barra de tiempo); se piden por el panel (`ver_video`) y cada reproducción de un
+    vídeo ajeno se apunta como lectura (el mismo vídeo, una vez cada 10 minutos por admin). Borrar una foto o un vídeo
+    quita sus archivos (`.jpg` o `.vid` y la miniatura), su publicación de Minegram y, en los chats donde se mandó, el
+    mensaje que solo la llevaba a ella (si el mensaje tenía texto, se queda el texto).
+  - **Quitar el móvil y vídeos:** se cortan el vídeo a medio subir, los que se están bajando, el que espera turno para
+    validarse y el que se está validando (acaba, pero no se guarda); en su juego se tira lo que estuviera grabando. El
+    silencio tampoco deja mandar un vídeo a un chat ni publicarlo con pie.
   - **Registro:** cada acción va al registro del servidor (`[Moderación] …`) y a `data/nova3_moderacion.dat` (guarda
     las últimas `moderacion.registro_maximo` líneas, 5.000). Las lecturas de la lista de chats, de chats, fotos privadas,
     galerías y bancos de otros se apuntan siempre, **cada página**, también las de los op, y el jugador no se entera;

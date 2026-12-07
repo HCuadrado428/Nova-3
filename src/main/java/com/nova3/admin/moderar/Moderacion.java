@@ -80,7 +80,7 @@ public final class Moderacion {
     public static final Set<String> COMANDOS_SILENCIO = Set.of("msg", "tell", "w", "me", "teammsg", "tm", "say");
 
     /** Los tipos de línea del registro que son lecturas de algo privado. */
-    public static final Set<String> LECTURAS = Set.of("ver_chats", "leer_chat", "ver_foto", "ver_galeria", "ver_banco");
+    public static final Set<String> LECTURAS = Set.of("ver_chats", "leer_chat", "ver_foto", "ver_video", "ver_galeria", "ver_banco");
 
     /**
      * Los tipos de línea que salen de la sección Moderar: lo único del historial de un jugador que ve quien no es op (lo

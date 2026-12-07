@@ -269,6 +269,33 @@ public final class Chats {
         return escribir(a.server, c, a.getUUID(), a.getGameProfile().getName(), limpio, adjunto);
     }
 
+    /**
+     * Quita de esos chats la foto (o el vídeo) con ese id: los mensajes que solo la llevaban a ella se van, y los que
+     * además tenían texto se quedan con el texto. A la gente de esos chats le llega la lista al día. Es para cuando un
+     * admin la borra; no comprueba permisos.
+     *
+     * @return cuántos mensajes se han cambiado o quitado
+     */
+    public static int quitarFoto(MinecraftServer servidor, java.util.Collection<Integer> chats, String id) {
+        DatosChats d = DatosChats.de(servidor);
+        int cuantos = 0;
+        for (int n : chats) {
+            Chat c = d.chat(n);
+            if (c == null) continue;
+            int antes = cuantos;
+            for (java.util.ListIterator<Mensaje> it = c.mensajes.listIterator(); it.hasNext(); ) {
+                Mensaje m = it.next();
+                if (!"foto".equals(m.tipoAdjunto()) || !id.equals(m.adjunto().getString("id"))) continue;
+                cuantos++;
+                if (m.texto().isEmpty()) it.remove();
+                else it.set(new Mensaje(m.n(), m.autor(), m.nombre(), m.texto(), m.cuando(), null, m.otros()));
+            }
+            if (cuantos > antes) avisarATodos(c);
+        }
+        if (cuantos > 0) d.cambiado();
+        return cuantos;
+    }
+
     /** Cuántos mensajes por segundo se le aceptan a un jugador: cada uno suena y avisa a todos los del chat. */
     public static final int MENSAJES_POR_SEGUNDO = 5;
     /** Por jugador: en qué segundo del servidor escribió por última vez y cuántos mensajes lleva en él. */

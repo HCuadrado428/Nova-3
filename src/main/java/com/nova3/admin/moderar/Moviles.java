@@ -12,6 +12,7 @@ import com.nova3.movil.chats.Chats;
 import com.nova3.movil.chats.DatosChats;
 import com.nova3.movil.fotos.DatosFotos;
 import com.nova3.movil.fotos.Fotos;
+import com.nova3.movil.fotos.Videos;
 import com.nova3.movil.minegram.DatosMinegram;
 import com.nova3.movil.minegram.Minegram;
 import com.nova3.movil.Movil;
@@ -40,7 +41,7 @@ import java.util.function.Predicate;
  * y el jugador no se entera.
  *
  * <p>Lo que se puede pedir: {@code pedir_chats}, {@code leer_chat}, {@code pedir_banco}, {@code ajustar},
- * {@code pedir_fotos}, {@code pedir_foto}, {@code borrar_foto}, {@code pedir_publicaciones}, {@code pedir_comentarios},
+ * {@code pedir_fotos}, {@code pedir_foto}, {@code ver_video}, {@code borrar_foto}, {@code pedir_publicaciones}, {@code pedir_comentarios},
  * {@code borrar_publicacion}, {@code borrar_comentario}, {@code quitar_movil} y {@code pedir_lecturas} (el registro de
  * lecturas de todos los admins).
  */
@@ -69,6 +70,7 @@ public final class Moviles {
         PanelRed.alRecibir(S, "ajustar", (j, b) -> ajustar(j, b.readUUID(), b.readLong(), b.readUtf(Moderacion.MAX_MOTIVO * 4)));
         PanelRed.alRecibir(S, "pedir_fotos", (j, b) -> enviarFotos(j, b.readUUID(), b.readLong()));
         PanelRed.alRecibir(S, "pedir_foto", (j, b) -> pedirFoto(j, b.readUtf(Fotos.LARGO_ID), b.readBoolean()));
+        PanelRed.alRecibir(S, "ver_video", (j, b) -> verVideo(j, b.readUtf(Fotos.LARGO_ID)));
         PanelRed.alRecibir(S, "borrar_foto", (j, b) -> borrarFoto(j, b.readUtf(Fotos.LARGO_ID), b.readUtf(Moderacion.MAX_MOTIVO * 4)));
         PanelRed.alRecibir(S, "pedir_publicaciones", (j, b) -> enviarPublicaciones(j, b.readUUID(), b.readLong()));
         PanelRed.alRecibir(S, "pedir_comentarios", (j, b) -> enviarComentarios(j, b.readUUID(), b.readVarInt()));
@@ -219,23 +221,60 @@ public final class Moviles {
     }
 
     /**
+     * Reproduce en el panel un vídeo de quien sea (de su galería o de un chat): sale entero, leído del disco a trozos,
+     * por la misma bajada que el del móvil ({@code v:<id>}, a la caché de fotos del cliente), y se corta si mientras
+     * sale deja de poder usar la sección o se borra. Queda apuntado como lectura ({@code ver_video}; el mismo vídeo, una
+     * vez cada {@link #FOTO_CADA_MS}) salvo que pudiera verlo sin ser admin (suyo, de un chat suyo o publicado).
+     *
+     * @return si está en camino
+     */
+    public static boolean verVideo(ServerPlayer j, String id) {
+        Rangos.exigir(Fotos.idValido(id), "id de vídeo que no vale");
+        MinecraftServer s = j.server;
+        DatosFotos.Foto f = DatosFotos.de(s).foto(id);
+        if (f == null || !f.video()) {
+            Moderacion.aviso(j, S, "panel.nova3.moviles.no_hay");
+            return false;
+        }
+        if (!loVeSinSerAdmin(j, f)) apuntarUnaVez(j, "ver_video", f);
+        return Videos.mandar(j, f, () -> Panel.puede(j, S) && DatosFotos.de(s).foto(id) == f);
+    }
+
+    /** Si ese admin vería esa foto aunque no lo fuera: es suya, está en un chat suyo o está publicada en Minegram. */
+    private static boolean loVeSinSerAdmin(ServerPlayer j, DatosFotos.Foto f) {
+        if (f.dueno.equals(j.getUUID()) || Minegram.publica(j.server, f.id)) return true;
+        DatosChats dc = DatosChats.de(j.server);
+        for (int n : f.chats) {
+            Chat c = dc.chat(n);
+            if (c != null && c.es(j.getUUID())) return true;
+        }
+        return false;
+    }
+
+    /** Apunta esa lectura de esa foto o vídeo, pero la misma de ese admin solo una vez cada {@link #FOTO_CADA_MS}. */
+    private static void apuntarUnaVez(ServerPlayer j, String tipo, DatosFotos.Foto f) {
+        String clave = tipo + "/" + j.getUUID() + "/" + f.id;
+        long ahora = Moderacion.ahora.getAsLong();
+        Long antes = FOTOS_VISTAS.get(clave);
+        if (antes != null && ahora - antes < FOTO_CADA_MS) return;
+        FOTOS_VISTAS.put(clave, ahora);
+        if (FOTOS_VISTAS.size() > 5000) FOTOS_VISTAS.values().removeIf(t -> ahora - t >= FOTO_CADA_MS);
+        Moderacion.apuntar(j.server, j, tipo, f.dueno, f.id);
+    }
+
+    /**
      * La ampliación de {@link Fotos#puedeVer} para los admins: quien puede usar la sección Móvil ve cualquier foto, y
      * cada foto que no podría ver de otra manera queda apuntada (la misma, una vez cada {@link #FOTO_CADA_MS}).
      */
     static boolean verFotoComoAdmin(ServerPlayer j, DatosFotos.Foto f) {
         if (j.server == null || !Panel.puede(j, S)) return false;
-        String clave = j.getUUID() + "/" + f.id;
-        long ahora = Moderacion.ahora.getAsLong();
-        Long antes = FOTOS_VISTAS.get(clave);
-        if (antes == null || ahora - antes >= FOTO_CADA_MS) {
-            FOTOS_VISTAS.put(clave, ahora);
-            if (FOTOS_VISTAS.size() > 5000) FOTOS_VISTAS.values().removeIf(t -> ahora - t >= FOTO_CADA_MS);
-            Moderacion.apuntar(j.server, j, "ver_foto", f.dueno, f.id);
-        }
+        apuntarUnaVez(j, "ver_foto", f);
         return true;
     }
 
-    /** Borra una foto de quien sea, con motivo: se va de la galería, de Minegram y de los chats. @return si se ha borrado */
+    /**
+     * Borra una foto (o un vídeo) de quien sea, con motivo: se van sus archivos ({@code .jpg} o {@code .vid} y la
+     * miniatura), su publicación de Minegram y los mensajes de los chats que la llevaban. @return si se ha borrado */
     public static boolean borrarFoto(ServerPlayer j, String id, String texto) {
         Rangos.exigir(Fotos.idValido(id), "id de foto que no vale");
         String motivo = motivo(j, texto);
@@ -255,6 +294,7 @@ public final class Moviles {
 
     static void enviarPublicaciones(ServerPlayer j, UUID id, long antesDe) {
         DatosMinegram d = DatosMinegram.de(j.server);
+        DatosFotos fotos = DatosFotos.de(j.server);
         List<DatosMinegram.Publicacion> pagina = d.paginaDe(id, antesDe, PUBLICACIONES_POR_PAGINA);
         boolean hayMas = pagina.size() == PUBLICACIONES_POR_PAGINA && !d.paginaDe(id, pagina.get(pagina.size() - 1).n, 1).isEmpty();
         PanelRed.enviar(j, S, "publicaciones", b -> {
@@ -264,6 +304,9 @@ public final class Moviles {
             b.writeCollection(pagina, (x, p) -> {
                 x.writeVarLong(p.n);
                 x.writeUtf(p.foto, Fotos.LARGO_ID);
+                // si es un vídeo, lo que dura (ms; 0 si es una foto)
+                DatosFotos.Foto f = fotos.foto(p.foto);
+                x.writeVarInt(f == null ? 0 : f.duracion);
                 x.writeUtf(p.pie);
                 x.writeLong(p.cuando);
                 x.writeVarInt(p.megusta.size());
@@ -378,6 +421,8 @@ public final class Moviles {
         Ubicacion.pararTodas(s, id);
         Subidas.olvidar(id);
         Bajadas.olvidar(id);
+        // los vídeos que esperan turno para validarse, fuera (el que se está validando ya no se guardará)
+        Videos.olvidar(id);
     }
 
     // ------------------------------------------------------------------ lecturas

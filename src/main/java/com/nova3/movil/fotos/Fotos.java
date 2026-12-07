@@ -393,6 +393,8 @@ public final class Fotos {
         d.quitar(f);
         borrarArchivos(s, f.id);
         avisarBorrada(s, f.id);
+        // y de los chats donde se mandó: ni el mensaje con ella (si no llevaba texto) ni su miniatura en la lista
+        Chats.quitarFoto(s, f.chats, f.id);
         MINIS.remove(f.id);
         Nova3.LOG.info("[Fotos] Borrada la foto {} de {} (moderación)", f.id, f.dueno);
         ServerPlayer j = com.nova3.movil.chats.Agenda.conectado(f.dueno);

@@ -9,6 +9,7 @@ import com.nova3.client.movil.fotos.FotosCliente;
 import com.nova3.movil.chats.Mensaje;
 import com.nova3.movil.fotos.FotoInfo;
 import com.nova3.movil.fotos.Fotos;
+import com.nova3.movil.fotos.Videos;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.Util;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -47,7 +48,8 @@ public final class ModeracionCliente {
 
     public record ChatDe(int id, boolean grupo, String nombre, int miembros, int mensajes, long ultimo) {}
 
-    public record Publicacion(long n, String foto, String pie, long cuando, int megusta, int comentarios) {}
+    /** Una publicación de Minegram; {@code duracion}: si es un vídeo, lo que dura (ms), y si no, 0. */
+    public record Publicacion(long n, String foto, int duracion, String pie, long cuando, int megusta, int comentarios) {}
 
     public record Comentario(long publicacion, long n, String texto, long cuando) {}
 
@@ -102,21 +104,40 @@ public final class ModeracionCliente {
 
     /** Las fotos que este panel ha visto nombrar: solo esas se piden por el panel (las demás, por el móvil, como siempre). */
     private static final Set<String> FOTOS_PANEL = new HashSet<>();
+    /** De esas, las que son vídeos, con lo que duran (ms). */
+    private static final java.util.Map<String, Integer> VIDEOS_PANEL = new java.util.HashMap<>();
+
+    /** Si ese id es de un vídeo que este panel ha visto nombrar (en la galería, un chat o una publicación). */
+    public static boolean esVideo(String id) {
+        return VIDEOS_PANEL.containsKey(id);
+    }
+
+    /** Lo que dura ese vídeo (ms), o 0 si no es un vídeo que se conozca. */
+    public static int duracion(String id) {
+        return VIDEOS_PANEL.getOrDefault(id, 0);
+    }
+
+    /**
+     * Pide por el panel algo de una foto que el panel está mirando ({@code m:}, {@code f:} o {@code v:}): es el pedidor
+     * que se pone en {@link FotosCliente#pedirAparte}. El vídeo se pide con {@code ver_video} (y queda apuntado).
+     */
+    static boolean pedirPorElPanel(String id, String tipo) {
+        if (!FOTOS_PANEL.contains(id) || !PanelCliente.SECCIONES.contains(Moderacion.MOVILES)) return false;
+        if (tipo.equals(Videos.CLAVE)) PanelCliente.accion(Moderacion.MOVILES, "ver_video", b -> b.writeUtf(id, Fotos.LARGO_ID));
+        else PanelCliente.accion(Moderacion.MOVILES, "pedir_foto", b -> {
+            b.writeUtf(id, Fotos.LARGO_ID);
+            b.writeBoolean(tipo.equals("f:"));
+        });
+        return true;
+    }
 
     public static void registrar() {
         SeccionesCliente.registrar(new SeccionCliente(Moderacion.SECCION_MODERAR, VistaModerar::new));
         SeccionesCliente.registrar(new SeccionCliente(Moderacion.SECCION_MOVILES, VistaMoviles::new));
         ClientPlayConnectionEvents.DISCONNECT.register((conexion, mc) -> mc.execute(ModeracionCliente::olvidar));
 
-        // las fotos que se miran desde el panel se piden por el panel: llegan a la misma caché que las del móvil
-        FotosCliente.pedirAparte = (id, entera) -> {
-            if (!FOTOS_PANEL.contains(id) || !PanelCliente.SECCIONES.contains(Moderacion.MOVILES)) return false;
-            PanelCliente.accion(Moderacion.MOVILES, "pedir_foto", b -> {
-                b.writeUtf(id, Fotos.LARGO_ID);
-                b.writeBoolean(entera);
-            });
-            return true;
-        };
+        // las fotos y vídeos que se miran desde el panel se piden por el panel: llegan a la misma caché que las del móvil
+        FotosCliente.pedirAparte = ModeracionCliente::pedirPorElPanel;
 
         for (String s : new String[]{Moderacion.MODERAR, Moderacion.MOVILES}) {
             PanelCliente.alRecibir(s, "jugadores", b -> {
@@ -186,7 +207,11 @@ public final class ModeracionCliente {
             mensajesMas = b.readBoolean();
             List<Mensaje> pagina = b.readList(Mensaje::leer);
             for (Mensaje x : pagina)
-                if ("foto".equals(x.tipoAdjunto())) FOTOS_PANEL.add(x.adjunto().getString("id"));
+                if ("foto".equals(x.tipoAdjunto())) {
+                    String id = x.adjunto().getString("id");
+                    FOTOS_PANEL.add(id);
+                    if (x.adjunto().getInt("duracion") > 0) VIDEOS_PANEL.put(id, x.adjunto().getInt("duracion"));
+                }
             MENSAJES.addAll(0, pagina);
             version++;
         });
@@ -205,7 +230,10 @@ public final class ModeracionCliente {
             fotosMas = b.readBoolean();
             fotosTotal = b.readVarInt();
             List<FotoInfo> pagina = b.readList(FotoInfo::leer);
-            for (FotoInfo f : pagina) FOTOS_PANEL.add(f.id());
+            for (FotoInfo f : pagina) {
+                FOTOS_PANEL.add(f.id());
+                if (f.video()) VIDEOS_PANEL.put(f.id(), f.duracion());
+            }
             FOTOS.addAll(pagina);
             version++;
         });
@@ -221,8 +249,9 @@ public final class ModeracionCliente {
             publicacionesMas = b.readBoolean();
             int n = b.readVarInt();
             for (int i = 0; i < n; i++) {
-                Publicacion p = new Publicacion(b.readVarLong(), b.readUtf(Fotos.LARGO_ID), b.readUtf(), b.readLong(), b.readVarInt(), b.readVarInt());
+                Publicacion p = new Publicacion(b.readVarLong(), b.readUtf(Fotos.LARGO_ID), b.readVarInt(), b.readUtf(), b.readLong(), b.readVarInt(), b.readVarInt());
                 FOTOS_PANEL.add(p.foto());
+                if (p.duracion() > 0) VIDEOS_PANEL.put(p.foto(), p.duracion());
                 PUBLICACIONES.add(p);
             }
             version++;
@@ -299,6 +328,7 @@ public final class ModeracionCliente {
         COMENTARIOS.clear();
         LECTURAS.clear();
         FOTOS_PANEL.clear();
+        VIDEOS_PANEL.clear();
         filtro = aviso = "";
         inventarioDe = historialDe = chatsDe = bancoDe = fotosDe = publicacionesDe = comentariosDe = null;
         mensajesChat = -1;

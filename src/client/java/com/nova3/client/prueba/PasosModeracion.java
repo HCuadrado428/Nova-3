@@ -279,4 +279,105 @@ final class PasosModeracion {
             });
         });
     }
+    // ------------------------------------------------------------------ moderación y vídeos (capturas 267 a 269)
+
+    private static String videoDeAna = "";
+    private static int grabadosAntes;
+
+    /** Abre el móvil directamente en esa app. */
+    private static void abrirApp(String id) {
+        MovilCliente.abrir(MovilItem.COLOR_BASE);
+        com.nova3.client.movil.MovilScreen movil = (com.nova3.client.movil.MovilScreen) Minecraft.getInstance().screen;
+        com.nova3.client.movil.AppCliente app = com.nova3.client.movil.AppsCliente.activas().stream()
+                .filter(a -> a.app().id().equals(id)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("la app " + id + " no está entre las activas"));
+        movil.abrir(app.abrir().get());
+    }
+
+    /**
+     * Después de los pasos de los vídeos (hace falta el vídeo grabado): Ana tiene una copia y se la manda a Beto; el admin
+     * la ve en su galería y en el chat desde la sección Móvil y la reproduce. Luego, quitarle el móvil a quien está
+     * grabando tira la grabación (no se guarda ni se sube).
+     */
+    static void videos() {
+        Minecraft mc = Minecraft.getInstance();
+        sin("modvideo_preparar", 40, () -> {
+            mc.setScreen(null);
+            enServidor(sp -> {
+                ServerPlayer ana = deMentira(sp, "Ana"), beto = deMentira(sp, "Beto");
+                DatosFotos.Foto mio = DatosFotos.de(sp.server).pagina(sp.getUUID(), Long.MAX_VALUE, 50).stream()
+                        .filter(DatosFotos.Foto::video).findFirst().orElseThrow(() -> new IllegalStateException("no está el vídeo grabado"));
+                try {
+                    byte[] datos = java.nio.file.Files.readAllBytes(Fotos.archivoVideo(sp.server, mio.id));
+                    videoDeAna = com.nova3.movil.fotos.Videos.guardarYa(sp.server, ana.getUUID(), datos).id;
+                } catch (Exception e) {
+                    throw new IllegalStateException("no se puede copiar el vídeo a Ana", e);
+                }
+                Chat c = Chats.abrirPrivado(ana, beto.getUUID());
+                Chats.reiniciarTopes();
+                PruebaCI.comprobar("Ana no puede mandar su vídeo", c != null && Fotos.mandar(ana, videoDeAna, c.id));
+            });
+        });
+        // la galería de Ana, con el vídeo (y lo que dura) entre sus fotos
+        paso("267_moviles_fotos_con_video", 40, () -> {
+            PruebaCI.comprobar("no se abre la sección Móvil", PanelCliente.abrir(Moderacion.MOVILES));
+            moviles().elegir(ANA);
+            moviles().modo(VistaMoviles.FOTOS);
+        });
+        // en grande: se pide por el panel y se reproduce
+        paso("268_moviles_video_reproduciendo", 60, () -> {
+            PruebaCI.comprobar("el vídeo de Ana no sale en su galería", ModeracionCliente.FOTOS.stream().anyMatch(f -> f.id().equals(videoDeAna) && f.video()));
+            moviles().verFoto(videoDeAna);
+        });
+        sin("modvideo_reproducido", 5, () -> {
+            var rep = com.nova3.client.movil.fotos.VideosCliente.hay("mod:" + videoDeAna);
+            PruebaCI.comprobar("el vídeo no se reproduce en el panel", rep != null && rep.listo() && !rep.roto() && rep.cambios() >= 3);
+            enServidor(sp -> PruebaCI.comprobar("reproducir el vídeo no ha quedado apuntado",
+                    !DatosModeracion.de(sp.server).pagina(e -> e.tipo().equals("ver_video") && ANA.equals(e.objetivo()), Long.MAX_VALUE, 1).isEmpty()));
+            moviles().verFoto(null);
+            moviles().modo(VistaMoviles.CHATS);
+        });
+        sin("modvideo_chats", 20, () -> {
+            ModeracionCliente.ChatDe c = ModeracionCliente.CHATS.stream().filter(x -> x.nombre().equals("Beto")).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("no sale el chat de Ana con Beto"));
+            moviles().leer(c.id(), Long.MAX_VALUE);
+        });
+        // en el chat, el mensaje dice que es un vídeo y cuánto dura
+        paso("269_moviles_chat_con_video", 30, () -> PruebaCI.comprobar("en el chat leído no está el vídeo",
+                ModeracionCliente.MENSAJES.stream().anyMatch(m -> "foto".equals(m.tipoAdjunto()) && m.adjunto().getString("id").equals(videoDeAna))));
+
+        // quitarle el móvil a quien está grabando: la grabación se tira
+        sin("modvideo_camara", 30, () -> {
+            mc.setScreen(null);
+            com.nova3.client.movil.fotos.CamaraCliente.selfie = false;
+            com.nova3.client.movil.fotos.CamaraCliente.video = true;
+            abrirApp("camara");
+        });
+        sin("modvideo_grabar", 15, () -> {
+            PruebaCI.comprobar("no se puede empezar a grabar", com.nova3.client.movil.fotos.GrabadoraCliente.listo());
+            grabadosAntes = com.nova3.client.movil.fotos.GrabadoraCliente.guardados;
+            ((com.nova3.client.movil.MovilScreen) mc.screen).mouseClicked(0, 0, 0);
+            PruebaCI.comprobar("el clic no empieza a grabar", com.nova3.client.movil.fotos.GrabadoraCliente.grabando());
+        });
+        sin("modvideo_quitar", 10, () -> enServidor(sp -> {
+            DatosModeracion.de(sp.server).castigoDe(sp.getUUID()).sinMovilHasta = Moderacion.ahora.getAsLong() + 30 * 60_000L;
+            Moderacion.enviarCastigoMovil(sp);
+        }));
+        sin("modvideo_cortada", 60, () -> {
+            PruebaCI.comprobar("el móvil no sabe que se lo han quitado", MovilCliente.castigado());
+            PruebaCI.comprobar("sigue grabando sin móvil", !com.nova3.client.movil.fotos.GrabadoraCliente.grabando());
+            PruebaCI.comprobar("se está guardando lo grabado sin móvil", !com.nova3.client.movil.fotos.GrabadoraCliente.guardando()
+                    && com.nova3.client.movil.red.SubidasCliente.enMarcha() == 0);
+            PruebaCI.comprobar("la grabación cortada no suelta lo de la tarjeta gráfica", !com.nova3.client.movil.fotos.GrabadoraCliente.tieneRecursos());
+            PruebaCI.comprobar("la cámara sigue abierta sin móvil", !(mc.screen instanceof com.nova3.client.movil.MovilScreen));
+            PruebaCI.comprobar("lo grabado se ha guardado igual", com.nova3.client.movil.fotos.GrabadoraCliente.guardados == grabadosAntes);
+        });
+        sin("modvideo_fin", 10, () -> {
+            com.nova3.client.movil.fotos.CamaraCliente.video = false;
+            enServidor(sp -> {
+                DatosModeracion.de(sp.server).castigoDe(sp.getUUID()).sinMovilHasta = 0;
+                Moderacion.enviarCastigoMovil(sp);
+            });
+        });
+    }
 }

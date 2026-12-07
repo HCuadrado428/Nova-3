@@ -147,6 +147,11 @@ public final class FotosCliente {
         AppsCliente.registrar(new AppCliente(Fotos.APP, Ui.APP_FOTOS, VistaGaleria::new));
         CamaraCliente.registrar();
         VideosCliente.registrar();
+        // si un admin le quita el móvil: la grabación en curso se tira (no se guarda ni se sube) y las subidas se cortan
+        MovilCliente.alQuitarMovil(() -> {
+            GrabadoraCliente.cancelar();
+            com.nova3.client.movil.red.SubidasCliente.tirar(Fotos.CAMARA.id());
+        });
 
         String app = Fotos.APP.id();
         MovilCliente.alRecibir(app, "estado", FotosCliente::estado);
@@ -335,10 +340,11 @@ public final class FotosCliente {
     }
 
     /**
-     * Otra forma de pedir una foto que no es la del móvil (el panel de admins pide por el suyo las fotos que está
-     * mirando). Si dice que sí, ya la ha pedido; las fotos llegan igual, a esta caché. Por defecto, nunca.
+     * Otra forma de pedir algo de una foto que no es la del móvil (el panel de admins pide por el suyo las fotos y los
+     * vídeos que está mirando): recibe el id y el tipo ({@code m:} la miniatura, {@code f:} la entera, {@code v:} el
+     * vídeo). Si dice que sí, ya lo ha pedido; llega igual, a esta caché. Por defecto, nunca.
      */
-    public static java.util.function.BiPredicate<String, Boolean> pedirAparte = (id, entera) -> false;
+    public static java.util.function.BiPredicate<String, String> pedirAparte = (id, tipo) -> false;
 
     private static void pedir(String id, boolean entera) {
         pedir(id, entera ? "f:" : "m:");
@@ -359,7 +365,7 @@ public final class FotosCliente {
         PEDIDAS.values().removeIf(t -> ahora - t >= PEDIDA_MS);
         if (PEDIDAS.size() >= PEDIDAS_A_LA_VEZ) return;
         PEDIDAS.put(clave, ahora);
-        if (pedirAparte.test(id, entera)) return;
+        if (pedirAparte.test(id, tipo)) return;
         String app = appParaPedir();
         // Minegram tiene sus propios nombres para esto («ver» es ver una publicación)
         String accion = app.equals(MINEGRAM) ? (video ? "foto_video" : entera ? "foto_entera" : "foto_mini") : video ? "video" : entera ? "ver" : "mini";
