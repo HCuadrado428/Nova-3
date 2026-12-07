@@ -84,6 +84,35 @@ public final class Pociones {
             .fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.PACKED_ICE));
     public static final PocionNova BURBUJA = registrar(new PocionNova("burbuja", MobEffectCategory.NEUTRAL, 0x7FD8F0)
             .dura(45 * SEGUNDO, 90 * SEGUNDO).seVe().receta(Potions.AWKWARD, Items.SEA_PICKLE));
+    // ------------------------------------------------------------------ rarezas (tanda 3; lo que hacen, en Rarezas)
+    public static final PocionNova FANTASMA = registrar(new PocionNova("fantasma", MobEffectCategory.BENEFICIAL, 0xBFE8FF)
+            .dura(MINUTO, 3 * MINUTO).seVe().soloAdmin());
+    public static final PocionNova MIEDO = registrar(new PocionNova("miedo", MobEffectCategory.HARMFUL, 0x4E6B2E)
+            .dura(45 * SEGUNDO, 2 * MINUTO).fuerte(45 * SEGUNDO).soloAdmin());
+    public static final PocionNova ESTATICA = registrar(new PocionNova("estatica", MobEffectCategory.NEUTRAL, 0xE6E25A)
+            .dura(MINUTO, 3 * MINUTO).soloAdmin());
+    public static final PocionNova SEDANTE = registrar(new PocionNova("sedante", MobEffectCategory.HARMFUL, 0x7A86C8)
+            .dura(30 * SEGUNDO, 90 * SEGUNDO).fuerte(20 * SEGUNDO).seVeDesde(1).soloAdmin());
+    public static final PocionNova MAREO = registrar(new PocionNova("mareo", MobEffectCategory.HARMFUL, 0xB7D35A)
+            .dura(30 * SEGUNDO, 90 * SEGUNDO).fuerte(30 * SEGUNDO).receta(Potions.AWKWARD, Items.POISONOUS_POTATO));
+    /** Sobre todo arrojadiza, para bromas: se hace corrompiendo el mareo. */
+    public static final PocionNova CONTROLES_CAMBIADOS = registrar(new PocionNova("controles_cambiados", MobEffectCategory.HARMFUL, 0x8FE22B)
+            .dura(20 * SEGUNDO, MINUTO));
+    // ------------------------------------------------------------------ rol y escondite
+    public static final PocionNova CAMALEON = registrar(new PocionNova("camaleon", MobEffectCategory.BENEFICIAL, 0x5FAF6A)
+            .dura(45 * SEGUNDO, 2 * MINUTO).seVe().soloAdmin());
+    public static final PocionNova HUELLAS = registrar(new PocionNova("huellas", MobEffectCategory.NEUTRAL, 0x8B6A4A)
+            .dura(3 * MINUTO, 8 * MINUTO).seVe().receta(Potions.AWKWARD, Items.MUD));
+    public static final PocionNova IMAN = registrar(new PocionNova("iman", MobEffectCategory.BENEFICIAL, 0xC8383A)
+            .fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.RAW_IRON));
+    // ------------------------------------------------------------------ de pantalla (solo las dibuja el cliente de quien la toma)
+    /** Sepia; la fuerte, en blanco y negro. */
+    public static final PocionNova SEPIA = registrar(new PocionNova("sepia", MobEffectCategory.NEUTRAL, 0xA67C52)
+            .dura(3 * MINUTO, 8 * MINUTO).fuerte(3 * MINUTO).receta(Potions.AWKWARD, Items.BROWN_DYE));
+    public static final PocionNova VISION_TERMICA = registrar(new PocionNova("vision_termica", MobEffectCategory.BENEFICIAL, 0xFF7A1A)
+            .dura(30 * SEGUNDO, MINUTO).soloAdmin());
+    public static final PocionNova CIEGO_AL_COLOR = registrar(new PocionNova("ciego_al_color", MobEffectCategory.NEUTRAL, 0x8E9AAF)
+            .dura(2 * MINUTO, 5 * MINUTO).receta(Potions.AWKWARD, Items.LIGHT_GRAY_DYE));
 
     static {
         // sed de sangre: a puño limpio, golpes muy fuertes y más rápidos (lo demás, en Golpes)
@@ -91,18 +120,28 @@ public final class Pociones {
                 AttributeModifier.Operation.ADDITION);
         SED_DE_SANGRE.efecto.addAttributeModifier(Attributes.ATTACK_SPEED, "6e1f4d2b-8b63-4a2f-8c5d-3b7e9f1a2c48", 1.0D,
                 AttributeModifier.Operation.MULTIPLY_TOTAL);
+        // sedante: más lento (-30 % por nivel); con el fuerte, además, dormido (Rarezas)
+        SEDANTE.efecto.addAttributeModifier(Attributes.MOVEMENT_SPEED, "7f2a5e3c-9c74-4b3a-9d6e-4c8fa02b3d59", -0.3D,
+                AttributeModifier.Operation.MULTIPLY_TOTAL);
     }
 
     // ------------------------------------------------------------------ sonidos y daño
     public static final SoundEvent PALMADA = sonido("pociones_palmada");
     public static final SoundEvent POMPA = sonido("pociones_pompa");
     public static final SoundEvent PISOTON = sonido("pociones_pisoton");
+    public static final SoundEvent CHISPAZO = sonido("pociones_chispazo");
+    public static final SoundEvent INTERFERENCIA = sonido("pociones_interferencia");
     /** El daño de «enemigo» (con su mensaje de muerte): {@code data/nova3/damage_type/enemigo.json}. */
     public static final ResourceKey<DamageType> DANO_ENEMIGO = ResourceKey.create(Registries.DAMAGE_TYPE, Nova3.id("enemigo"));
+    /** El calambre de la estática: {@code data/nova3/damage_type/estatica.json}. */
+    public static final ResourceKey<DamageType> DANO_ESTATICA = ResourceKey.create(Registries.DAMAGE_TYPE, Nova3.id("estatica"));
 
     // ------------------------------------------------------------------ topes contra jugadores
     public static final String TOPE_SED = "pociones.sed_de_sangre.tope_jugadores", TOPE_ENEMIGO = "pociones.enemigo.tope_jugadores",
             TOPE_PISOTON = "pociones.pisoton.tope_jugadores";
+    /** Estática: tope del calambre a jugadores. Térmica y camaleón: lo más que pueden durar (ventajas de PvP). */
+    public static final String TOPE_ESTATICA = "pociones.estatica.tope_jugadores", MAX_TERMICA = "pociones.vision_termica.segundos_max",
+            MAX_CAMALEON = "pociones.camaleon.segundos_max";
 
     /**
      * Apunta una poción: su efecto, sus botellas (normal, larga y fuerte si la tiene), su interruptor y, si la ven los
@@ -143,6 +182,12 @@ public final class Pociones {
                 "Enemigo: daño máximo por segundo que se hacen dos jugadores con enemigo (medios corazones).");
         Config.SERVIDOR.definirEntero(TOPE_PISOTON, 4, 0, 100,
                 "Gigante: daño máximo del pisotón a cada jugador (medios corazones).");
+        Config.SERVIDOR.definirEntero(TOPE_ESTATICA, 2, 0, 20,
+                "Estática: daño máximo de cada calambre a otro jugador (medios corazones; 0 = solo el chispazo).");
+        Config.SERVIDOR.definirEntero(MAX_TERMICA, 60, 1, 3600,
+                "Visión térmica: lo más que puede durar, en segundos (una más larga se recorta).");
+        Config.SERVIDOR.definirEntero(MAX_CAMALEON, 120, 1, 3600,
+                "Camaleón: lo más que puede durar, en segundos (una más larga se recorta).");
         recetas();
         // las de admin no se cogen con el creativo limitado de un rango
         Creativo.pocionVetada = DE_ADMIN::contains;
@@ -162,6 +207,7 @@ public final class Pociones {
         // corromper con ojo de araña fermentado, como en vanilla: gigante → enano, cupido → enemigo
         corromper(GIGANTE, ENANO);
         corromper(CUPIDO, ENEMIGO);
+        corromper(MAREO, CONTROLES_CAMBIADOS);
     }
 
     private static void corromper(PocionNova de, PocionNova a) {

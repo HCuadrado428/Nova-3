@@ -46,6 +46,11 @@ public final class DatosPociones {
     /** Espejismo: cuánto falta para volver a mirar si su imitado sigue valiendo. */
     int esperaEspejismo;
 
+    /** Estática: cuánto falta para el próximo calambre. */
+    int esperaCalambre;
+    /** Sedante fuerte: si estaba dormido el tic anterior (para levantarlo al acabar). */
+    boolean dormido;
+
     /** Si cambió de tamaño hace menos de esos tics. */
     public static boolean cambioReciente(LivingEntity e, int tics) {
         return e.level().getGameTime() - de(e).cambioTamano <= tics;

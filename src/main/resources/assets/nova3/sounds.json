@@ -66,5 +66,17 @@
       "nova3:pociones_pisoton"
     ],
     "subtitle": "subtitles.nova3.pociones_pisoton"
+  },
+  "pociones_chispazo": {
+    "sounds": [
+      "nova3:pociones_chispazo"
+    ],
+    "subtitle": "subtitles.nova3.pociones_chispazo"
+  },
+  "pociones_interferencia": {
+    "sounds": [
+      "nova3:pociones_interferencia"
+    ],
+    "subtitle": "subtitles.nova3.pociones_interferencia"
   }
 }

@@ -48,6 +48,7 @@ final class Pasos {
         mapa();
         mapaRevision();
         PasosPociones.definir();
+        PasosPociones3.definir();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */

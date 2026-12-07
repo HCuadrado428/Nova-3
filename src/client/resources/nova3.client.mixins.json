@@ -22,7 +22,14 @@
 		"ParticulasPropiasMixin",
 		"SombraTamanoMixin",
 		"TamanoDibujoMixin",
-		"PlanoCercanoMixin"
+		"PlanoCercanoMixin",
+		"ControlesPocionesMixin",
+		"PantallaPocionesMixin",
+		"PostChainAccessor",
+		"SombraPocionesMixin",
+		"TermicaColorMixin",
+		"TermicaMixin",
+		"VistaPocionesMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

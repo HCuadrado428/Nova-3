@@ -8,6 +8,7 @@ import com.nova3.pociones.Golpes;
 import com.nova3.pociones.Movimiento;
 import com.nova3.pociones.Pociones;
 import com.nova3.pociones.PocionNova;
+import com.nova3.pociones.Rarezas;
 import com.nova3.pociones.Tamanos;
 import com.nova3.pociones.TicPociones;
 import net.minecraft.nbt.CompoundTag;
@@ -80,7 +81,10 @@ public abstract class EntidadVivaPocionesMixin implements DatosPociones.Con {
 
     @Inject(method = "hurt", at = @At("RETURN"))
     private void nova3$trasGolpe(DamageSource fuente, float cantidad, CallbackInfoReturnable<Boolean> cir) {
-        if (cir.getReturnValueZ()) Golpes.trasGolpe((LivingEntity) (Object) this, fuente);
+        if (cir.getReturnValueZ()) {
+            Golpes.trasGolpe((LivingEntity) (Object) this, fuente);
+            Rarezas.trasGolpe((LivingEntity) (Object) this, cantidad);
+        }
     }
 
     @Inject(method = "causeFallDamage", at = @At("HEAD"), cancellable = true)
