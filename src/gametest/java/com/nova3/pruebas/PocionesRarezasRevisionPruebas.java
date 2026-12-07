@@ -268,15 +268,22 @@ public class PocionesRarezasRevisionPruebas implements FabricGameTest {
         ServerPlayer ana = jugador(h, "tope_sedante_ana", 1.5D, 2.0D, 1.5D);
         int max = Config.SERVIDOR.entero(Pociones.MAX_SEDANTE) * 20;
         comprobar(max > 0, "no hay tope de duración del sedante");
-        // como lo pondría /effect: flojo largo y, encima, fuerte infinito
-        ana.addEffect(new MobEffectInstance(Pociones.SEDANTE.efecto, 300, 0));
-        ana.addEffect(new MobEffectInstance(Pociones.SEDANTE.efecto, -1, 1));
+        // como lo pondría /effect: flojo infinito y, encima, fuerte larguísimo (el flojo queda escondido debajo)
+        ana.addEffect(new MobEffectInstance(Pociones.SEDANTE.efecto, -1, 0));
+        ana.addEffect(new MobEffectInstance(Pociones.SEDANTE.efecto, 1000000, 1));
+        comprobar(ana.getEffect(Pociones.SEDANTE.efecto).save(new CompoundTag()).contains("HiddenEffect"), "el juego no esconde el flojo (la prueba no vale)");
         TicPociones.tic(ana);
         MobEffectInstance s = ana.getEffect(Pociones.SEDANTE.efecto);
         comprobar(s != null && !s.isInfiniteDuration() && s.getDuration() <= max && s.getAmplifier() == 1, "el sedante no tiene tope: " + s);
         comprobar(s.save(new CompoundTag()).contains("HiddenEffect"), "al recortarlo se pierde el sedante flojo de debajo");
+        ana.removeAllEffects();
+        ana.addEffect(new MobEffectInstance(Pociones.SEDANTE.efecto, -1, 1));
+        TicPociones.tic(ana);
+        MobEffectInstance inf = ana.getEffect(Pociones.SEDANTE.efecto);
+        comprobar(inf != null && !inf.isInfiniteDuration() && inf.getDuration() <= max, "el sedante infinito no tiene tope: " + inf);
+        ana.removeAllEffects();
         // lo mismo con la térmica
-        ana.addEffect(new MobEffectInstance(Pociones.VISION_TERMICA.efecto, 200, 0));
+        ana.addEffect(new MobEffectInstance(Pociones.VISION_TERMICA.efecto, -1, 0));
         ana.addEffect(new MobEffectInstance(Pociones.VISION_TERMICA.efecto, 1000000, 1));
         TicPociones.tic(ana);
         MobEffectInstance t = ana.getEffect(Pociones.VISION_TERMICA.efecto);
