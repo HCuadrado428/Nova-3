@@ -1,9 +1,5 @@
 package com.nova3.client.movil.fotos;
 
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.nova3.Nova3;
 import com.nova3.client.movil.red.SubidasCliente;
 import com.nova3.movil.fotos.Fotos;
@@ -13,14 +9,7 @@ import com.nova3.movil.fotos.VideoArchivo;
 import com.nova3.movil.fotos.Videos;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL15;
-import org.lwjgl.opengl.GL21;
-import org.lwjgl.opengl.GL30;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -78,13 +67,8 @@ public final class GrabadoraCliente {
     private static boolean grabando, guardando;
     private static long inicioNs;
     private static int ultimoHueco, ancho, alto, maxMs, presupuesto, limiteBytes;
-    private static TextureTarget destino;
-    /** El framebuffer por el que se lee la pantalla, y la textura que lleva puesta. */
-    private static int lector, lectorTextura = -1;
-    private static final int[] PBO = new int[BUFERES], PBO_TIEMPO = new int[BUFERES];
-    private static final long[] PBO_FOTOGRAMA = new long[BUFERES];
-    private static final boolean[] PBO_LLENO = new boolean[BUFERES];
-    private static final Filtro[] PBO_FILTRO = new Filtro[BUFERES];
+    /** La lectura de la pantalla sin parar el juego (la misma que usa la cámara de atrás de las videollamadas). */
+    private static final CapturaGpu CAPTURA = new CapturaGpu(BUFERES, ESPERA_FOTOGRAMAS);
     private static long fotogramas;
     private static int generacion;
     private static final TreeMap<Integer, byte[]> HECHOS = new TreeMap<>();
@@ -145,20 +129,8 @@ public final class GrabadoraCliente {
         double f = Math.min(1.0D, Math.min((double) ANCHO_MAX / vw, (double) ALTO_MAX / vh));
         int w = Math.max(Imagenes.MIN_LADO, (int) Math.round(vw * f)), h = Math.max(Imagenes.MIN_LADO, (int) Math.round(vh * f));
         try {
-            if (destino == null || destino.width != w || destino.height != h) {
-                if (destino != null) destino.destroyBuffers();
-                destino = null;
-                destino = new TextureTarget(w, h, false, Minecraft.ON_OSX);
-            }
-            for (int k = 0; k < BUFERES; k++) {
-                if (PBO[k] == 0) PBO[k] = GL15.glGenBuffers();
-                GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, PBO[k]);
-                GL15.glBufferData(GL21.GL_PIXEL_PACK_BUFFER, (long) w * h * 4, GL15.GL_STREAM_READ);
-                PBO_LLENO[k] = false;
-            }
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
+            CAPTURA.preparar(w, h);
         } catch (RuntimeException e) {
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
             liberar();
             Nova3.LOG.error("[Vídeo] No se puede preparar la grabación", e);
             CamaraCliente.avisar("movil.nova3.camara.error", true);
@@ -199,6 +171,7 @@ public final class GrabadoraCliente {
     static void fotograma(int[] visor) {
         if (!grabando) return;
         fotogramas++;
+        CAPTURA.nuevoFotograma();
         long t0 = System.nanoTime();
         if (inicioNs == 0) inicioNs = t0;
         recoger(false);
@@ -215,16 +188,13 @@ public final class GrabadoraCliente {
             parar();
             return;
         }
-        int libre = -1;
-        for (int k = 0; k < BUFERES && libre < 0; k++)
-            if (!PBO_LLENO[k]) libre = k;
-        if (libre < 0 || PENDIENTES.get() >= MAX_PENDIENTES) {
+        if (!CAPTURA.hayLibre() || PENDIENTES.get() >= MAX_PENDIENTES) {
             // el ordenador no da para más: este hueco se queda sin imagen (la anterior dura más)
             saltados++;
             return;
         }
         long c0 = System.nanoTime();
-        if (copiar(libre, visor, hueco * MS)) {
+        if (CAPTURA.copiar(visor, hueco * MS, CamaraCliente.filtro)) {
             ultimoHueco = hueco;
             double t = (System.nanoTime() - c0) / 1e6;
             copias++;
@@ -233,83 +203,14 @@ public final class GrabadoraCliente {
         }
     }
 
-    /** Copia el visor (reducido) al búfer {@code k}, sin esperar a la tarjeta gráfica. @return si se ha podido */
-    private static boolean copiar(int k, int[] visor, int tiempo) {
-        Minecraft mc = Minecraft.getInstance();
-        RenderTarget main = mc.getMainRenderTarget();
-        int H = main.height;
-        int x0 = Math.max(0, visor[0]), y0 = Math.max(0, visor[1]), x1 = Math.min(main.width, visor[2]), y1 = Math.min(H, visor[3]);
-        if (x1 - x0 < Imagenes.MIN_LADO || y1 - y0 < Imagenes.MIN_LADO) return false;
-        // la copia respeta el recorte (scissor): se quita (en Miscelánea, con él puesto salía negra). Esto se llama al
-        // empezar a dibujar la pantalla del móvil, donde nadie lo tiene puesto, así que se quita con el estado que lleva
-        // el juego (sin preguntar a la tarjeta) y no hace falta volver a ponerlo
-        RenderSystem.disableScissor();
-        try {
-            // se lee por un framebuffer propio con la textura de la pantalla: siempre su primer adjunto de color, aunque
-            // un pack de shaders deje la pantalla leyendo de otro, y sin preguntar ni cambiar nada de la pantalla
-            int textura = main.getColorTextureId();
-            if (lector == 0) lector = GL30.glGenFramebuffers();
-            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, lector);
-            if (lectorTextura != textura) {
-                GL30.glFramebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, textura, 0);
-                lectorTextura = textura;
-            }
-            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, destino.frameBufferId);
-            // en la tarjeta gráfica, la y va de abajo arriba
-            GlStateManager._glBlitFrameBuffer(x0, H - y1, x1, H - y0, 0, 0, ancho, alto, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
-            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, destino.frameBufferId);
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, PBO[k]);
-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
-            GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, 0);
-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, 0);
-            GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, 0);
-            GL11.glReadPixels(0, 0, ancho, alto, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 0L);
-        } finally {
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
-            main.bindWrite(false);
-        }
-        PBO_LLENO[k] = true;
-        PBO_TIEMPO[k] = tiempo;
-        PBO_FOTOGRAMA[k] = fotogramas;
-        PBO_FILTRO[k] = CamaraCliente.filtro;
-        return true;
-    }
-
-    /** Lee los búferes que ya están (o todos, al parar) y manda sus fotogramas a comprimir, en orden. */
+    /** Lee las copias que ya están (o todas, al parar) y manda sus fotogramas a comprimir, en orden. */
     private static void recoger(boolean todos) {
-        while (true) {
-            int k = -1;
-            for (int i = 0; i < BUFERES; i++)
-                if (PBO_LLENO[i] && (todos || fotogramas - PBO_FOTOGRAMA[i] >= ESPERA_FOTOGRAMAS) && (k < 0 || PBO_TIEMPO[i] < PBO_TIEMPO[k])) k = i;
-            if (k < 0) return;
-            long t0 = System.nanoTime();
-            int[] px = null;
-            try {
-                GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, PBO[k]);
-                ByteBuffer b = GL15.glMapBuffer(GL21.GL_PIXEL_PACK_BUFFER, GL15.GL_READ_ONLY);
-                if (b != null) {
-                    // RGBA en bytes: leído como enteros «little endian», cada uno es 0xAABBGGRR; y las filas, de abajo arriba
-                    IntBuffer ib = b.order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
-                    px = new int[ancho * alto];
-                    for (int y = 0; y < alto; y++) {
-                        ib.position((alto - 1 - y) * ancho);
-                        ib.get(px, y * ancho, ancho);
-                    }
-                    GL15.glUnmapBuffer(GL21.GL_PIXEL_PACK_BUFFER);
-                }
-            } catch (RuntimeException e) {
-                Nova3.LOG.warn("[Vídeo] No se ha podido leer un fotograma", e);
-                px = null;
-            } finally {
-                GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
-            }
-            PBO_LLENO[k] = false;
-            double t = (System.nanoTime() - t0) / 1e6;
+        CAPTURA.recoger(todos, (px, tiempo, filtro, ms) -> {
             lecturas++;
-            lecturaTotal += t;
-            lecturaMax = Math.max(lecturaMax, t);
-            if (px != null) comprimir(px, PBO_TIEMPO[k], PBO_FILTRO[k]);
-        }
+            lecturaTotal += ms;
+            lecturaMax = Math.max(lecturaMax, ms);
+            comprimir(px, tiempo, (Filtro) filtro);
+        });
     }
 
     /** Filtro y JPEG, fuera del hilo del juego. */
@@ -318,11 +219,7 @@ public final class GrabadoraCliente {
         int gen = generacion, w = ancho, h = alto, tope = presupuesto;
         FONDO.execute(() -> {
             try {
-                int[] px = new int[abgr.length];
-                for (int i = 0; i < px.length; i++) {
-                    int c = abgr[i];
-                    px[i] = ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
-                }
+                int[] px = CapturaGpu.aRgb(abgr);
                 filtro.aplicar(px, w, h);
                 byte[] jpeg = Imagenes.jpegQueQuepa(Imagenes.deEnteros(px, w, h), CALIDAD, tope);
                 int[] m = CamaraCliente.medir(px);
@@ -454,23 +351,11 @@ public final class GrabadoraCliente {
 
     /** Suelta lo de la tarjeta gráfica (búferes de lectura, la imagen pequeña y el framebuffer de leer). En el hilo del juego. */
     static void liberar() {
-        for (int k = 0; k < BUFERES; k++) {
-            if (PBO[k] != 0) GL15.glDeleteBuffers(PBO[k]);
-            PBO[k] = 0;
-            PBO_LLENO[k] = false;
-        }
-        if (destino != null) destino.destroyBuffers();
-        destino = null;
-        if (lector != 0) GL30.glDeleteFramebuffers(lector);
-        lector = 0;
-        lectorTextura = -1;
+        CAPTURA.liberar();
     }
 
     /** Si tiene algo puesto en la tarjeta gráfica (para la prueba en el juego). */
     public static boolean tieneRecursos() {
-        if (destino != null || lector != 0) return true;
-        for (int p : PBO)
-            if (p != 0) return true;
-        return false;
+        return CAPTURA.tieneRecursos();
     }
 }

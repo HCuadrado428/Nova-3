@@ -70,6 +70,7 @@ public final class Movil {
         Agenda.registrar();
         Chats.registrar();
         Fotos.registrar();
+        com.nova3.movil.llamadas.Llamadas.registrar();
     }
 
     /** Si el jugador lleva un móvil encima: en el inventario o en la mano secundaria. */

@@ -66,5 +66,23 @@
       "nova3:pociones_pisoton"
     ],
     "subtitle": "subtitles.nova3.pociones_pisoton"
+  },
+  "movil_tono": {
+    "sounds": [
+      "nova3:movil_tono"
+    ],
+    "subtitle": "subtitles.nova3.movil_tono"
+  },
+  "movil_espera": {
+    "sounds": [
+      "nova3:movil_espera"
+    ],
+    "subtitle": "subtitles.nova3.movil_espera"
+  },
+  "movil_colgar": {
+    "sounds": [
+      "nova3:movil_colgar"
+    ],
+    "subtitle": "subtitles.nova3.movil_colgar"
   }
 }

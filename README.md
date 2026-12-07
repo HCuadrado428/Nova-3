@@ -44,6 +44,7 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Linterna** | Alumbra el mundo donde miras, y lo ve todo el mundo. Se apaga si te quedas sin móvil, mueres o sales |
 | **Ajustes** | Fondo de pantalla |
 | **Agenda** | Sale sola: todo el que lleva un móvil en el inventario, conectado o no. Tocar a alguien abre su chat |
+| **Teléfono** | Llamadas y videollamadas a tu agenda o a un grupo de chat, con historial (mira «Llamadas y videollamadas») |
 | **Chats** | Mensajes entre dos y grupos (crearlos, salirse y, quien lo creó, añadir y quitar gente). Avisa con sonido, un cartel y el número de sin leer en el icono |
 | **Banco** | Tu saldo, tus movimientos y Bizum a cualquiera de tu agenda (mira «Banco, Bizum y cajero») |
 | **Cámara** | Fotos y vídeos cortos del mundo con filtros, zoom y selfie (mira «Cámara y galería») |
@@ -51,8 +52,7 @@ amatista, y la carcasa se tiñe poniéndolo con un tinte en la mesa de crafteo.
 | **Minegram** | La red social del servidor: publicar fotos con pie, me gusta, comentarios, perfiles, seguir, buscar y avisos (mira «Minegram») |
 | **Mapa** | Lo que has explorado, tus puntos guardados, compartir tu ubicación y un GPS (mira «Mapa y GPS») |
 
-La alarma y el fondo se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo). Las llamadas y videollamadas
-irán llegando.
+La alarma, el fondo y el historial de llamadas se guardan en el servidor (`data/nova3_movil.dat`, dentro del mundo).
 
 Los chats y la agenda se guardan también en el servidor, en su propio archivo (`data/nova3_chats.dat`). Quien no lleva
 móvil no sale en la agenda; quien sale del servidor con el móvil encima sigue saliendo como «desconectado» y se le
@@ -122,6 +122,52 @@ escribir hasta que lo recupere. Si alguno de estos archivos no se pudiera leer a
   sin cargarlo entero (3 archivos en cola por jugador, 48 entre todos, 64 MB cada uno como mucho). Lo de cada jugador sale
   por turnos (una miniatura no espera detrás de un vídeo) y, si se da con qué, cada 8 trozos se vuelve a mirar si aún
   puede recibirlo (si no, se corta y se avisa).
+
+## Llamadas y videollamadas
+
+La app **Teléfono** tiene dos pestañas: **Recientes** (perdidas en rojo, hechas y recibidas, con lo que duraron; tocar
+una devuelve la llamada igual que fue) y **Contactos** (tu agenda, con un botón de llamar y otro de videollamada). En
+la cabecera de un chat (entre dos o de grupo) también hay un teléfono.
+
+- **Te llaman**: suena el tono (solo lo oyes tú) y, con el móvil guardado, sale un cartel arriba: **K** la coge y
+  **Mayús+K** la rechaza, sin abrir el móvil (la tecla se cambia en Controles → Nova 3; es la K para no chocar con la N
+  de Simple Voice Chat). Con el móvil abierto sale la pantalla de la llamada. A los 30 segundos sin cogerla queda como
+  **perdida**: en el historial (con un número sobre el icono hasta que lo miras) y, si es entre dos y ya teníais chat,
+  en vuestro chat. Si estás en otra, a quien llama le sale **Ocupado** (y a ti solo te queda una perdida suya, aunque
+  insista).
+- **Hablando**: con el móvil guardado, una pastilla arriba con quién y cuánto lleva (**K** cuelga). En la pantalla:
+  silenciar el micro, poner la cámara y colgar. Morir no corta la llamada; salir del servidor o quedarte sin móvil, sí.
+- **La voz va por Simple Voice Chat** (mod aparte, en el servidor y en los clientes; recomendada la última para 1.20.1):
+  lo que dices le llega a los de la llamada **a cualquier distancia y en cualquier dimensión**, sin posición, además de
+  oírte como siempre quien esté cerca. Si estáis al lado no se os oye doble. **Sin Simple Voice Chat el mod funciona
+  igual**, pero la llamada no lleva sonido (solo vídeo): la pantalla lo avisa, y también si alguien de la llamada no
+  tiene el chat de voz puesto.
+- **Videollamada**: con la **cámara de delante** (la que sale al encender la cámara) al otro se le dibuja en tu móvil
+  con su piel, de cara y con lo que lleva en la cabeza, moviendo la cabeza como la mueve él y con el color de su cielo
+  detrás: nítido y sin tirones, porque por la red solo va hacia dónde mira y si habla. Con la **de atrás** se ve lo que
+  ve él, como un vídeo de verdad (unas 8 imágenes por segundo, de 160×213 a 240×320 según lo que dé el servidor); si se
+  pierde una imagen se queda la anterior, nunca en negro. Tu imagen sale pequeña arriba a la derecha (con la de atrás,
+  es un hueco por el que ves el mundo, sin HUD ni mano). Botones: micro, cámara, colgar, cambiar de cámara y pantalla
+  completa (tocar la pantalla devuelve los botones).
+- **De grupo**: desde un chat de grupo, suena a los que estén conectados, con móvil y libres, hasta 6 contándote a ti.
+  Se oyen todos; en vídeo, en mosaico. Si alguien cuelga, los demás siguen. Quien sale del grupo (o al que quitan) sale
+  al momento de la llamada. Si sois muchos con la cámara de atrás, el vídeo baja de imágenes por segundo y luego de
+  tamaño antes que dejar de verse; si aun así no llega imagen, sale «Sin imagen».
+- **Contra el spam**: después de colgar o rechazar, quien llamó espera 5 segundos para volver a llamar a esa persona (o
+  grupo), el doble con cada una seguida que no se coge (hasta 2 minutos); cada uno puede intentar como mucho
+  `movil.llamadas.por_minuto` llamadas por minuto (6); y en un chat no se escribe más de una «Llamada perdida» por minuto.
+  A quien lo intenta antes le sale «Espera un poco».
+- **Vanish y moderación**: a un admin en vanish no se le puede llamar (sale «No disponible», igual que a un
+  desconectado) salvo que tenga un chat contigo; él sí puede llamar. No le suenan las llamadas de grupo ni sale en
+  ellas (salvo que llame él), su tono no se oye alrededor y su cámara de delante enseña un cielo neutro (ni dimensión
+  ni bioma). Una llamada perdida no abre un chat que no existía. Para admins, cada llamada queda en el registro del
+  servidor con `[Moderación]`: quién llamó a quién y cuánto duró, nunca lo que se dijo ni se vio.
+- **Para admins**: el servidor decide quién está en cada llamada y solo reenvía voz y vídeo a los de esa llamada. El
+  vídeo de la cámara de atrás pasa por el servidor con tope: `movil.llamadas.kbps_video` (640 kbps por llamada, sumando
+  lo que sale hacia todos) y `movil.llamadas.kbps_total` (8192 kbps entre todas); lo que no cabe se tira y se sigue
+  viendo la imagen anterior. Cada imagen se mira antes de reenviarla (que sea un JPEG, que no pase de 24 KB ni de
+  320 px de lado, y 10 por segundo como mucho por persona), y a quien tiene la conexión atascada no se le manda. Las llamadas van en memoria: si el servidor se reinicia,
+  se cortan.
 
 ## Minegram
 
@@ -386,6 +432,9 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
   borran las de un jugador al arrancar (`movil.fotos.dias_sin_entrar`, 0 = nunca).
 - El mapa: puntos por jugador (`movil.mapa.puntos_por_jugador`, 50), cada cuántos segundos se manda la ubicación
   compartida (`movil.mapa.segundos_ubicacion`, 3) y si se puede compartir (`movil.mapa.compartir_ubicacion`, true).
+- Las llamadas: el interruptor de la app (`movil.llamadas.activa`), gente en una de grupo (`movil.llamadas.max_grupo`,
+  6), vídeo por llamada y en total (`movil.llamadas.kbps_video`, 640; `movil.llamadas.kbps_total`, 8192) y segundos de
+  tono antes de darla por perdida (`movil.llamadas.segundos_tono`, 30).
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).

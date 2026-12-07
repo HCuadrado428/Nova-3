@@ -191,9 +191,10 @@ public class MovilScreen extends Screen {
             Ui.rect(g, 0, 0, SW, Vista.ARRIBA, Ui.CABECERA);
             Ui.rect(g, 0, Vista.ARRIBA - 1, SW, 1, Ui.LINEA);
             Ui.glifo(g, Ui.G_ATRAS, 5, Vista.ESTADO + 4, Ui.TEXTO);
-            int boton = v.glifoCabecera();
-            Ui.texto(g, Ui.cortar(titulo.getString(), SW - (boton >= 0 ? 42 : 26)), 19, Vista.ESTADO + 5, Ui.TEXTO);
+            int boton = v.glifoCabecera(), boton2 = boton >= 0 ? v.glifoCabecera2() : -1;
+            Ui.texto(g, Ui.cortar(titulo.getString(), SW - (boton2 >= 0 ? 56 : boton >= 0 ? 42 : 26)), 19, Vista.ESTADO + 5, Ui.TEXTO);
             if (boton >= 0) Ui.glifo(g, boton, SW - 16, Vista.ESTADO + 5, Ui.TEXTO);
+            if (boton2 >= 0) Ui.glifo(g, boton2, SW - 30, Vista.ESTADO + 5, Ui.TEXTO);
         }
         barraDeEstado(g);
         // la barra para volver al inicio
@@ -257,6 +258,9 @@ public class MovilScreen extends Screen {
             } else if (mx >= SW - 22 && my >= Vista.ESTADO && v.glifoCabecera() >= 0) {
                 Ui.clic();
                 v.clicCabecera();
+            } else if (mx >= SW - 36 && my >= Vista.ESTADO && v.glifoCabecera() >= 0 && v.glifoCabecera2() >= 0) {
+                Ui.clic();
+                v.clicCabecera2();
             }
             return true;
         }
