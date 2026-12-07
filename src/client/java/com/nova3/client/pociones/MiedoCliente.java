@@ -99,10 +99,10 @@ public final class MiedoCliente {
     }
 
     private static void sonidoFalso(Minecraft mc, LocalPlayer yo) {
-        SoundEvent[] sonidos = {SoundEvents.ZOMBIE_AMBIENT, SoundEvents.SKELETON_AMBIENT, SoundEvents.CREEPER_PRIMED, SoundEvents.SPIDER_AMBIENT,
+        SoundEvent[] lista = {SoundEvents.ZOMBIE_AMBIENT, SoundEvents.SKELETON_AMBIENT, SoundEvents.CREEPER_PRIMED, SoundEvents.SPIDER_AMBIENT,
                 SoundEvents.STONE_STEP, SoundEvents.GRAVEL_STEP, SoundEvents.WOODEN_DOOR_OPEN, SoundEvents.ENDERMAN_AMBIENT,
                 SoundEvents.WOODEN_DOOR_CLOSE};
-        SoundEvent s = sonidos[AZAR.nextInt(sonidos.length)];
+        SoundEvent s = lista[AZAR.nextInt(lista.length)];
         // casi siempre a la espalda
         double giro = Math.toRadians(yo.getYRot() + 180.0F + (AZAR.nextFloat() - 0.5F) * 140.0F);
         double d = 4.0D + AZAR.nextDouble() * 8.0D;
