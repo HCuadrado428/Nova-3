@@ -361,13 +361,14 @@ final class PasosPociones3 {
             ordenar(sp, "nova3 pocion quitar @s");
             ordenar(sp, "nova3 pocion dar @s sedante 60");
         }));
-        paso("445_sedante_dormido", 45, () -> {
+        sin("sedante_dormir", 40, () -> enServidor(sp -> {
+            ordenar(sp, "nova3 pocion quitar @s");
+            ordenar(sp, "nova3 pocion dar @s sedante 60 2");
+        }));
+        // con el HUD, pero sin el chat de los comandos delante
+        paso("445_sedante_dormido", 5, () -> {
             mc.options.hideGui = false;
             mc.gui.getChat().clearMessages(false);
-            enServidor(sp -> {
-                ordenar(sp, "nova3 pocion quitar @s");
-                ordenar(sp, "nova3 pocion dar @s sedante 60 2");
-            });
         });
         sin("dormido_comprobar", 2, () -> {
             comprobar("dormido no está tumbado: " + mc.player.getPose(), mc.player.getPose() == Pose.SLEEPING && Rarezas.dormido(mc.player));
