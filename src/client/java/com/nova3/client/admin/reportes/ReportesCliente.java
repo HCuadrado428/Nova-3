@@ -34,7 +34,8 @@ public final class ReportesCliente {
     /** Un reporte abierto en el panel, con todo. */
     public record Detalle(long n, int tipo, int estado, long cuando, UUID autor, String autorNombre, boolean autorAqui, UUID contra,
                           String contraNombre, boolean contraAqui, String texto, String foto, String dimension, int x, int y, int z,
-                          String atiende, String cerradoPor, boolean enVanish, long cerrado, String respuesta) {}
+                          String atiende, String cerradoPor, boolean enVanish, long cerrado, String respuesta,
+                          boolean fotoBorrada) {}
 
     /** Sube cada vez que llega algo: la vista lo mira para saber si tiene que rehacerse. */
     public static int version;
@@ -91,7 +92,11 @@ public final class ReportesCliente {
         PanelCliente.alRecibir(s, "reporte", b -> {
             Detalle antes = detalle;
             detalle = leer(b);
-            if (!detalle.foto().isEmpty()) FOTOS.add(detalle.foto());
+            if (!detalle.foto().isEmpty()) {
+                FOTOS.add(detalle.foto());
+                // al abrir un reporte, su foto se pide siempre al servidor (no de la caché), para que quede apuntado
+                if (antes == null || antes.n() != detalle.n()) FotosCliente.olvidarCopia(detalle.foto());
+            }
             if (antes != null && antes.n() == detalle.n() && antes.estado() != detalle.estado()) listaVieja = true;
             version++;
         });
@@ -120,12 +125,13 @@ public final class ReportesCliente {
         boolean enVanish = b.readBoolean();
         long cerrado = b.readLong();
         return new Detalle(n, tipo, estado, cuando, autor, autorNombre, autorAqui, contra, contraNombre, contraAqui, texto, foto, dimension,
-                x, y, z, atiende, cerradoPor, enVanish, cerrado, b.readUtf());
+                x, y, z, atiende, cerradoPor, enVanish, cerrado, b.readUtf(), b.readBoolean());
     }
 
-    /** Abre el panel en la sección Reportes con ese reporte. @return si se ha abierto */
+    /** Abre el panel en la sección Reportes con ese reporte (0: sin elegir ninguno). @return si se ha abierto */
     public static boolean abrir(long n) {
         if (!PanelCliente.abrir(Reportes.REPORTES)) return false;
+        if (n <= 0) return true;
         if (Minecraft.getInstance().screen instanceof PanelScreen p && p.vista() instanceof VistaReportes v) {
             v.abrirReporte(n);
             return true;

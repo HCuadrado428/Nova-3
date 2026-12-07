@@ -2,6 +2,7 @@ package com.nova3.admin.reportes;
 
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.nova3.Nova3;
 import com.nova3.admin.DatosAdmin;
 import com.nova3.admin.Panel;
 import com.nova3.admin.PanelRed;
@@ -11,7 +12,6 @@ import com.nova3.admin.Seccion;
 import com.nova3.admin.Secciones;
 import com.nova3.admin.Vanish;
 import com.nova3.admin.moderar.Moderacion;
-import com.nova3.admin.moderar.Moderar;
 import com.nova3.config.Config;
 import com.nova3.movil.AppMovil;
 import com.nova3.movil.Apps;
@@ -40,13 +40,19 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -66,7 +72,12 @@ import java.util.function.Predicate;
  * mensaje en el chat, solo para ellos, con sonido. Un clic en él ejecuta {@code /reportes <n>}, que vuelve a mirar el
  * permiso y abre el panel en ese reporte.
  *
- * <p>Todo queda en el registro de moderación con su autor: crear, atender, ir, responder y cerrar, reabrir.
+ * <p>Lo que hacen los admins queda en el registro de moderación con su autor: atender, ir allí, ir al jugador, responder y
+ * cerrar, reabrir, ver la foto. Crear un reporte lo hace un jugador: va solo al registro del servidor ({@link #registro})
+ * y al archivo de reportes, para que muchos reportes no echen de la cola ninguna acción de moderación.
+ *
+ * <p>El reportado nunca ve ni toca un reporte contra él, aunque sea op (si no hay otro op conectado, espera). Los avisos
+ * tienen un tope por minuto entre todos y hay un máximo de reportes sin cerrar en total.
  */
 public final class Reportes {
 
@@ -94,10 +105,13 @@ public final class Reportes {
     public static final String ABIERTOS_MAX = "reportes.abiertos_maximo", SEGUNDOS_ENTRE = "reportes.segundos_entre",
             POR_DIA = "reportes.por_dia", CERRADOS_MAX = "reportes.cerrados_maximo", AVISOS_MINUTO = "reportes.avisos_por_minuto",
             ABIERTOS_TOTAL = "reportes.abiertos_total";
-    public static java.util.function.Consumer<String> registro = linea -> com.nova3.Nova3.LOG.info(linea);
-    public static void repartirAvisos(MinecraftServer s) {}
-    public static void reiniciarAvisos() {}
 
+    /**
+     * Por dónde sale cada línea de los reportes en el registro del servidor ({@code [Reportes] ...}). Crear un reporte
+     * lo hace un jugador: va aquí y al archivo de reportes, no a la cola de acciones de moderación. Solo se cambia en
+     * las pruebas.
+     */
+    public static Consumer<String> registro = linea -> Nova3.LOG.info(linea);
     /** Quién está conectado (los avisos y el contador van a ellos). Solo se cambia en las pruebas. */
     public static Function<MinecraftServer, Collection<ServerPlayer>> conectados = s -> s.getPlayerList().getPlayers();
     /** Cómo le llega a un admin el aviso de un reporte nuevo: el mensaje en su chat y un sonido solo para él. */
@@ -112,12 +126,19 @@ public final class Reportes {
     private static final Map<UUID, Integer> CONTADO = new HashMap<>();
     /** Las fotos que cada admin ya tiene apuntadas como vistas, y cuándo: «admin/foto» → hora. */
     private static final Map<String, Long> FOTOS_VISTAS = new HashMap<>();
+    /** La hora de cada aviso mandado en el último minuto (entre todos los reportes, para el tope por minuto). */
+    private static final ArrayDeque<Long> AVISADOS = new ArrayDeque<>();
+    /** Los reportes que han llegado con el tope del minuto lleno: van juntos en un «N reportes nuevos». */
+    private static final List<Long> SIN_AVISAR = new ArrayList<>();
+    private static final long MINUTO_MS = 60_000L;
 
     public static void registrar() {
         Config.SERVIDOR.definirEntero(ABIERTOS_MAX, 3, 1, 50, "Reportes: cuántos reportes sin cerrar puede tener a la vez cada jugador.");
         Config.SERVIDOR.definirEntero(SEGUNDOS_ENTRE, 60, 0, 86400, "Reportes: cuántos segundos tienen que pasar entre dos reportes del mismo jugador.");
         Config.SERVIDOR.definirEntero(POR_DIA, 10, 1, 1000, "Reportes: cuántos reportes puede hacer cada jugador en 24 horas.");
-        Config.SERVIDOR.definirEntero(CERRADOS_MAX, 1000, 10, 100000, "Reportes: cuántos reportes cerrados se guardan. Al pasar de ahí se borran los más viejos (los abiertos, nunca).");
+        Config.SERVIDOR.definirEntero(CERRADOS_MAX, 1000, 10, 100000, "Reportes: cuántos reportes cerrados se guardan. Al pasar de ahí se borran los que se cerraron antes (los abiertos, nunca).");
+        Config.SERVIDOR.definirEntero(AVISOS_MINUTO, 6, 1, 1000, "Reportes: cuántos avisos de reportes nuevos les llegan a los admins por minuto, entre todos. Los que pasen se juntan en un «N reportes nuevos».");
+        Config.SERVIDOR.definirEntero(ABIERTOS_TOTAL, 200, 1, 100000, "Reportes: cuántos reportes sin cerrar puede haber en total. Al llegar, no se aceptan más hasta que se cierre alguno.");
 
         String a = APP.id();
         MovilRed.alRecibir(a, "crear", (j, b) -> {
@@ -143,13 +164,26 @@ public final class Reportes {
             else enviarReporte(j, r);
         });
         PanelRed.alRecibir(s, "pedir_foto", (j, b) -> pedirFoto(j, b.readUtf(Fotos.LARGO_ID), b.readBoolean()));
-        PanelRed.alRecibir(s, "atender", (j, b) -> { long n = b.readVarLong(); b.readBoolean(); atender(j, n); });
+        PanelRed.alRecibir(s, "atender", (j, b) -> atender(j, b.readVarLong(), b.readBoolean()));
         PanelRed.alRecibir(s, "ir_alli", (j, b) -> irAlli(j, b.readVarLong()));
         PanelRed.alRecibir(s, "ir_jugador", (j, b) -> irJugador(j, b.readVarLong()));
         PanelRed.alRecibir(s, "cerrar", (j, b) -> cerrar(j, b.readVarLong(), b.readUtf(MAX_TEXTO * 2)));
         PanelRed.alRecibir(s, "reabrir", (j, b) -> reabrir(j, b.readVarLong()));
 
-        Fotos.verTambien = Fotos.verTambien.or(Reportes::verFotoAdjunta);
+        // la foto adjunta: este enganche va ANTES que los demás (el de la sección Móvil, para un op), para que la lectura
+        // se apunte siempre con el número de reporte
+        BiPredicate<ServerPlayer, DatosFotos.Foto> verAntes = Fotos.verTambien;
+        Fotos.verTambien = (j, f) -> verFotoAdjunta(j, f) || verAntes.test(j, f);
+        // si el autor la borra de su galería con el reporte sin cerrar, el archivo se queda hasta cerrarlo
+        BiPredicate<MinecraftServer, String> conservarAntes = Fotos.conservarAlBorrar;
+        Fotos.conservarAlBorrar = (sv, id) -> alBorrarSuFoto(sv, id) | conservarAntes.test(sv, id);
+        Function<MinecraftServer, Collection<String>> conservadasAntes = Fotos.conservadas;
+        Fotos.conservadas = sv -> {
+            Set<String> ids = new HashSet<>(conservadasAntes.apply(sv));
+            for (Reporte r : DatosReportes.de(sv).todos())
+                if (r.fotoBorrada && !r.cerrado() && !r.foto.isEmpty()) ids.add(r.foto);
+            return ids;
+        };
         // con el móvil retenido o sin él, siempre queda una vía; y un congelado también puede pedir ayuda
         CommandRegistrationCallback.EVENT.register((despachador, contexto, entorno) -> {
             despachador.register(Commands.literal("ayuda")
@@ -161,6 +195,7 @@ public final class Reportes {
                             .executes(c -> ayuda(c.getSource(), StringArgumentType.getString(c, "texto")))));
             despachador.register(Commands.literal(REPORTES)
                     .requires(f -> f.getEntity() instanceof ServerPlayer j && Panel.puede(j, REPORTES))
+                    .executes(c -> abrirDesdeElChat(c.getSource(), 0))
                     .then(Commands.argument("n", LongArgumentType.longArg(1))
                             .executes(c -> abrirDesdeElChat(c.getSource(), LongArgumentType.getLong(c, "n")))));
         });
@@ -171,6 +206,7 @@ public final class Reportes {
             DatosReportes.cerrar();
             CONTADO.clear();
             FOTOS_VISTAS.clear();
+            reiniciarAvisos();
         });
         ServerPlayConnectionEvents.DISCONNECT.register((conexion, sv) -> {
             UUID id = conexion.player.getUUID();
@@ -178,7 +214,10 @@ public final class Reportes {
         });
         ServerTickEvents.END_SERVER_TICK.register(sv -> {
             DatosReportes.volcarSiToca(sv, Moderacion.disco);
-            if (sv.getTickCount() % 20 == 0) contadores(sv);
+            if (sv.getTickCount() % 20 == 0) {
+                contadores(sv);
+                repartirAvisos(sv);
+            }
         });
     }
 
@@ -196,9 +235,12 @@ public final class Reportes {
         return r.contra != null && (r.contraAdmin || esAdmin(s, r.contra));
     }
 
-    /** Si ese jugador puede ver ese reporte en el panel: tiene la sección y, si va contra un admin, es op. */
+    /**
+     * Si ese jugador puede ver ese reporte en el panel: tiene la sección, no es contra él (el reportado no lo ve nunca,
+     * aunque sea op) y, si va contra un admin, es op.
+     */
     public static boolean puedeVer(ServerPlayer j, Reporte r) {
-        if (j.server == null || !Panel.puede(j, REPORTES)) return false;
+        if (j.server == null || !Panel.puede(j, REPORTES) || j.getUUID().equals(r.contra)) return false;
         return Panel.esOp.test(j) || !soloOp(j.server, r);
     }
 
@@ -246,8 +288,13 @@ public final class Reportes {
             DatosFotos.Foto f = Fotos.idValido(foto) ? DatosFotos.de(s).foto(foto) : null;
             if (f == null || !f.dueno.equals(j.getUUID())) return Resultado.mal("foto");
         }
-        // los topes: sin cerrar a la vez, uno cada tanto y unos pocos al día
+        // los topes: sin cerrar en total, y de cada uno sin cerrar a la vez, uno cada tanto y unos pocos al día
         DatosReportes d = DatosReportes.de(s);
+        if (d.cuantos(r -> !r.cerrado()) >= Config.SERVIDOR.entero(ABIERTOS_TOTAL)) {
+            registro.accept("[Reportes] Rechazado uno de " + j.getGameProfile().getName() + ": ya hay " + Config.SERVIDOR.entero(ABIERTOS_TOTAL)
+                    + " sin cerrar (" + ABIERTOS_TOTAL + ")");
+            return Resultado.mal("lleno");
+        }
         UUID yo = j.getUUID();
         long ahora = Moderacion.ahora.getAsLong();
         if (d.cuantos(r -> r.autor.equals(yo) && !r.cerrado()) >= Config.SERVIDOR.entero(ABIERTOS_MAX)) return Resultado.mal("abiertos");
@@ -259,7 +306,9 @@ public final class Reportes {
 
         Reporte r = d.nuevo(ahora, yo, j.getGameProfile().getName(), tipo, contra, contraNombre, contra != null && esAdmin(s, contra), t, foto,
                 j.level().dimension().location().toString(), j.getBlockX(), j.getBlockY(), j.getBlockZ(), Config.SERVIDOR.entero(CERRADOS_MAX));
-        Moderacion.apuntar(s, j, "reporte_crear", contra, "#" + r.n + " " + TIPOS_TEXTO[tipo] + ": " + resumen(t, 120) + (foto.isEmpty() ? "" : " [foto " + foto + "]"));
+        // lo hace un jugador: al registro del servidor y al archivo de reportes, no a la cola de moderación
+        registro.accept("[Reportes] " + j.getGameProfile().getName() + ": reporte_crear" + (contra == null ? "" : " → " + contraNombre)
+                + " (#" + r.n + " " + TIPOS_TEXTO[tipo] + ": " + resumen(t, 120) + (foto.isEmpty() ? "" : " [foto " + foto + "]") + ")");
         avisar(s, r);
         contadores(s);
         return new Resultado("", r);
@@ -301,7 +350,7 @@ public final class Reportes {
 
     /** El mensaje que reciben los admins: «[Reportes] Nuevo #3 de Ana (Jugador → Beto): «…»», con clic para abrirlo. */
     static Component mensajeAviso(Reporte r) {
-        Component tipo = Component.translatable("reportes.nova3.tipo." + r.tipo);
+        Component tipo = Component.translatable("reportes.nova3.tipo." + Reporte.tipoMostrado(r.tipo));
         Component sobre = r.contra == null ? tipo : Component.translatable("reportes.nova3.aviso.contra", tipo, r.contraNombre);
         return Component.translatable("reportes.nova3.aviso", r.n, r.autorNombre, sobre, resumen(r.texto, 60))
                 .withStyle(ChatFormatting.GOLD)
@@ -309,20 +358,86 @@ public final class Reportes {
                         .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.translatable("reportes.nova3.aviso.abrir"))));
     }
 
-    /** Avisa de un reporte nuevo a los admins conectados que pueden verlo (también a los que están en vanish). */
+    /**
+     * Avisa de un reporte nuevo a los admins conectados que pueden verlo (también a los que están en vanish), si no se
+     * ha llegado al tope de avisos del minuto entre todos; si se ha llegado, se queda para un «N reportes nuevos»
+     * ({@link #repartirAvisos}). Si no hay nadie conectado que pueda verlo, lo dice el registro del servidor: espera.
+     */
     static void avisar(MinecraftServer s, Reporte r) {
-        Component m = mensajeAviso(r);
+        List<ServerPlayer> quienes = new ArrayList<>();
         for (ServerPlayer p : conectados.apply(s))
-            if (!p.getUUID().equals(r.autor) && puedeVer(p, r)) avisoSalida.accept(p, m);
+            if (!p.getUUID().equals(r.autor) && puedeVer(p, r)) quienes.add(p);
+        if (quienes.isEmpty()) {
+            boolean soloOp = soloOp(s, r);
+            registro.accept("[Reportes] #" + r.n + (r.contra == null ? "" : " va contra " + r.contraNombre + (soloOp ? ", que es admin: solo lo ven otros op," : ","))
+                    + " no hay nadie conectado que pueda verlo; espera");
+            return;
+        }
+        long ahora = Moderacion.ahora.getAsLong();
+        olvidarAvisosViejos(ahora);
+        if (AVISADOS.size() >= Config.SERVIDOR.entero(AVISOS_MINUTO)) {
+            SIN_AVISAR.add(r.n);
+            return;
+        }
+        AVISADOS.addLast(ahora);
+        Component m = mensajeAviso(r);
+        for (ServerPlayer p : quienes) avisoSalida.accept(p, m);
     }
 
-    /** {@code /reportes <n>} (el clic del aviso): mira de nuevo el permiso y, si puede verlo, abre su panel en ese reporte. */
+    private static void olvidarAvisosViejos(long ahora) {
+        while (!AVISADOS.isEmpty() && (ahora - AVISADOS.peekFirst() >= MINUTO_MS || AVISADOS.peekFirst() > ahora)) AVISADOS.pollFirst();
+    }
+
+    /**
+     * Si hay reportes que llegaron con el tope del minuto lleno y ya hay sitio, manda a cada admin un «N reportes
+     * nuevos» con los que él puede ver (y siguen sin cerrar). Cada segundo.
+     */
+    public static void repartirAvisos(MinecraftServer s) {
+        if (SIN_AVISAR.isEmpty()) return;
+        long ahora = Moderacion.ahora.getAsLong();
+        olvidarAvisosViejos(ahora);
+        if (AVISADOS.size() >= Config.SERVIDOR.entero(AVISOS_MINUTO)) return;
+        DatosReportes d = DatosReportes.de(s);
+        List<Reporte> cuales = new ArrayList<>();
+        for (long n : SIN_AVISAR) {
+            Reporte r = d.reporte(n);
+            if (r != null && !r.cerrado()) cuales.add(r);
+        }
+        SIN_AVISAR.clear();
+        if (cuales.isEmpty()) return;
+        AVISADOS.addLast(ahora);
+        for (ServerPlayer p : conectados.apply(s)) {
+            int c = 0;
+            for (Reporte r : cuales)
+                if (!p.getUUID().equals(r.autor) && puedeVer(p, r)) c++;
+            if (c > 0) avisoSalida.accept(p, mensajeVarios(c));
+        }
+    }
+
+    /** «[Reportes] 4 reportes nuevos», con clic para abrir el panel en la sección. */
+    static Component mensajeVarios(int cuantos) {
+        return Component.translatable("reportes.nova3.aviso.varios", cuantos)
+                .withStyle(ChatFormatting.GOLD)
+                .withStyle(st -> st.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/" + REPORTES))
+                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.translatable("reportes.nova3.aviso.abrir"))));
+    }
+
+    /** Olvida los avisos del último minuto y los que esperaban (al parar; en las pruebas). */
+    public static void reiniciarAvisos() {
+        AVISADOS.clear();
+        SIN_AVISAR.clear();
+    }
+
+    /**
+     * {@code /reportes <n>} (el clic del aviso): mira de nuevo el permiso y, si puede verlo, abre su panel en ese
+     * reporte. Con {@code n} 0 ({@code /reportes}, el clic de «N reportes nuevos»), en la sección.
+     */
     static int abrirDesdeElChat(CommandSourceStack fuente, long n) {
         if (!(fuente.getEntity() instanceof ServerPlayer j) || !Panel.puede(j, REPORTES)) {
             fuente.sendFailure(Component.translatable("reportes.nova3.no_puedes"));
             return 0;
         }
-        if (visible(j, n) == null) {
+        if (n > 0 && visible(j, n) == null) {
             fuente.sendFailure(Component.translatable("panel.nova3.reportes.no_hay"));
             return 0;
         }
@@ -409,21 +524,45 @@ public final class Reportes {
             b.writeBoolean(r.enVanish);
             b.writeLong(r.cerrado);
             b.writeUtf(r.respuesta);
+            b.writeBoolean(r.fotoBorrada);
         });
     }
 
-    /** Ese admin se queda el reporte: pasa a «atendiendo» y a su nombre. @return si se ha hecho */
+    /** Ese admin se queda el reporte (sin quitárselo a otro). @return si se ha hecho */
     public static boolean atender(ServerPlayer j, long n) {
+        return atender(j, n, false);
+    }
+
+    /**
+     * Ese admin se queda el reporte: pasa a «atendiendo» y a su nombre. Si ya lo atiende otro admin, solo con
+     * {@code quitar} (la vista lo pregunta antes), y al otro le llega un aviso de que se lo han quitado.
+     *
+     * @return si se ha hecho
+     */
+    public static boolean atender(ServerPlayer j, long n, boolean quitar) {
         Reporte r = visible(j, n);
         if (r == null || r.cerrado()) {
             aviso(j, "panel.nova3.reportes.no_hay");
+            return false;
+        }
+        UUID antes = r.atiende;
+        String antesNombre = r.atiendeNombre;
+        boolean deOtro = antes != null && !antes.equals(j.getUUID());
+        if (deOtro && !quitar) {
+            aviso(j, "panel.nova3.reportes.ya_atiende");
+            enviarReporte(j, r);
             return false;
         }
         r.estado = Reporte.ATENDIENDO;
         r.atiende = j.getUUID();
         r.atiendeNombre = j.getGameProfile().getName();
         DatosReportes.de(j.server).cambiado();
-        Moderacion.apuntar(j.server, j, "reporte_atender", r.autor, "#" + n);
+        Moderacion.apuntar(j.server, j, "reporte_atender", r.autor, "#" + n + (deOtro ? " (se lo quita a " + antesNombre + ")" : ""));
+        if (deOtro) {
+            ServerPlayer otro = Agenda.conectado(antes);
+            if (otro != null)
+                mensajeSalida.accept(otro, Component.translatable("reportes.nova3.quitado", j.getGameProfile().getName(), n).withStyle(ChatFormatting.GOLD));
+        }
         alCambiar(j, r);
         return true;
     }
@@ -473,6 +612,11 @@ public final class Reportes {
         }
         aviso(j, "panel.nova3.reportes.cerrado");
         alCambiar(j, r);
+        // si el autor había borrado la foto, ahora sí se va (si no la lleva otro reporte sin cerrar)
+        if (r.fotoBorrada && d.cuantos(x -> !x.cerrado() && x.foto.equals(r.foto)) == 0) {
+            Fotos.borrarConservada(s, r.foto);
+            registro.accept("[Reportes] #" + n + " cerrado: se borra la foto " + r.foto + ", que su autor había borrado");
+        }
         d.recortar(Config.SERVIDOR.entero(CERRADOS_MAX));
         return true;
     }
@@ -508,7 +652,7 @@ public final class Reportes {
     /** Lleva al admin a donde estaba el autor al hacer el reporte. @return si se ha hecho */
     public static boolean irAlli(ServerPlayer j, long n) {
         Reporte r = visible(j, n);
-        if (r == null || Moderacion.congelado(j)) {
+        if (r == null) {
             aviso(j, "panel.nova3.reportes.no_hay");
             return false;
         }
@@ -524,31 +668,44 @@ public final class Reportes {
         return true;
     }
 
-    /** Lleva al admin al lado del autor del reporte, si está conectado (con las reglas de «Ir» de Moderar). @return si se ha hecho */
+    /**
+     * Lleva al admin al lado del autor del reporte, si está conectado (y el admin puede verlo conectado). Como «Ir» de
+     * Moderar, quien no es op no va al lado de un op; pero con su propio aviso y apuntado como cosa de Reportes, con el
+     * número. @return si se ha hecho
+     */
     public static boolean irJugador(ServerPlayer j, long n) {
         Reporte r = visible(j, n);
         if (r == null) {
             aviso(j, "panel.nova3.reportes.no_hay");
             return false;
         }
-        if (Agenda.conectado(r.autor) == null || !Agenda.seVeConectado(j, r.autor)) {
-            aviso(j, "panel.nova3.moderar.no_conectado");
+        ServerPlayer autor = Agenda.conectado(r.autor);
+        if (autor == null || !Agenda.seVeConectado(j, r.autor)) {
+            aviso(j, "panel.nova3.reportes.no_conectado");
             return false;
         }
-        if (!Moderar.ir(j, r.autor, false)) {
-            aviso(j, "panel.nova3.moderar.no_puedes");
+        if (autor == j || !Moderacion.puedeTocar(j, r.autor)) {
+            aviso(j, "panel.nova3.reportes.no_puedes_ir");
             return false;
         }
+        j.stopRiding();
+        j.teleportTo(autor.serverLevel(), autor.getX(), autor.getY(), autor.getZ(), j.getYRot(), j.getXRot());
+        Moderacion.apuntar(j.server, j, "reporte_ir_jugador", r.autor, "#" + n);
         return true;
     }
 
     // ------------------------------------------------------------------ la foto adjunta
 
-    /** Pide la foto de un reporte que ese admin puede ver; llega por el mismo sitio que las del móvil. */
+    /**
+     * Pide la foto de un reporte que ese admin puede ver; llega por el mismo sitio que las del móvil. Siempre queda
+     * apuntada con el número del reporte, y se manda aunque el autor la haya borrado de su galería (se conserva).
+     */
     static void pedirFoto(ServerPlayer j, String id, boolean entera) {
         Rangos.exigir(Fotos.idValido(id), "id de foto que no vale");
-        Rangos.exigir(conFoto(j, id) != null, "esa foto no es de ningún reporte que pueda ver");
-        Fotos.pedir(j, id, entera);
+        Reporte r = conFoto(j, id);
+        Rangos.exigir(r != null, "esa foto no es de ningún reporte que pueda ver");
+        apuntarVista(j, r, id);
+        Fotos.mandarSinMirar(j, id, entera);
     }
 
     /** Un reporte que ese admin puede ver y que lleva esa foto, o null. */
@@ -566,15 +723,37 @@ public final class Reportes {
     static boolean verFotoAdjunta(ServerPlayer j, DatosFotos.Foto f) {
         Reporte r = conFoto(j, f.id);
         if (r == null) return false;
-        String clave = j.getUUID() + "/" + f.id;
+        apuntarVista(j, r, f.id);
+        return true;
+    }
+
+    /** Apunta que ese admin ha visto la foto de ese reporte (la misma, una vez cada {@link #FOTO_CADA_MS}). */
+    private static void apuntarVista(ServerPlayer j, Reporte r, String id) {
+        String clave = j.getUUID() + "/" + id;
         long ahora = Moderacion.ahora.getAsLong();
         Long antes = FOTOS_VISTAS.get(clave);
-        if (antes == null || ahora - antes >= FOTO_CADA_MS) {
-            FOTOS_VISTAS.put(clave, ahora);
-            if (FOTOS_VISTAS.size() > 5000) FOTOS_VISTAS.values().removeIf(t -> ahora - t >= FOTO_CADA_MS);
-            Moderacion.apuntar(j.server, j, "ver_foto", f.dueno, f.id + " (reporte #" + r.n + ")");
-        }
-        return true;
+        if (antes != null && ahora - antes < FOTO_CADA_MS) return;
+        FOTOS_VISTAS.put(clave, ahora);
+        if (FOTOS_VISTAS.size() > 5000) FOTOS_VISTAS.values().removeIf(t -> ahora - t >= FOTO_CADA_MS);
+        Moderacion.apuntar(j.server, j, "ver_foto", r.autor, id + " (reporte #" + r.n + ")");
+    }
+
+    /**
+     * Su autor borra una foto de su galería: si la lleva algún reporte suyo sin cerrar, se apunta en él y el archivo se
+     * conserva (para los admins) hasta que se cierre. @return si se conserva
+     */
+    static boolean alBorrarSuFoto(MinecraftServer s, String id) {
+        DatosReportes d = DatosReportes.de(s);
+        boolean alguno = false;
+        for (Reporte r : d.todos())
+            if (!r.cerrado() && r.foto.equals(id)) {
+                if (!r.fotoBorrada) registro.accept("[Reportes] " + r.autorNombre + " ha borrado de su galería la foto del reporte #" + r.n
+                        + ": se conserva hasta cerrarlo");
+                r.fotoBorrada = true;
+                alguno = true;
+            }
+        if (alguno) d.cambiado();
+        return alguno;
     }
 
     // ------------------------------------------------------------------ el móvil del autor

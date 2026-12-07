@@ -239,20 +239,29 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
   300 letras como mucho y, si quiere, una foto de su galería; su posición y dimensión van solas) o, si no tiene el móvil
   (o se lo han retenido), con **`/ayuda <texto>`**. Los silenciados y los congelados también pueden. Topes por jugador:
   3 sin cerrar a la vez (`reportes.abiertos_maximo`), uno cada 60 segundos (`reportes.segundos_entre`) y 10 al día
-  (`reportes.por_dia`).
+  (`reportes.por_dia`); y entre todos, como mucho 200 sin cerrar (`reportes.abiertos_total`): al llegar se rechazan
+  con su motivo.
   - **Aviso:** a los admins conectados que pueden verlo (también en vanish) les llega un mensaje en el chat, solo para
     ellos y con sonido; un clic en él ejecuta `/reportes <número>`, que vuelve a mirar el permiso y abre el panel en ese
-    reporte. La pestaña dice cuántos hay sin atender.
-  - **En el panel:** lista con filtro (abiertos, los que atiendo, cerrados) y, de cada uno, el texto, la foto (se puede
-    ampliar), dónde y cuándo; **Atender** (te lo quedas), **Ir allí**, **Ir al jugador**, **Moderar a…** (abre Moderar
-    con quien reportan, si tienes esa sección), **Responder y cerrar** (300 letras) y **Reabrir**.
-  - **Quién ve qué:** un reporte **contra un admin** (op, o con un rango que dé alguna sección) solo lo ven los op. Desde
-    el móvil cada uno ve solo los suyos. La foto adjunta la ve quien puede ver el reporte, y cada vez queda en el
-    registro de lecturas.
+    reporte. Como mucho `reportes.avisos_por_minuto` (6) avisos por minuto entre todos; los que pasen llegan juntos en
+    un «N reportes nuevos» (clic: `/reportes`, que abre la sección). La pestaña dice cuántos hay sin atender.
+  - **En el panel:** lista con filtro (abiertos, los que atiendo, cerrados) y, de cada uno, la foto (se puede ampliar)
+    y, en una zona que se desplaza con la rueda, dónde y cuándo, el texto y la respuesta, enteros; **Atender** (te lo
+    quedas; si ya lo atiende otro admin, pide confirmación y a él le llega un aviso), **Ir allí**, **Ir al jugador**,
+    **Moderar a…** (abre Moderar con quien reportan, si tienes esa sección), **Responder y cerrar** (300 letras) y
+    **Reabrir**.
+  - **Quién ve qué:** un reporte **contra un admin** (op, o con un rango que dé alguna sección, al hacerlo o ahora)
+    solo lo ven los op, y **el reportado nunca** lo ve, lo atiende ni recibe su aviso, aunque sea op: si no hay otro op
+    conectado, espera, y lo dice el registro del servidor. Desde el móvil cada uno ve solo los suyos. La foto adjunta la
+    ve quien puede ver el reporte, y cada vez queda en el registro de lecturas con el número del reporte. Si su autor la
+    borra de la galería con el reporte sin cerrar, sale de su galería pero el archivo se guarda para los admins («el
+    autor la borró de su galería») hasta que se cierre; entonces se borra de verdad.
   - **La respuesta** le llega al jugador al móvil (cartel, sonido y número en el icono) y al chat. Si quien responde
     está en vanish, firma «el staff».
-  - **Registro:** crear, atender, ir allí, responder y reabrir van al registro de moderación con quién lo hizo. Se
-    guardan en `data/nova3_reportes.dat`; de los cerrados, los últimos `reportes.cerrados_maximo` (1.000).
+  - **Registro:** atender (y a quién se lo quitó), ir allí, ir al jugador, responder y reabrir van al registro de
+    moderación con quién lo hizo. Crear un reporte lo hace un jugador: va solo al registro del servidor (`[Reportes]
+    ...`) y al archivo, para que muchos reportes no echen de la cola ninguna acción de moderación. Se guardan en
+    `data/nova3_reportes.dat`; de los cerrados, los `reportes.cerrados_maximo` (1.000) que se cerraron más tarde.
 
 ## Configuración
 
@@ -277,7 +286,8 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - El mapa: puntos por jugador (`movil.mapa.puntos_por_jugador`, 50), cada cuántos segundos se manda la ubicación
   compartida (`movil.mapa.segundos_ubicacion`, 3) y si se puede compartir (`movil.mapa.compartir_ubicacion`, true).
 - Los reportes: sin cerrar a la vez por jugador (`reportes.abiertos_maximo`, 3), segundos entre dos
-  (`reportes.segundos_entre`, 60), por día (`reportes.por_dia`, 10) y cerrados guardados (`reportes.cerrados_maximo`, 1000).
+  (`reportes.segundos_entre`, 60), por día (`reportes.por_dia`, 10), cerrados guardados (`reportes.cerrados_maximo`, 1000),
+  sin cerrar entre todos (`reportes.abiertos_total`, 200) y avisos por minuto a los admins (`reportes.avisos_por_minuto`, 6).
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).

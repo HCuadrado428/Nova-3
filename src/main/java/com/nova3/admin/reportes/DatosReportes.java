@@ -16,7 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Iterator;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -92,20 +91,22 @@ public class DatosReportes extends SavedData {
         return r;
     }
 
-    /** Quita los cerrados más viejos hasta que no pasen de {@code tope}. @return cuántos se han ido */
+    /**
+     * Quita los que se cerraron antes (por la hora de cierre, no por el número: uno viejo que se acaba de cerrar se
+     * queda) hasta que no haya más de {@code tope} cerrados. Los abiertos no se tocan.
+     *
+     * @return cuántos se han ido
+     */
     public int recortar(int tope) {
-        int cerrados = 0;
+        List<Reporte> cerrados = new ArrayList<>();
         for (Reporte r : reportes.values())
-            if (r.cerrado()) cerrados++;
-        int quitar = cerrados - Math.max(0, tope), quitados = 0;
-        Iterator<Reporte> it = reportes.values().iterator();
-        while (quitados < quitar && it.hasNext())
-            if (it.next().cerrado()) {
-                it.remove();
-                quitados++;
-            }
-        if (quitados > 0) setDirty();
-        return quitados;
+            if (r.cerrado()) cerrados.add(r);
+        int quitar = cerrados.size() - Math.max(0, tope);
+        if (quitar <= 0) return 0;
+        cerrados.sort(java.util.Comparator.comparingLong((Reporte r) -> r.cerrado).thenComparingLong(r -> r.n));
+        for (int i = 0; i < quitar; i++) reportes.remove(cerrados.get(i).n);
+        setDirty();
+        return quitar;
     }
 
     /** El reporte con ese número, o null. */

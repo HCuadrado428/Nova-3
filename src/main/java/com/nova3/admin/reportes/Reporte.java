@@ -18,11 +18,12 @@ public final class Reporte {
 
     static final String[] CONOCIDAS = {"n", "cuando", "autor", "autor_nombre", "tipo", "contra", "contra_nombre", "contra_admin",
             "texto", "foto", "dimension", "x", "y", "z", "estado", "atiende", "atiende_nombre", "cerrado", "cerrado_por",
-            "cerrado_por_nombre", "en_vanish", "respuesta", "visto"};
+            "cerrado_por_nombre", "en_vanish", "respuesta", "visto", "foto_borrada"};
 
     public final long n, cuando;
     public final UUID autor;
     public final String autorNombre;
+    /** Uno de los de arriba o, si viene de una versión más nueva, otro número (se conserva; se enseña con {@link #tipoMostrado}). */
     public final int tipo;
     /** A quién se reporta (null: a nadie). */
     public final UUID contra;
@@ -48,9 +49,17 @@ public final class Reporte {
     public String respuesta = "";
     /** Si su autor ya ha visto la respuesta en el móvil. */
     public boolean visto = true;
-    CompoundTag otros;
+    /**
+     * Si su autor ha borrado la foto de su galería con el reporte sin cerrar: el archivo se conserva para los admins
+     * hasta que se cierre, y entonces se borra de verdad.
+     */
     public boolean fotoBorrada;
-    public static int tipoMostrado(int tipo) { return tipo; }
+    CompoundTag otros;
+
+    /** El tipo que se enseña: los que esta versión no conoce (de una más nueva, por ejemplo), como «Otro». */
+    public static int tipoMostrado(int tipo) {
+        return tipo >= 0 && tipo < TIPOS ? tipo : OTRO;
+    }
 
     public Reporte(long n, long cuando, UUID autor, String autorNombre, int tipo, UUID contra, String contraNombre, boolean contraAdmin,
                    String texto, String foto, String dimension, int x, int y, int z) {
@@ -99,6 +108,7 @@ public final class Reporte {
         t.putBoolean("en_vanish", enVanish);
         t.putString("respuesta", respuesta);
         t.putBoolean("visto", visto);
+        t.putBoolean("foto_borrada", fotoBorrada);
         return t;
     }
 
@@ -106,7 +116,7 @@ public final class Reporte {
     static Reporte cargar(CompoundTag t) {
         if (!t.contains("n", Tag.TAG_LONG) || !t.hasUUID("autor")) return null;
         Reporte r = new Reporte(t.getLong("n"), t.getLong("cuando"), t.getUUID("autor"), t.getString("autor_nombre"),
-                Math.floorMod(t.getInt("tipo"), TIPOS), t.hasUUID("contra") ? t.getUUID("contra") : null, t.getString("contra_nombre"),
+                t.getInt("tipo"), t.hasUUID("contra") ? t.getUUID("contra") : null, t.getString("contra_nombre"),
                 t.getBoolean("contra_admin"), t.getString("texto"), t.getString("foto"), t.getString("dimension"),
                 t.getInt("x"), t.getInt("y"), t.getInt("z"));
         int estado = t.getInt("estado");
@@ -119,6 +129,7 @@ public final class Reporte {
         r.enVanish = t.getBoolean("en_vanish");
         r.respuesta = t.getString("respuesta");
         r.visto = !t.contains("visto") || t.getBoolean("visto");
+        r.fotoBorrada = t.getBoolean("foto_borrada");
         CompoundTag resto = t.copy();
         for (String clave : CONOCIDAS) resto.remove(clave);
         r.otros = resto.isEmpty() ? null : resto;

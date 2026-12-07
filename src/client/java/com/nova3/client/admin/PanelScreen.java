@@ -36,8 +36,15 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
     /** La vista montada ahora y las secciones que había al montar (si cambian, se rehace todo). */
     private VistaPanel montada;
     private List<String> montadas = List.of();
-    /** Los avisos de cada pestaña al montar (si cambian, se rehace todo para que la pestaña lo diga). */
-    private List<Integer> avisosMontados = List.of();
+    /**
+     * Las pestañas puestas: de qué sección es cada una, cuántos avisos decía al ponerla, su botón y su sitio (x, y,
+     * ancho). Si cambian los avisos solo se cambia el texto del botón; si con eso cambia el sitio, se rehace.
+     */
+    private List<SeccionCliente> pestanasDe = List.of();
+    private int[] avisosMontados = new int[0];
+    private Button[] pestanas = new Button[0];
+    private int[][] huecosPestanas = new int[0][];
+    private int anchoPestanas;
 
     public PanelScreen() {
         super(Component.translatable("panel.nova3.titulo"));
@@ -52,17 +59,16 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
         return SeccionesCliente.disponibles().stream().map(s -> s.seccion().id()).toList();
     }
 
-    private static List<Integer> avisos() {
-        return SeccionesCliente.disponibles().stream().map(s -> s.avisos().getAsInt()).toList();
-    }
-
     @Override
     protected void init() {
         if (montada != null) montada.desmontar();
         montada = null;
         List<SeccionCliente> disponibles = SeccionesCliente.disponibles();
         montadas = ids();
-        avisosMontados = avisos();
+        pestanasDe = disponibles;
+        avisosMontados = new int[0];
+        pestanas = new Button[0];
+        huecosPestanas = new int[0][];
         if (disponibles.isEmpty()) return;
         SeccionCliente suya = disponibles.get(0);
         for (SeccionCliente s : disponibles)
@@ -93,17 +99,44 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
      * @return cuántas filas han hecho falta
      */
     private int colocarPestanas(List<SeccionCliente> disponibles, int ancho) {
-        int n = disponibles.size(), hueco = VistaPanel.HUECO;
-        int[] natural = new int[n];
-        Component[] textos = new Component[n];
+        int n = disponibles.size();
+        anchoPestanas = ancho;
+        avisosMontados = new int[n];
+        for (int i = 0; i < n; i++) avisosMontados[i] = disponibles.get(i).avisos().getAsInt();
+        Component[] textos = textosPestanas(disponibles, avisosMontados);
+        huecosPestanas = huecos(textos, ancho);
+        pestanas = new Button[n];
+        int filas = 1;
         for (int i = 0; i < n; i++) {
-            textos[i] = Component.translatable("panel.nova3.seccion." + disponibles.get(i).seccion().id());
-            int avisos = disponibles.get(i).avisos().getAsInt();
-            if (avisos > 0) textos[i] = Component.empty().append(textos[i]).append(" (" + avisos + ")");
-            natural[i] = font.width(textos[i]) + RELLENO;
+            String id = disponibles.get(i).seccion().id();
+            int[] h = huecosPestanas[i];
+            Button b = addRenderableWidget(Button.builder(textos[i], btn -> ir(id)).bounds(h[0], h[1], h[2], VistaPanel.BOTON).build());
+            ponerTexto(b, textos[i]);
+            b.active = !id.equals(elegida);
+            pestanas[i] = b;
+            if (h[1] > Y_PESTANAS) filas = 2;
         }
+        return filas;
+    }
+
+    /** El texto de cada pestaña: el nombre de la sección y, si tiene avisos, cuántos entre paréntesis. */
+    private static Component[] textosPestanas(List<SeccionCliente> disponibles, int[] avisos) {
+        Component[] textos = new Component[disponibles.size()];
+        for (int i = 0; i < textos.length; i++) {
+            textos[i] = Component.translatable("panel.nova3.seccion." + disponibles.get(i).seccion().id());
+            if (avisos[i] > 0) textos[i] = Component.empty().append(textos[i]).append(" (" + avisos[i] + ")");
+        }
+        return textos;
+    }
+
+    /** Dónde va cada pestaña con esos textos: x, y y ancho. */
+    private int[][] huecos(Component[] textos, int ancho) {
+        int n = textos.length, hueco = VistaPanel.HUECO;
+        int[] natural = new int[n];
+        for (int i = 0; i < n; i++) natural[i] = font.width(textos[i]) + RELLENO;
         int filas = suma(natural, 0, n) + (n - 1) * hueco <= ancho ? 1 : 2;
         int porFila = (n + filas - 1) / filas;
+        int[][] h = new int[n][];
         for (int f = 0; f < filas; f++) {
             int desde = f * porFila, hasta = Math.min(n, desde + porFila), k = hasta - desde;
             if (k <= 0) continue;
@@ -112,19 +145,42 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
             int total = caben ? suma(natural, desde, hasta) + (k - 1) * hueco : k * igual + (k - 1) * hueco;
             int px = (width - total) / 2, y = Y_PESTANAS + f * (VistaPanel.BOTON + ENTRE_FILAS);
             for (int i = desde; i < hasta; i++) {
-                String id = disponibles.get(i).seccion().id();
                 int w = caben ? natural[i] : igual;
-                Component texto = textos[i];
-                boolean cortado = font.width(texto) > w - 8;
-                if (cortado) texto = Component.literal(font.plainSubstrByWidth(textos[i].getString(), Math.max(0, w - 8 - font.width("…"))) + "…");
-                Button.Builder bb = Button.builder(texto, btn -> ir(id)).bounds(px, y, w, VistaPanel.BOTON);
-                if (cortado) bb.tooltip(Tooltip.create(textos[i]));
-                Button b = addRenderableWidget(bb.build());
-                b.active = !id.equals(elegida);
+                h[i] = new int[]{px, y, w};
                 px += w + hueco;
             }
         }
-        return filas;
+        return h;
+    }
+
+    /** Pone ese texto en la pestaña; si no cabe, cortado con «…» y entero al pasar el ratón por encima. */
+    private void ponerTexto(Button b, Component texto) {
+        int w = b.getWidth();
+        boolean cortado = font.width(texto) > w - 8;
+        b.setMessage(cortado ? Component.literal(font.plainSubstrByWidth(texto.getString(), Math.max(0, w - 8 - font.width("…"))) + "…") : texto);
+        b.setTooltip(cortado ? Tooltip.create(texto) : null);
+    }
+
+    /** Si ha cambiado el número de avisos de alguna pestaña (sin crear nada: se mira en cada fotograma). */
+    private boolean avisosCambiados() {
+        if (pestanasDe.size() != avisosMontados.length) return false;
+        for (int i = 0; i < avisosMontados.length; i++)
+            if (pestanasDe.get(i).avisos().getAsInt() != avisosMontados[i]) return true;
+        return false;
+    }
+
+    /** Pone los avisos nuevos en las pestañas: solo su texto, salvo que con él cambie el sitio de alguna (entonces se rehace). */
+    private void ponerAvisos() {
+        int n = avisosMontados.length;
+        int[] nuevos = new int[n];
+        for (int i = 0; i < n; i++) nuevos[i] = pestanasDe.get(i).avisos().getAsInt();
+        Component[] textos = textosPestanas(pestanasDe, nuevos);
+        if (!java.util.Arrays.deepEquals(huecos(textos, anchoPestanas), huecosPestanas) || pestanas.length != n) {
+            rebuildWidgets();
+            return;
+        }
+        for (int i = 0; i < n; i++) ponerTexto(pestanas[i], textos[i]);
+        avisosMontados = nuevos;
     }
 
     private static int suma(int[] v, int desde, int hasta) {
@@ -163,7 +219,8 @@ public class PanelScreen extends Screen implements VistaPanel.Anfitrion {
 
     /** La vista de la sección elegida, o null si no queda ninguna. */
     public VistaPanel vista() {
-        if (!ids().equals(montadas) || !avisos().equals(avisosMontados)) rebuildWidgets();
+        if (!ids().equals(montadas)) rebuildWidgets();
+        else if (avisosCambiados()) ponerAvisos();
         return montada;
     }
 

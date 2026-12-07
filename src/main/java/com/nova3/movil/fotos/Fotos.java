@@ -105,6 +105,16 @@ public final class Fotos {
      */
     public static BiPredicate<ServerPlayer, DatosFotos.Foto> verTambien = (j, f) -> false;
 
+    /**
+     * Su dueño borra esa foto: si esto dice que sí (un reporte sin cerrar la lleva adjunta), sale de su galería como
+     * siempre pero sus archivos se quedan en el disco, y es cosa de quien ha dicho que sí borrarlos con
+     * {@link #borrarConservada} cuando ya no hagan falta. Quien la cambie debe encadenar con la que hubiera. Un admin o
+     * la limpieza de quien no entra la siguen borrando de verdad.
+     */
+    public static BiPredicate<MinecraftServer, String> conservarAlBorrar = (s, id) -> false;
+    /** Las fotos que ya no están en el índice pero cuyos archivos se conservan: la limpieza de la carpeta no las toca. */
+    public static java.util.function.Function<MinecraftServer, java.util.Collection<String>> conservadas = s -> List.of();
+
     /** Lo que hay que hacer cuando se borra una foto (Minegram quita sus publicaciones): servidor e id de la foto. */
     private static final List<java.util.function.BiConsumer<MinecraftServer, String>> AL_BORRAR = new java.util.ArrayList<>();
 
@@ -347,6 +357,17 @@ public final class Fotos {
     // ------------------------------------------------------------------ limpieza y admins
 
     /**
+     * Borra los archivos de una foto que se conservaba ({@link #conservarAlBorrar}) y ya no hace falta. Si la foto ha
+     * vuelto al índice (no debería), no se toca. @return si se ha borrado
+     */
+    public static boolean borrarConservada(MinecraftServer s, String id) {
+        if (!idValido(id) || DatosFotos.de(s).foto(id) != null) return false;
+        borrarArchivos(s, id);
+        Nova3.LOG.info("[Fotos] Borrado el archivo conservado de la foto {}", id);
+        return true;
+    }
+
+    /**
      * Borra todas las fotos de una persona (sus archivos y su sitio en el índice). Para el panel de admins y la
      * limpieza de quien no entra. No comprueba quién lo pide: eso es cosa de quien llama.
      *
@@ -398,6 +419,7 @@ public final class Fotos {
         if (!indiceBien) return;
         Set<String> conocidas = new HashSet<>();
         for (DatosFotos.Foto f : DatosFotos.de(s).todas()) conocidas.add(f.id);
+        conocidas.addAll(conservadas.apply(s));
         Path carpeta = DatosFotos.carpeta(s);
         disco.execute(() -> {
             if (!Files.isDirectory(carpeta)) return;
@@ -473,6 +495,18 @@ public final class Fotos {
             noHay(j, id);
             return;
         }
+        mandarSinMirar(j, id, entera);
+    }
+
+    /**
+     * Le manda esa foto, esté o no en el índice (una que su dueño borró pero se conserva, {@link #conservarAlBorrar}).
+     * No comprueba quién lo pide: eso es cosa de quien llama. Si el archivo no está, {@code no_hay}.
+     */
+    public static void mandarSinMirar(ServerPlayer j, String id, boolean entera) {
+        if (!idValido(id)) {
+            noHay(j, id);
+            return;
+        }
         String clave = (entera ? "f:" : "m:") + id;
         UUID quien = j.getUUID();
         String enVuelo = quien + "/" + clave;
@@ -483,7 +517,8 @@ public final class Fotos {
             return;
         }
         // ni se lee del disco lo que no va a caber en su cola, ni más de unas pocas lecturas a la vez por jugador
-        int tamano = entera ? DatosFotos.de(j.server).foto(id).bytes : MINI_BYTES;
+        DatosFotos.Foto enIndice = DatosFotos.de(j.server).foto(id);
+        int tamano = !entera ? MINI_BYTES : enIndice != null ? enIndice.bytes : maxBytes();
         if (Bajadas.enCola(quien) + tamano > Bajadas.MAX_EN_COLA || LEYENDO.getOrDefault(quien, 0) >= LECTURAS_A_LA_VEZ) return;
         LEYENDO.merge(quien, 1, Integer::sum);
         LEYENDO_CLAVES.add(enVuelo);
@@ -519,7 +554,10 @@ public final class Fotos {
             return false;
         }
         d.quitar(f);
-        borrarArchivos(j.server, f.id);
+        if (conservarAlBorrar.test(j.server, f.id)) {
+            MINIS.remove(f.id);
+            Nova3.LOG.info("[Fotos] {} ha borrado la foto {}, pero su archivo se conserva (la lleva un reporte sin cerrar)", j.getGameProfile().getName(), f.id);
+        } else borrarArchivos(j.server, f.id);
         avisarBorrada(j.server, f.id);
         MovilRed.enviar(j, APP.id(), "borrada", b -> b.writeUtf(f.id, LARGO_ID));
         enviarEstado(j, APP.id());

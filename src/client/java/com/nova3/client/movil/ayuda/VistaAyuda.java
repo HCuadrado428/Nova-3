@@ -130,7 +130,7 @@ public class VistaAyuda extends Vista {
         int pw = Ui.anchoMini(estado) + 6;
         Ui.redondo(g, x + TARJETA_W - DENTRO - pw, ty - 2, pw, 9, 3, colorEstado(m.estado()));
         Ui.mini(g, estado, x + TARJETA_W - DENTRO - pw + 3, ty, 0xFF0F1419);
-        String arriba = "#" + m.n() + " " + I18n.get("reportes.nova3.tipo." + m.tipo()) + (m.foto() ? " +FOTO" : "");
+        String arriba = "#" + m.n() + " " + I18n.get("reportes.nova3.tipo." + com.nova3.admin.reportes.Reporte.tipoMostrado(m.tipo())) + (m.foto() ? " +FOTO" : "");
         Ui.mini(g, Ui.cortarMini(arriba, TEXTO_W - pw - 4), tx, ty, Ui.TEXTO2);
         ty += 8;
         if (!m.contra().isEmpty()) {

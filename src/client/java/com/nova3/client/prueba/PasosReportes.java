@@ -17,6 +17,7 @@ import com.nova3.movil.Movil;
 import com.nova3.movil.MovilItem;
 import com.nova3.movil.chats.Agenda;
 import com.nova3.movil.fotos.DatosFotos;
+import com.nova3.movil.fotos.Fotos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.ClickEvent;
@@ -33,7 +34,8 @@ import static com.nova3.client.prueba.PruebaCI.paso;
 import static com.nova3.client.prueba.PruebaCI.sin;
 
 /**
- * Los pasos de Admins 4 (reportes), capturas 400 a 429. Van en su propia clase y se llaman desde {@link Pasos#definir()}.
+ * Los pasos de Admins 4 (reportes), capturas 400 a 429. Al final, reportes de 300 letras (y respuestas de 300) a escala 3
+ * y 2, la foto que su autor borró y «Atender» uno que atiende otro admin. Van en su propia clase y se llaman desde {@link Pasos#definir()}.
  * El jugador de la prueba manda un reporte desde la app Ayuda (con una foto suya); Ana (de mentira) manda otro con foto
  * contra Beto, y al jugador, que es op, le llega el aviso en el chat. Un clic en el aviso abre el panel en ese reporte;
  * desde ahí se atiende y se responde el del jugador, y la respuesta le llega al móvil.
@@ -83,6 +85,20 @@ final class PasosReportes {
     }
 
     private static volatile String miFoto = "";
+    private static volatile long largoCerrado = -1, largoAbierto = -1;
+    private static final String TEXTO_LARGO = "Beto lleva toda la tarde siguiéndome por el pueblo: me rompe los cultivos, me quita las "
+            + "zanahorias del cofre de la granja, se ríe en el chat y cuando le digo que pare me encierra en una caja de cristal al lado "
+            + "del spawn. Ya van tres veces hoy y no sé qué más hacer, por favor venid a verlo cuando podáis, gracias de verdad. Fin.";
+    private static final String RESPUESTA_LARGA = "Hemos mirado lo que ha pasado: Beto estuvo rompiendo tus cultivos y quitándote cosas de "
+            + "la granja. Le hemos congelado un rato, le hemos devuelto las zanahorias a tu cofre y le hemos avisado de que si vuelve a "
+            + "encerrarte se queda sin móvil una semana. Si vuelve a pasar, manda otro reporte con una foto y lo vemos enseguida. Fin.";
+
+    /** Ese texto, con 300 letras justas (lo más largo que se deja). */
+    private static String largo(String t) {
+        StringBuilder b = new StringBuilder(t);
+        while (b.length() < Reportes.MAX_TEXTO) b.append(" Más.");
+        return b.substring(0, Reportes.MAX_TEXTO).strip();
+    }
     private static volatile long deAna = -1;
     private static long mio = -1;
     private static String esperaAntes = "60";
@@ -198,6 +214,76 @@ final class PasosReportes {
             PruebaCI.comprobar("no se abre el panel en mi reporte", ReportesCliente.abrir(mio));
             reportes().filtro(Reportes.CERRADOS);
         });
+
+        // textos largos (300 letras de texto y 300 de respuesta) a escala 3 y 2: se leen enteros desplazando la zona
+        sin("reportes_largos", 20, () -> enServidor(sp -> {
+            ServerPlayer ana = deMentira(sp, "Ana", 3);
+            List<DatosFotos.Foto> suyas = DatosFotos.de(sp.server).pagina(ana.getUUID(), Long.MAX_VALUE, 1);
+            PruebaCI.comprobar("Ana no tiene fotos", !suyas.isEmpty());
+            DatosFotos.Foto c1, c2;
+            try {
+                // copias de una foto suya, para poder borrar una sin tocar las de los otros pasos
+                byte[] jpeg = java.nio.file.Files.readAllBytes(DatosFotos.carpeta(sp.server).resolve(suyas.get(0).id + ".jpg"));
+                c1 = Fotos.guardarYa(sp.server, ana.getUUID(), jpeg);
+                c2 = Fotos.guardarYa(sp.server, ana.getUUID(), jpeg);
+            } catch (Exception e) {
+                throw new IllegalStateException("no se puede copiar la foto de Ana: " + e);
+            }
+            Reportes.Resultado r1 = Reportes.crear(ana, Reporte.JUGADOR, "beto", largo(TEXTO_LARGO), c1.id);
+            PruebaCI.comprobar("no se crea el reporte largo: " + r1.error(), r1.reporte() != null);
+            largoCerrado = r1.reporte().n;
+            PruebaCI.comprobar("no se cierra el reporte largo", Reportes.cerrar(sp, largoCerrado, largo(RESPUESTA_LARGA)));
+            Reportes.Resultado r2 = Reportes.crear(ana, Reporte.BUG, "", largo(TEXTO_LARGO), c2.id);
+            PruebaCI.comprobar("no se crea el segundo reporte largo: " + r2.error(), r2.reporte() != null);
+            largoAbierto = r2.reporte().n;
+            // Ana borra de su galería la foto del abierto: se conserva para los admins
+            PruebaCI.comprobar("Ana no puede borrar su foto", Fotos.borrar(ana, c2.id));
+            PruebaCI.comprobar("el reporte no sabe que la foto se ha borrado", r2.reporte().fotoBorrada);
+        }));
+        paso("415_escala3_largo_arriba", 40, () -> {
+            mc.setScreen(null);
+            mc.options.guiScale().set(3);
+            mc.resizeDisplay();
+            PruebaCI.comprobar("no se abre el panel en el reporte largo", ReportesCliente.abrir(largoCerrado));
+            reportes().filtro(Reportes.CERRADOS);
+        });
+        paso("416_escala3_largo_medio", 5, () -> {
+            PruebaCI.comprobar("no ha llegado el reporte largo", ReportesCliente.detalle != null && ReportesCliente.detalle.n() == largoCerrado
+                    && ReportesCliente.detalle.texto().length() >= 290 && ReportesCliente.detalle.respuesta().length() >= 290);
+            reportes().desplazarTexto(0.5);
+        });
+        paso("417_escala3_largo_abajo", 5, () -> reportes().desplazarTexto(1));
+        paso("418_escala2_largo_arriba", 30, () -> {
+            mc.options.guiScale().set(2);
+            mc.resizeDisplay();
+            reportes().desplazarTexto(0);
+        });
+        paso("419_escala2_largo_abajo", 5, () -> reportes().desplazarTexto(1));
+        // el abierto, a escala 3: la foto que el autor borró sigue ahí, y la caja de la respuesta
+        paso("420_escala3_foto_borrada", 40, () -> {
+            mc.options.guiScale().set(3);
+            mc.resizeDisplay();
+            reportes().filtro(Reportes.ABIERTOS);
+            reportes().abrirReporte(largoAbierto);
+        });
+        // lo atiende otro admin: «Atender» pregunta antes de quitárselo
+        sin("lo_atiende_otro", 20, () -> enServidor(sp -> {
+            Reporte r = DatosReportes.de(sp.server).reporte(largoAbierto);
+            r.estado = Reporte.ATENDIENDO;
+            r.atiende = persona("Carla");
+            r.atiendeNombre = "Carla";
+            DatosReportes.de(sp.server).cambiado();
+        }));
+        sin("pedir_otra_vez", 20, () -> ReportesCliente.pedirReporte(largoAbierto));
+        paso("421_atender_seguro", 10, () -> {
+            PruebaCI.comprobar("no sale que lo atiende Carla", ReportesCliente.detalle != null && ReportesCliente.detalle.atiende().equals("Carla"));
+            pulsar("panel.nova3.reportes.atender");
+        });
+        paso("422_atender_quitado", 20, () -> pulsar("panel.nova3.reportes.atender_seguro"));
+        sin("quitado_comprobar", 5, () -> PruebaCI.comprobar("no se lo ha quitado a Carla",
+                ReportesCliente.detalle != null && ReportesCliente.detalle.atiende().equals(mc.player.getGameProfile().getName())));
+        sin("reportes_largos_fin", 5, () -> enServidor(sp -> Reportes.cerrar(sp, largoAbierto, "Visto, gracias")));
+
         sin("reportes_fin", 10, () -> {
             mc.setScreen(null);
             mc.options.guiScale().set(escalaAntes);
