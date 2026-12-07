@@ -213,6 +213,24 @@ public class ModeracionVideosPruebas implements FabricGameTest {
         return n;
     }
 
+    /** Los archivos que hay ahora en la carpeta de fotos. */
+    private static Set<String> archivos(MinecraftServer s) {
+        Path carpeta = DatosFotos.carpeta(s);
+        if (!Files.isDirectory(carpeta)) return Set.of();
+        try (java.util.stream.Stream<Path> l = Files.list(carpeta)) {
+            return l.map(x -> x.getFileName().toString()).collect(java.util.stream.Collectors.toSet());
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("no se puede mirar la carpeta de fotos: " + e);
+        }
+    }
+
+    /** El número del mensaje de ese chat que lleva esa foto (con ese texto), o -1. */
+    private static long mensajeCon(Chat c, String id, String texto) {
+        for (Mensaje x : c.mensajes)
+            if ("foto".equals(x.tipoAdjunto()) && id.equals(x.adjunto().getString("id")) && x.texto().equals(texto)) return x.n();
+        return -1;
+    }
+
     private static boolean noHay(List<Envio> enviado, ServerPlayer j, String id) {
         for (Envio e : enviado)
             if (e.es(j, "fotos", "no_hay") && e.leer().readUtf().equals(id)) return true;
@@ -284,6 +302,16 @@ public class ModeracionVideosPruebas implements FabricGameTest {
             }
             comprobar(Moderacion.LECTURAS.contains("ver_video"), "ver un vídeo no cuenta como lectura");
 
+            // por el móvil (galería, chats o Minegram) el vídeo ajeno y privado no le llega al op: solo por ver_video
+            m.movil.clear();
+            for (String[] via : new String[][]{{"fotos", "video"}, {"chats", "video"}, {"minegram", "foto_video"}})
+                movil(op, via[0], via[1], b -> b.writeUtf(v.id));
+            Bajadas.vaciar(s);
+            comprobar(trozosDe(m.movil, op, clave) == 0, "al op le llega por el móvil un vídeo ajeno y privado");
+            comprobar(noHay(m.movil, op, v.id), "al op no se le dice por el móvil que no hay ese vídeo");
+            comprobar(apuntadas(h, op, "ver_foto").isEmpty() && apuntadas(h, op, "ver_video").isEmpty(),
+                    "pedirlo por el móvil queda apuntado (como foto o como vídeo)");
+
             // sin permiso: nada
             comprobar(!panel(curioso, "ver_video", b -> b.writeUtf(v.id)), "cualquiera reproduce vídeos desde el panel");
             Bajadas.vaciar(s);
@@ -318,6 +346,21 @@ public class ModeracionVideosPruebas implements FabricGameTest {
             Bajadas.vaciar(s);
             comprobar(bajado(m.movil, op, Videos.CLAVE + suyo.id) != null, "el op no puede ver su propio vídeo");
             comprobar(apuntadas(h, op, "ver_video").size() == 2, "ver un vídeo propio queda apuntado como lectura");
+
+            // uno que le han mandado a un chat suyo, o uno publicado en Minegram: tampoco es una lectura de otro
+            DatosFotos.Foto enChat = guardar(h, duena), publicado = guardar(h, duena);
+            Chat c = Chats.abrirPrivado(duena, op.getUUID());
+            Chats.reiniciarTopes();
+            comprobar(c != null && Fotos.mandar(duena, enChat.id, c.id), "no se manda el vídeo al chat con el op: la prueba no sirve");
+            Minegram.reiniciarTopes();
+            comprobar(Minegram.publicar(duena, publicado.id, "") == null, "no se publica el vídeo: la prueba no sirve");
+            panel(op, "ver_video", b -> b.writeUtf(enChat.id));
+            Bajadas.vaciar(s);
+            comprobar(bajado(m.movil, op, Videos.CLAVE + enChat.id) != null, "el op no ve el vídeo de un chat suyo");
+            panel(op, "ver_video", b -> b.writeUtf(publicado.id));
+            Bajadas.vaciar(s);
+            comprobar(bajado(m.movil, op, Videos.CLAVE + publicado.id) != null, "el op no ve un vídeo publicado");
+            comprobar(apuntadas(h, op, "ver_video").size() == 2, "ver un vídeo de un chat suyo o publicado queda apuntado como lectura");
         });
         h.succeed();
     }
@@ -352,6 +395,19 @@ public class ModeracionVideosPruebas implements FabricGameTest {
                 comprobar(llegados < Subidas.trozos(largo) && llegados <= 3 + Bajadas.MIRAR_CADA, "sin permiso le sigue llegando el vídeo: " + llegados);
                 comprobar(!Bajadas.pendiente(op.getUUID(), "fotos", Videos.CLAVE + id), "el vídeo sigue en su cola");
                 comprobar(noHay(m.movil, op, id), "no se le dice que ya no puede verlo");
+
+                // vuelve a ser op y lo pide otra vez; a mitad, se borra: también se corta
+                Panel.esOp = Set.of(op)::contains;
+                m.movil.clear();
+                comprobar(panel(op, "ver_video", b -> b.writeUtf(id)), "el op no puede volver a reproducir el vídeo");
+                for (int i = 0; i < 3; i++) Bajadas.repartir(s);
+                comprobar(Bajadas.pendiente(op.getUUID(), "fotos", Videos.CLAVE + id), "el vídeo no vuelve a salir");
+                d.quitar(f);
+                for (int i = 0; i < 200; i++) Bajadas.repartir(s);
+                llegados = trozosDe(m.movil, op, Videos.CLAVE + id);
+                comprobar(llegados < Subidas.trozos(largo) && llegados <= 3 + Bajadas.MIRAR_CADA, "borrado le sigue llegando el vídeo: " + llegados);
+                comprobar(!Bajadas.pendiente(op.getUUID(), "fotos", Videos.CLAVE + id), "el vídeo borrado sigue en su cola");
+                comprobar(noHay(m.movil, op, id), "no se le dice que el vídeo ya no está");
             });
         } finally {
             if (d.foto(id) != null) d.quitar(f);
@@ -394,6 +450,19 @@ public class ModeracionVideosPruebas implements FabricGameTest {
             comprobar(Chats.enviar(amigo, c.id, "jaja"), "el amigo no puede escribir");
             Minegram.reiniciarTopes();
             comprobar(Minegram.publicar(duena, v.id, "mi vídeo") == null, "no se publica el vídeo");
+            // en el mismo chat, otro vídeo y otra foto del amigo, que no se tocan
+            DatosFotos.Foto otroVideo = guardar(h, amigo), otraFoto;
+            try {
+                otraFoto = Fotos.guardarYa(s, amigo.getUUID(), fotograma(90, 120, 3));
+            } catch (Exception e) {
+                throw new GameTestAssertException("no se puede guardar la foto de prueba: " + e);
+            }
+            Chats.reiniciarTopes();
+            comprobar(Fotos.mandar(amigo, otroVideo.id, c.id), "el amigo no manda su vídeo");
+            Chats.reiniciarTopes();
+            comprobar(Fotos.mandar(amigo, otraFoto.id, c.id), "el amigo no manda su foto");
+            long nSolo = mensajeCon(c, v.id, ""), nTexto = mensajeCon(c, v.id, "mira qué vídeo");
+            comprobar(nSolo >= 0 && nTexto >= 0, "no están los mensajes con el vídeo: la prueba no sirve");
             int antes = c.mensajes.size();
 
             m.movil.clear();
@@ -413,6 +482,30 @@ public class ModeracionVideosPruebas implements FabricGameTest {
             comprobar(texto, "el mensaje que tenía texto se ha ido entero (o sigue con el vídeo)");
             comprobar(c.mensajes.size() == antes - 1, "no se ha quitado justo el mensaje que solo llevaba el vídeo: " + antes + " → " + c.mensajes.size());
             comprobar(m.movil.stream().anyMatch(e -> e.es(amigo, "chats", "chat")), "al amigo no le llega la lista de chats al día");
+            // lo del amigo sigue: en el índice, en el disco y en el chat
+            for (DatosFotos.Foto otra : List.of(otroVideo, otraFoto)) {
+                comprobar(DatosFotos.de(s).foto(otra.id) != null, "se ha ido del índice " + otra.id + " (de otra persona)");
+                Path archivo = otra.video() ? Fotos.archivoVideo(s, otra.id) : DatosFotos.carpeta(s).resolve(otra.id + ".jpg");
+                comprobar(Files.exists(archivo) && Files.exists(DatosFotos.carpeta(s).resolve(otra.id + ".min.jpg")),
+                        "se han ido del disco los archivos de " + otra.id + " (de otra persona)");
+                comprobar(mensajeCon(c, otra.id, "") >= 0, "se ha ido del chat el mensaje con " + otra.id + " (de otra persona)");
+                comprobar(Fotos.puedeVer(duena, otra.id), "la dueña ya no puede ver lo que le mandó el amigo");
+            }
+            // los del chat que están conectados se enteran: el mensaje que solo llevaba el vídeo se quita, el otro cambia
+            for (ServerPlayer quien : List.of(duena, amigo)) {
+                comprobar(m.movil.stream().anyMatch(e -> {
+                    if (!e.es(quien, "chats", "quitado")) return false;
+                    FriendlyByteBuf b = e.leer();
+                    return b.readVarInt() == c.id && b.readLong() == nSolo;
+                }), "a " + quien.getGameProfile().getName() + " no se le dice que se ha quitado el mensaje");
+                comprobar(m.movil.stream().anyMatch(e -> {
+                    if (!e.es(quien, "chats", "mensaje")) return false;
+                    FriendlyByteBuf b = e.leer();
+                    if (b.readVarInt() != c.id) return false;
+                    Mensaje x = Mensaje.leer(b);
+                    return x.n() == nTexto && x.adjunto() == null && !b.readBoolean();
+                }), "a " + quien.getGameProfile().getName() + " no le llega (sin avisar) el mensaje sin el vídeo");
+            }
             comprobar(apuntadas(h, op, "borrar_foto").size() == 1, "borrar el vídeo no queda apuntado");
         });
         h.succeed();
@@ -466,14 +559,34 @@ public class ModeracionVideosPruebas implements FabricGameTest {
             comprobar(d.videos(id) == 1, "se ha guardado un vídeo de quien no tiene móvil");
             quitarMovil(op, castigada, -1);
 
-            // se está validando cuando se lo quitan: acaba, pero no se guarda
+            // se está validando cuando se lo quitan: acaba, pero no se guarda (ni queda nada en el disco)
             m.movil.clear();
+            Set<String> enDisco = archivos(s);
             subir(castigada, 4, datos);
             comprobar(pendientes.size() == 1 && Videos.validando() == 1, "su vídeo no se está validando: la prueba no sirve");
             quitarMovil(op, castigada, 1);
             pendientes.remove(0).run();
             comprobar(Subidas.CADUCADA.equals(resultado(m.movil, castigada, 4)), "el vídeo que se validaba se guarda sin móvil: " + resultado(m.movil, castigada, 4));
             comprobar(d.videos(id) == 1 && Videos.validando() == 0, "el vídeo que se validaba queda en la galería (o algo sigue validándose)");
+            comprobar(archivos(s).equals(enDisco), "el .vid o la miniatura del vídeo que se validaba quedan en el disco");
+
+            // un castigo corto: se lo quitan y se lo devuelven mientras se valida; tampoco se guarda
+            quitarMovil(op, castigada, -1);
+            m.movil.clear();
+            subir(castigada, 5, datos);
+            comprobar(pendientes.size() == 1 && Videos.validando() == 1, "su vídeo no se vuelve a validar: la prueba no sirve");
+            quitarMovil(op, castigada, 1);
+            quitarMovil(op, castigada, -1);
+            pendientes.remove(0).run();
+            comprobar(Subidas.CADUCADA.equals(resultado(m.movil, castigada, 5)), "con un castigo corto a mitad se guarda el vídeo: " + resultado(m.movil, castigada, 5));
+            comprobar(d.videos(id) == 1 && archivos(s).equals(enDisco), "con un castigo corto a mitad queda el vídeo (en la galería o en el disco)");
+
+            // y sin castigo, el siguiente se guarda
+            m.movil.clear();
+            subir(castigada, 6, datos);
+            comprobar(pendientes.size() == 1, "su vídeo no se valida tras devolverle el móvil");
+            pendientes.remove(0).run();
+            comprobar("hecha".equals(resultado(m.movil, castigada, 6)) && d.videos(id) == 2, "tras el castigo no se guarda su vídeo: " + resultado(m.movil, castigada, 6));
         });
         h.succeed();
     }
@@ -504,7 +617,11 @@ public class ModeracionVideosPruebas implements FabricGameTest {
             // sin silencio, el control
             comprobar(Moderar.silenciar(op, bocas.getUUID(), -1), "no se quita el silencio");
             Chats.reiniciarTopes();
-            comprobar(Fotos.mandar(bocas, v.id, c.id) && c.mensajes.size() == antes + 1, "sin silencio no manda el vídeo: la prueba no sirve");
+            movil(bocas, "fotos", "mandar", b -> {
+                b.writeUtf(v.id);
+                b.writeVarInt(c.id);
+            });
+            comprobar(c.mensajes.size() == antes + 1 && v.chats.contains(c.id), "sin silencio no manda el vídeo: la prueba no sirve");
         });
         h.succeed();
     }
