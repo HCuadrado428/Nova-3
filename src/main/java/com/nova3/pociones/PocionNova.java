@@ -25,6 +25,8 @@ public final class PocionNova {
     Item ingrediente;
     /** Su marca en el estado que ven los clientes (-1: los demás no necesitan saberlo). */
     int bit = -1;
+    /** Desde qué nivel (0 = I) la ven los demás: el sedante solo se ve dormido con el fuerte. */
+    int seVeDesde;
     /** Las botellas, ya registradas. */
     Potion normal, pocionLarga, pocionFuerte;
 
@@ -58,6 +60,13 @@ public final class PocionNova {
      */
     public MobEffectInstance instancia(int tics, int nivel) {
         return new MobEffectInstance(efecto, tics, nivel);
+    }
+
+    /** Los demás solo tienen que saberlo desde ese nivel (0 = I, 1 = II): va en el estado que se les reparte. */
+    public PocionNova seVeDesde(int nivel) {
+        this.seVe = true;
+        this.seVeDesde = nivel;
+        return this;
     }
 
     /** Solo para admins: sin receta y fuera del creativo de los rangos con límite. */

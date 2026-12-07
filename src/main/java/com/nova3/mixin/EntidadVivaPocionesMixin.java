@@ -8,11 +8,13 @@ import com.nova3.pociones.Golpes;
 import com.nova3.pociones.Movimiento;
 import com.nova3.pociones.Pociones;
 import com.nova3.pociones.PocionNova;
+import com.nova3.pociones.Rarezas;
 import com.nova3.pociones.Tamanos;
 import com.nova3.pociones.TicPociones;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -26,7 +28,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Las pociones en {@link LivingEntity}: el estado sincronizado (se define con la clase, antes que las subclases), el tic
- * del servidor, el tamaño de la caja, el daño, las caídas, el salto, la física de luna y burbuja, los interruptores y
+ * del servidor, el tamaño de la caja, el daño, las caídas, el salto, la física de luna y burbuja, los interruptores, el
+ * PvP de los efectos que se echan a otros y
  * que el tamaño se guarde con la criatura (quien sale siendo enano en un túnel vuelve siendo enano).
  */
 @Mixin(LivingEntity.class)
@@ -80,7 +83,10 @@ public abstract class EntidadVivaPocionesMixin implements DatosPociones.Con {
 
     @Inject(method = "hurt", at = @At("RETURN"))
     private void nova3$trasGolpe(DamageSource fuente, float cantidad, CallbackInfoReturnable<Boolean> cir) {
-        if (cir.getReturnValueZ()) Golpes.trasGolpe((LivingEntity) (Object) this, fuente);
+        if (cir.getReturnValueZ()) {
+            Golpes.trasGolpe((LivingEntity) (Object) this, fuente);
+            Rarezas.trasGolpe((LivingEntity) (Object) this, fuente, cantidad);
+        }
     }
 
     @Inject(method = "causeFallDamage", at = @At("HEAD"), cancellable = true)
@@ -108,6 +114,13 @@ public abstract class EntidadVivaPocionesMixin implements DatosPociones.Con {
     private void nova3$interruptor(MobEffectInstance efecto, CallbackInfoReturnable<Boolean> cir) {
         PocionNova p = Pociones.de(efecto.getEffect());
         if (p != null && !((LivingEntity) (Object) this).level().isClientSide && !p.activa()) cir.setReturnValue(false);
+    }
+
+    /** PvP: un efecto molesto de Nova 3 que otro jugador le echa a un jugador, solo con el PvP del servidor encendido. */
+    @Inject(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z", at = @At("HEAD"),
+            cancellable = true)
+    private void nova3$pvp(MobEffectInstance efecto, Entity fuente, CallbackInfoReturnable<Boolean> cir) {
+        if (Pociones.vetadaPorPvp((LivingEntity) (Object) this, efecto, fuente)) cir.setReturnValue(false);
     }
 
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))

@@ -2,6 +2,8 @@ package com.nova3.client.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.nova3.client.pociones.PantallaCliente;
+import com.nova3.client.pociones.VistaPociones;
 import com.nova3.pociones.Tamanos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.particles.ParticleOptions;
@@ -24,6 +26,10 @@ public abstract class ParticulasPropiasMixin {
         Minecraft mc = Minecraft.getInstance();
         LivingEntity yo = (LivingEntity) (Object) this;
         if (nivel.isClientSide && yo == mc.player && mc.options.getCameraType().isFirstPerson() && Tamanos.escala(yo) != 1.0F) return;
+        // fantasma y camaleón: sin burbujitas que los delaten
+        if (nivel.isClientSide && yo != mc.player && VistaPociones.seEsconde(yo)) return;
+        // las de pantalla ya se notan: en primera persona, sin burbujitas delante de la cara
+        if (nivel.isClientSide && yo == mc.player && mc.options.getCameraType().isFirstPerson() && PantallaCliente.enPantalla(yo)) return;
         original.call(nivel, tipo, x, y, z, vx, vy, vz);
     }
 }

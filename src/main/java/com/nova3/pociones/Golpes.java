@@ -178,6 +178,7 @@ public final class Golpes {
 
     /** Niebla viviente: si ese monstruo puede fijar a ese objetivo (con niebla, solo de cerca). */
     public static boolean loVe(Mob m, LivingEntity objetivo) {
+        if (objetivo != null && Rarezas.fantasmaParaMobs(m, objetivo)) return false;
         return objetivo == null || !TicPociones.tiene(objetivo, Pociones.NIEBLA_VIVIENTE) || m.distanceToSqr(objetivo) <= TicPociones.NIEBLA * TicPociones.NIEBLA;
     }
 

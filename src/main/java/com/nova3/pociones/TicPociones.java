@@ -71,6 +71,8 @@ public final class TicPociones {
             datos.caidaSegura = true;
             e.resetFallDistance();
         } else if (datos.caidaSegura && (e.onGround() || e.isInWater())) datos.caidaSegura = false;
+        // las de la tanda 3 (también sin efectos: quien estaba dormido se levanta)
+        Rarezas.tic(e, nivel, datos, conEfectos);
         if (!conEfectos) return;
 
         if (tiene(e, Pociones.CUPIDO)) cupido(e, nivel, datos);

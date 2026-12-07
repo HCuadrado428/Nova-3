@@ -36,7 +36,7 @@ import static com.nova3.client.prueba.PruebaCI.paso;
 import static com.nova3.client.prueba.PruebaCI.sin;
 
 /**
- * Los pasos de la junta 5 (lo que conecta los sistemas), capturas 430 a 439. Van en su propia clase y se llaman desde
+ * Los pasos de la junta 5 (lo que conecta los sistemas), capturas 470 a 479. Van en su propia clase y se llaman desde
  * {@link Pasos#definir()}. Dani y Eva (de mentira, nuevos: a Ana y Beto los castigan los pasos de moderación) se llaman
  * por teléfono; el op mira el historial de llamadas de Dani desde la sección Móvil. Dani manda un reporte con un vídeo
  * suyo, que el op reproduce desde la sección Reportes. Y el jugador de la prueba elige un vídeo suyo en la app Ayuda.
@@ -131,7 +131,7 @@ final class PasosJunta {
         });
 
         // el historial de llamadas de Dani, desde la sección Móvil
-        paso("430_moviles_llamadas", 30, () -> {
+        paso("470_moviles_llamadas", 30, () -> {
             PruebaCI.comprobar("no se abre la sección Móvil", PanelCliente.abrir(Moderacion.MOVILES));
             moviles().elegir(DANI);
             moviles().modo(VistaMoviles.LLAMADAS);
@@ -143,15 +143,15 @@ final class PasosJunta {
             enServidor(sp -> PruebaCI.comprobar("mirar las llamadas no ha quedado apuntado", !DatosModeracion.de(sp.server)
                     .pagina(e -> e.tipo().equals("ver_llamadas") && DANI.equals(e.objetivo()), Long.MAX_VALUE, 1).isEmpty()));
         });
-        paso("431_moviles_lecturas_llamadas", 15, () -> moviles().modo(VistaMoviles.LECTURAS));
+        paso("471_moviles_lecturas_llamadas", 15, () -> moviles().modo(VistaMoviles.LECTURAS));
 
         // el reporte con vídeo: pequeño, con lo que dura, y reproduciéndose en grande
-        paso("432_reporte_video", 40, () -> {
+        paso("472_reporte_video", 40, () -> {
             PruebaCI.comprobar("no se sabe el número del reporte con vídeo", reporte > 0);
             mc.setScreen(null);
             PruebaCI.comprobar("no se abre el reporte con vídeo", ReportesCliente.abrir(reporte));
         });
-        paso("433_reporte_video_grande", 60, () -> {
+        paso("473_reporte_video_grande", 60, () -> {
             PruebaCI.comprobar("el panel no sabe que lo adjunto es un vídeo",
                     ReportesCliente.detalle != null && ReportesCliente.detalle.n() == reporte && ReportesCliente.detalle.video());
             reportes().fotoGrande(true);
@@ -162,10 +162,10 @@ final class PasosJunta {
             enServidor(sp -> PruebaCI.comprobar("reproducir el vídeo del reporte no ha quedado apuntado con su número", !DatosModeracion.de(sp.server)
                     .pagina(e -> e.tipo().equals("ver_video") && e.detalle().endsWith("(reporte #" + n + ")"), Long.MAX_VALUE, 1).isEmpty()));
         });
-        paso("434_reporte_video_pausa", 10, () -> reportes().reproductor().alternar());
+        paso("474_reporte_video_pausa", 10, () -> reportes().reproductor().alternar());
 
         // en la app Ayuda, los vídeos de la galería se pueden adjuntar (con su ▶ y lo que duran)
-        paso("435_ayuda_elegir_video", 40, () -> {
+        paso("475_ayuda_elegir_video", 40, () -> {
             mc.setScreen(null);
             MovilCliente.abrir(MovilItem.COLOR_BASE);
             if (!(mc.screen instanceof MovilScreen m)) throw new IllegalStateException("el móvil no está abierto");

@@ -26,7 +26,9 @@
 		"EntidadPocionesMixin",
 		"EntidadVivaPocionesMixin",
 		"JugadorPocionesMixin",
-		"MobPocionesMixin"
+		"MobPocionesMixin",
+		"InventarioPocionesMixin",
+		"ObjetoSueltoMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

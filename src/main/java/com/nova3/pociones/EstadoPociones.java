@@ -80,7 +80,7 @@ public final class EstadoPociones {
         int m = 0;
         for (MobEffectInstance i : e.getActiveEffects()) {
             PocionNova p = Pociones.de(i.getEffect());
-            if (p != null && p.bit >= 0 && p != Pociones.ESPEJISMO && p.activa()) m |= 1 << p.bit;
+            if (p != null && p.bit >= 0 && p != Pociones.ESPEJISMO && p.activa() && i.getAmplifier() >= p.seVeDesde) m |= 1 << p.bit;
         }
         return m;
     }

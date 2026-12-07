@@ -84,5 +84,17 @@
       "nova3:movil_colgar"
     ],
     "subtitle": "subtitles.nova3.movil_colgar"
+  },
+  "pociones_chispazo": {
+    "sounds": [
+      "nova3:pociones_chispazo"
+    ],
+    "subtitle": "subtitles.nova3.pociones_chispazo"
+  },
+  "pociones_interferencia": {
+    "sounds": [
+      "nova3:pociones_interferencia"
+    ],
+    "subtitle": "subtitles.nova3.pociones_interferencia"
   }
 }
