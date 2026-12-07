@@ -406,7 +406,12 @@ public class VistaReportes extends VistaPanel {
             else PanelUi.centrado(g, I18n.get(FotosCliente.noHay(d.foto()) ? "panel.nova3.moviles.foto_no_hay" : "panel.nova3.moderar.cargando"),
                     f[0] + f[2] / 2, f[1] + f[3] / 2 - 4, f[2] - 4, PanelUi.APAGADO);
             // un vídeo: lo que dura, abajo a la izquierda (con la letra del juego, con sombra)
-            if (d.video()) PanelUi.texto(g, "▶" + com.nova3.client.movil.fotos.VideosCliente.tiempo(d.videoMs()), f[0] + 3, f[1] + f[3] - 11, f[2] - 6, PanelUi.BLANCO);
+            // (la miniatura es cuadrada y va centrada en la caja: la esquina es la de la imagen, no la de la caja)
+            if (d.video()) {
+                int lado = Math.min(f[2], f[3]), ix = f[0] + (f[2] - lado) / 2;
+                PanelUi.texto(g, "▶" + com.nova3.client.movil.fotos.VideosCliente.tiempo(d.videoMs()), ix + 3, f[1] + f[3] - 11, lado - 6, PanelUi.BLANCO);
+            }
+
         }
     }
 
