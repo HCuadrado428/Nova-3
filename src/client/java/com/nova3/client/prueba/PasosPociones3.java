@@ -301,6 +301,7 @@ final class PasosPociones3 {
         }));
         paso("445_sedante_dormido", 45, () -> {
             mc.options.hideGui = false;
+            mc.gui.getChat().clearMessages(false);
             enServidor(sp -> {
                 ordenar(sp, "nova3 pocion quitar @s");
                 ordenar(sp, "nova3 pocion dar @s sedante 60 2");
@@ -346,10 +347,10 @@ final class PasosPociones3 {
         // ---------------------------------------------------------------- iconos y botellas
         sin("iconos3_supervivencia", 10, () -> {
             mc.options.hideGui = false;
+            mc.gui.getChat().clearMessages(false);
             enServidor(sp -> sp.setGameMode(GameType.SURVIVAL));
         });
         paso("447_iconos_rarezas", 20, () -> {
-            mc.gui.getChat().clearMessages(false);
             enServidor(sp -> {
                 ordenar(sp, "nova3 pocion quitar @s");
                 for (String p : new String[]{"fantasma", "miedo", "estatica", "sedante", "mareo", "controles_cambiados"})
