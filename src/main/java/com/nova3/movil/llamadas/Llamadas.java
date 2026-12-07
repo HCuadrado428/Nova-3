@@ -73,7 +73,7 @@ public final class Llamadas {
 
     /** Por qué acaba una llamada (o por qué no empieza), como se le dice a cada uno. */
     public static final int FIN_COLGADA = 0, FIN_RECHAZADA = 1, FIN_SIN_RESPUESTA = 2, FIN_OCUPADO = 3, FIN_NO_DISPONIBLE = 4,
-            FIN_CORTADA = 5, FIN_PERDIDA = 6, FIN_ESPERA = 7;
+            FIN_CORTADA = 5, FIN_PERDIDA = 6, FIN_ESPERA = 7, FIN_NO_PUEDES = 8;
     /** Los tipos del historial. */
     public static final int PERDIDA = 0, HECHA = 1, RECIBIDA = 2;
     /** Cuántas llamadas guarda el historial de cada uno. */
@@ -109,6 +109,15 @@ public final class Llamadas {
      * debe encadenar con el que hubiera.
      */
     public static BiPredicate<ServerPlayer, UUID> permisoLlamar = (quien, aQuien) -> true;
+
+    /**
+     * Quién puede EMPEZAR una llamada ahora (además de {@link #puedeUsar}). Por defecto, todos. La moderación lo usa
+     * para el congelado, que sigue en la suya y puede coger las que le lleguen (así un admin puede llamarle), pero no
+     * empieza ninguna; y para decirle al silenciado por qué no puede. Se mira antes que {@link #puedeUsar}, así que
+     * puede avisar al jugador. Si dice que no, a quien llama le llega {@link #FIN_NO_PUEDES}. Quien lo cambie debe
+     * encadenar con el que hubiera.
+     */
+    public static Predicate<ServerPlayer> puedeLlamar = j -> true;
 
     /** Lo que se apunta de cada llamada al acabar: quién llamó a quién y cuánto duró. Nunca lo que se dijo o se vio. */
     public interface Apunte {
@@ -329,9 +338,9 @@ public final class Llamadas {
      * @return la llamada, o null si no ha empezado a sonar
      */
     public static Llamada llamar(ServerPlayer a, UUID b, boolean video) {
-        if (!Apps.activa(APP.id()) || !puedeEstar(a) || DE.containsKey(a.getUUID()) || b == null || b.equals(a.getUUID()))
-            return null;
+        if (!Apps.activa(APP.id()) || DE.containsKey(a.getUUID()) || b == null || b.equals(a.getUUID())) return null;
         MinecraftServer s = a.server;
+        if (!puedeEmpezar(a, DatosChats.de(s).nombre(b))) return null;
         long ahora = reloj.getAsLong();
         String nombreB = DatosChats.de(s).nombre(b);
         if (!dejaIntentar(a.getUUID(), pareja(a.getUUID(), b), ahora)) {
@@ -366,10 +375,11 @@ public final class Llamadas {
      * @return la llamada, o null si no ha empezado a sonar
      */
     public static Llamada llamarGrupo(ServerPlayer a, int chat, boolean video) {
-        if (!Apps.activa(APP.id()) || !puedeEstar(a) || DE.containsKey(a.getUUID())) return null;
+        if (!Apps.activa(APP.id()) || DE.containsKey(a.getUUID())) return null;
         MinecraftServer s = a.server;
         Chat c = DatosChats.de(s).chat(chat);
         if (c == null || !c.grupo || !c.es(a.getUUID())) return null;
+        if (!puedeEmpezar(a, c.nombre)) return null;
         long ahora = reloj.getAsLong();
         if (!dejaIntentar(a.getUUID(), pareja(a.getUUID(), c.id), ahora)) {
             fin(s, a.getUUID(), FIN_ESPERA, c.nombre);
@@ -395,7 +405,18 @@ public final class Llamadas {
         return l;
     }
 
-    private static Llamada nueva(ServerPlayer a, int chat, String grupo, boolean video, long ahora) {
+    /**
+     * Si {@code a} puede empezar una llamada ahora ({@link #puedeLlamar} y {@link #puedeEstar}). Si no, y lleva el
+     * móvil, le llega {@link #FIN_NO_PUEDES} (sin móvil no hay pantalla de llamada que cerrar).
+     */
+    private static boolean puedeEmpezar(ServerPlayer a, String nombre) {
+        if (puedeLlamar.test(a) && puedeEstar(a)) return true;
+        if (!a.hasDisconnected() && Movil.tieneMovil(a)) fin(a.server, a.getUUID(), FIN_NO_PUEDES, nombre);
+        return false;
+    }
+
+    private static Llamada nueva(ServerPlayer a, int chat,
+ String grupo, boolean video, long ahora) {
         Llamada l = new Llamada(siguiente++, a.getUUID(), chat, grupo, video, ahora);
         Llamada.Miembro yo = meter(l, a, Llamada.DENTRO);
         yo.entro = ahora;

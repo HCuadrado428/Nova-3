@@ -8,6 +8,7 @@ import com.nova3.client.admin.SeccionesCliente;
 import com.nova3.client.movil.ayuda.AyudaCliente;
 import com.nova3.client.movil.fotos.FotosCliente;
 import com.nova3.movil.fotos.Fotos;
+import com.nova3.movil.fotos.Videos;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -35,7 +36,12 @@ public final class ReportesCliente {
     public record Detalle(long n, int tipo, int estado, long cuando, UUID autor, String autorNombre, boolean autorAqui, UUID contra,
                           String contraNombre, boolean contraAqui, String texto, String foto, String dimension, int x, int y, int z,
                           String atiende, String cerradoPor, boolean enVanish, long cerrado, String respuesta,
-                          boolean fotoBorrada) {}
+                          boolean fotoBorrada, int videoMs) {
+        /** Si lo adjunto es un vídeo (y no una foto). */
+        public boolean video() {
+            return videoMs > 0;
+        }
+    }
 
     /** Sube cada vez que llega algo: la vista lo mira para saber si tiene que rehacerse. */
     public static int version;
@@ -60,15 +66,19 @@ public final class ReportesCliente {
         AyudaCliente.registrar();
         ClientPlayConnectionEvents.DISCONNECT.register((conexion, mc) -> mc.execute(ReportesCliente::olvidar));
 
-        // las fotos adjuntas se piden por el panel (el servidor mira que sean de un reporte que este admin puede ver)
-        FotosCliente.pedirAparte = FotosCliente.pedirAparte.or((id, entera) -> {
+        // lo adjunto se pide por el panel (el servidor mira que sea de un reporte que este admin puede ver): la foto o la
+        // miniatura con pedir_foto, y el vídeo con ver_video. Va antes que lo de la sección Móvil, para que se apunte
+        // siempre con el número del reporte
+        java.util.function.BiPredicate<String, String> antes = FotosCliente.pedirAparte;
+        FotosCliente.pedirAparte = ((java.util.function.BiPredicate<String, String>) (id, tipo) -> {
             if (!FOTOS.contains(id) || !PanelCliente.SECCIONES.contains(Reportes.REPORTES)) return false;
-            PanelCliente.accion(Reportes.REPORTES, "pedir_foto", b -> {
+            if (tipo.equals(Videos.CLAVE)) PanelCliente.accion(Reportes.REPORTES, "ver_video", b -> b.writeUtf(id, Fotos.LARGO_ID));
+            else PanelCliente.accion(Reportes.REPORTES, "pedir_foto", b -> {
                 b.writeUtf(id, Fotos.LARGO_ID);
-                b.writeBoolean(entera);
+                b.writeBoolean(tipo.equals("f:"));
             });
             return true;
-        });
+        }).or(antes);
 
         String s = Reportes.REPORTES;
         PanelCliente.alRecibir(s, "contador", b -> {
@@ -125,7 +135,8 @@ public final class ReportesCliente {
         boolean enVanish = b.readBoolean();
         long cerrado = b.readLong();
         return new Detalle(n, tipo, estado, cuando, autor, autorNombre, autorAqui, contra, contraNombre, contraAqui, texto, foto, dimension,
-                x, y, z, atiende, cerradoPor, enVanish, cerrado, b.readUtf(), b.readBoolean());
+                x, y, z, atiende, cerradoPor, enVanish, cerrado, b.readUtf(), b.readBoolean(), b.readVarInt());
+
     }
 
     /** Abre el panel en la sección Reportes con ese reporte (0: sin elegir ninguno). @return si se ha abierto */

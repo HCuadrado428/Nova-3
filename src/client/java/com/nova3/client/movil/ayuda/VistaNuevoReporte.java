@@ -178,7 +178,9 @@ public class VistaNuevoReporte extends Vista {
             FotosCliente.Imagen im = FotosCliente.imagen(foto, FotosCliente.Forma.CUADRADO);
             if (im != null) im.llenar(g, 6, FOTO_Y, 14, 14);
             else Ui.rect(g, 6, FOTO_Y, 14, 14, Ui.TARJETA);
-            Ui.texto(g, Ui.cortar(I18n.get("movil.nova3.ayuda.foto_puesta"), W - 60), 24, FOTO_Y + 3, Ui.TEXTO);
+            boolean video = FotosCliente.GALERIA.values().stream().anyMatch(x -> x.id().equals(foto) && x.video());
+            Ui.texto(g, Ui.cortar(I18n.get(video ? "movil.nova3.ayuda.video_puesto" : "movil.nova3.ayuda.foto_puesta"), W - 60), 24, FOTO_Y + 3, Ui.TEXTO);
+
             boolean encima = Ui.dentro(mx, my, W - 34, FOTO_Y, 28, 14);
             Ui.redondo(g, W - 34, FOTO_Y, 28, 14, 4, encima ? 0xFF4A2A2A : Ui.TARJETA);
             Ui.glifo(g, Ui.G_PAPELERA, W - 24, FOTO_Y + 2, Ui.ROJO);

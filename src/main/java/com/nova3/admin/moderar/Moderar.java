@@ -206,8 +206,11 @@ public final class Moderar {
         c.nombre = Moderacion.nombre(s, id);
         d.cambiado();
         ServerPlayer otro = Agenda.conectado(id);
+        // si estaba en una llamada (o le estaba sonando), se le corta ya, sin esperar al repaso de cada segundo
+        if (otro != null && poner) com.nova3.movil.llamadas.Llamadas.revisar(otro);
         if (otro != null) otro.sendSystemMessage(poner
-                ? Component.translatable("moderar.nova3.silencio.puesto", Moderacion.tiempo(Moderacion.DURACIONES[duracion])).withStyle(ChatFormatting.RED)
+                ? Component.translatable("moderar.nova3.silencio.puesto"
+, Moderacion.tiempo(Moderacion.DURACIONES[duracion])).withStyle(ChatFormatting.RED)
                 : Component.translatable("moderar.nova3.silencio.quitado").withStyle(ChatFormatting.GREEN));
         Moderacion.apuntar(s, j, poner ? "silenciar" : "quitar_silencio", id, poner ? duracionTexto(duracion) : "");
         enviarEstado(j, Moderacion.MODERAR, id);

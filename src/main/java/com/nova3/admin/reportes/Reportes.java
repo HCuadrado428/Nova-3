@@ -20,6 +20,7 @@ import com.nova3.movil.chats.Agenda;
 import com.nova3.movil.chats.DatosChats;
 import com.nova3.movil.fotos.DatosFotos;
 import com.nova3.movil.fotos.Fotos;
+import com.nova3.movil.fotos.Videos;
 import com.nova3.movil.red.MovilRed;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -164,16 +165,18 @@ public final class Reportes {
             else enviarReporte(j, r);
         });
         PanelRed.alRecibir(s, "pedir_foto", (j, b) -> pedirFoto(j, b.readUtf(Fotos.LARGO_ID), b.readBoolean()));
+        PanelRed.alRecibir(s, "ver_video", (j, b) -> verVideo(j, b.readUtf(Fotos.LARGO_ID)));
         PanelRed.alRecibir(s, "atender", (j, b) -> atender(j, b.readVarLong(), b.readBoolean()));
         PanelRed.alRecibir(s, "ir_alli", (j, b) -> irAlli(j, b.readVarLong()));
         PanelRed.alRecibir(s, "ir_jugador", (j, b) -> irJugador(j, b.readVarLong()));
         PanelRed.alRecibir(s, "cerrar", (j, b) -> cerrar(j, b.readVarLong(), b.readUtf(MAX_TEXTO * 2)));
         PanelRed.alRecibir(s, "reabrir", (j, b) -> reabrir(j, b.readVarLong()));
 
-        // la foto adjunta: este enganche va ANTES que los demás (el de la sección Móvil, para un op), para que la lectura
-        // se apunte siempre con el número de reporte
-        BiPredicate<ServerPlayer, DatosFotos.Foto> verAntes = Fotos.verTambien;
-        Fotos.verTambien = (j, f) -> verFotoAdjunta(j, f) || verAntes.test(j, f);
+        // la foto adjunta: es una puerta de admin (verComoAdmin, que no abre los vídeos por el móvil: esos, con ver_video
+        // de esta sección). Este enganche va ANTES que los demás (el de la sección Móvil, para un op), para que la
+        // lectura se apunte siempre con el número de reporte
+        BiPredicate<ServerPlayer, DatosFotos.Foto> verAntes = Fotos.verComoAdmin;
+        Fotos.verComoAdmin = (j, f) -> verFotoAdjunta(j, f) || verAntes.test(j, f);
         // si el autor la borra de su galería con el reporte sin cerrar, el archivo se queda hasta cerrarlo
         BiPredicate<MinecraftServer, String> conservarAntes = Fotos.conservarAlBorrar;
         Fotos.conservarAlBorrar = (sv, id) -> alBorrarSuFoto(sv, id) | conservarAntes.test(sv, id);
@@ -284,9 +287,10 @@ public final class Reportes {
             contraNombre = Moderacion.nombre(s, contra);
         }
         if (foto == null) return Resultado.mal("foto");
+        DatosFotos.Foto adjunto = null;
         if (!foto.isEmpty()) {
-            DatosFotos.Foto f = Fotos.idValido(foto) ? DatosFotos.de(s).foto(foto) : null;
-            if (f == null || !f.dueno.equals(j.getUUID())) return Resultado.mal("foto");
+            adjunto = Fotos.idValido(foto) ? DatosFotos.de(s).foto(foto) : null;
+            if (adjunto == null || !adjunto.dueno.equals(j.getUUID())) return Resultado.mal("foto");
         }
         // los topes: sin cerrar en total, y de cada uno sin cerrar a la vez, uno cada tanto y unos pocos al día
         DatosReportes d = DatosReportes.de(s);
@@ -306,9 +310,14 @@ public final class Reportes {
 
         Reporte r = d.nuevo(ahora, yo, j.getGameProfile().getName(), tipo, contra, contraNombre, contra != null && esAdmin(s, contra), t, foto,
                 j.level().dimension().location().toString(), j.getBlockX(), j.getBlockY(), j.getBlockZ(), Config.SERVIDOR.entero(CERRADOS_MAX));
+        if (adjunto != null && adjunto.video()) {
+            r.videoMs = Math.max(1, adjunto.duracion);
+            r.videoBytes = adjunto.bytes;
+            d.cambiado();
+        }
         // lo hace un jugador: al registro del servidor y al archivo de reportes, no a la cola de moderación
         registro.accept("[Reportes] " + j.getGameProfile().getName() + ": reporte_crear" + (contra == null ? "" : " → " + contraNombre)
-                + " (#" + r.n + " " + TIPOS_TEXTO[tipo] + ": " + resumen(t, 120) + (foto.isEmpty() ? "" : " [foto " + foto + "]") + ")");
+                + " (#" + r.n + " " + TIPOS_TEXTO[tipo] + ": " + resumen(t, 120) + (foto.isEmpty() ? "" : r.conVideo() ? " [vídeo " + foto + "]" : " [foto " + foto + "]") + ")");
         avisar(s, r);
         contadores(s);
         return new Resultado("", r);
@@ -525,6 +534,7 @@ public final class Reportes {
             b.writeLong(r.cerrado);
             b.writeUtf(r.respuesta);
             b.writeBoolean(r.fotoBorrada);
+            b.writeVarInt(r.videoMs);
         });
     }
 
@@ -704,8 +714,27 @@ public final class Reportes {
         Rangos.exigir(Fotos.idValido(id), "id de foto que no vale");
         Reporte r = conFoto(j, id);
         Rangos.exigir(r != null, "esa foto no es de ningún reporte que pueda ver");
-        apuntarVista(j, r, id);
+        apuntarVista(j, r, id, "ver_foto");
         Fotos.mandarSinMirar(j, id, entera);
+    }
+
+    /**
+     * Reproduce en el panel el vídeo adjunto de un reporte que ese admin puede ver: por la misma vía que {@code ver_video}
+     * de la sección Móvil (entero, leído del disco a trozos, a la caché de fotos), aunque su autor lo haya borrado de la
+     * galería (se conserva), y se corta si mientras sale deja de poder verlo. Siempre queda apuntado como lectura
+     * ({@code ver_video}, «(reporte #n)»; el mismo, una vez cada {@link #FOTO_CADA_MS}).
+     *
+     * @return si está en camino
+     */
+    public static boolean verVideo(ServerPlayer j, String id) {
+        Rangos.exigir(Fotos.idValido(id), "id de vídeo que no vale");
+        Reporte r = conFoto(j, id);
+        if (r == null || !r.conVideo()) {
+            aviso(j, "panel.nova3.reportes.no_hay");
+            return false;
+        }
+        apuntarVista(j, r, id, "ver_video");
+        return Videos.mandar(j, id, r.videoBytes, () -> conFoto(j, id) != null);
     }
 
     /** Un reporte que ese admin puede ver y que lleva esa foto, o null. */
@@ -723,19 +752,23 @@ public final class Reportes {
     static boolean verFotoAdjunta(ServerPlayer j, DatosFotos.Foto f) {
         Reporte r = conFoto(j, f.id);
         if (r == null) return false;
-        apuntarVista(j, r, f.id);
+        apuntarVista(j, r, f.id, "ver_foto");
         return true;
     }
 
-    /** Apunta que ese admin ha visto la foto de ese reporte (la misma, una vez cada {@link #FOTO_CADA_MS}). */
-    private static void apuntarVista(ServerPlayer j, Reporte r, String id) {
-        String clave = j.getUUID() + "/" + id;
+    /**
+     * Apunta que ese admin ha visto la foto ({@code ver_foto}) o el vídeo ({@code ver_video}) de ese reporte (lo mismo,
+     * una vez cada {@link #FOTO_CADA_MS}).
+     */
+    private static void apuntarVista(ServerPlayer j, Reporte r, String id, String tipo) {
+        String clave = tipo + "/" + j.getUUID() + "/" + id;
         long ahora = Moderacion.ahora.getAsLong();
         Long antes = FOTOS_VISTAS.get(clave);
         if (antes != null && ahora - antes < FOTO_CADA_MS) return;
         FOTOS_VISTAS.put(clave, ahora);
         if (FOTOS_VISTAS.size() > 5000) FOTOS_VISTAS.values().removeIf(t -> ahora - t >= FOTO_CADA_MS);
-        Moderacion.apuntar(j.server, j, "ver_foto", r.autor, id + " (reporte #" + r.n + ")");
+        Moderacion.apuntar(j.server, j, tipo, r.autor, id + " (reporte #" + r.n + ")");
+
     }
 
     /**

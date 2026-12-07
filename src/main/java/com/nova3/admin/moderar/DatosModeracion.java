@@ -125,6 +125,11 @@ public class DatosModeracion extends SavedData {
      * su propio tope: por muchas acciones que se hagan, nunca echan a una lectura.
      */
     private final Deque<Entrada> lecturas = new ArrayDeque<>();
+    /**
+     * Las llamadas entre jugadores ({@link Moderacion#LLAMADA}), de la más vieja a la más nueva, en su propia cola y con
+     * su propio tope: ni echan a nada ni las echa nada. No salen en las páginas ({@link #pagina}): solo se guardan.
+     */
+    private final Deque<Entrada> llamadas = new ArrayDeque<>();
     private final List<Tag> entradasIlegibles = new ArrayList<>();
     private long siguiente = 1;
 
@@ -202,15 +207,37 @@ public class DatosModeracion extends SavedData {
         return e;
     }
 
+    /**
+     * Apunta una llamada entre jugadores en su cola, con tope {@code tope} (si se pasa, se van las más viejas). Sin
+     * autor (la hace un jugador, no un admin) ni objetivo: quién llamó y a quién van como nombres.
+     */
+    public Entrada apuntarLlamada(long cuando, String quien, String aQuien, String detalle, int tope) {
+        Entrada e = new Entrada(siguiente++, cuando, null, quien, Moderacion.LLAMADA, null, aQuien, detalle, null);
+        meter(e, tope);
+        setDirty();
+        return e;
+    }
+
+    private Deque<Entrada> cola(String tipo) {
+        return Moderacion.LECTURAS.contains(tipo) ? lecturas : Moderacion.LLAMADA.equals(tipo) ? llamadas : registro;
+    }
+
     private void meter(Entrada e, int tope) {
-        Deque<Entrada> cola = Moderacion.LECTURAS.contains(e.tipo()) ? lecturas : registro;
+        Deque<Entrada> cola = cola(e.tipo());
         cola.addLast(e);
         while (cola.size() > Math.max(1, tope)) cola.removeFirst();
     }
 
-    /** Cuántas líneas tiene el registro (acciones y lecturas). */
+    /** Cuántas líneas tiene el registro (acciones, lecturas y llamadas). */
     public int tamano() {
-        return registro.size() + lecturas.size();
+        return registro.size() + lecturas.size() + llamadas.size();
+    }
+
+    /** Las llamadas guardadas, de la más nueva a la más vieja (como mucho {@code cuantas}). */
+    public List<Entrada> llamadas(int cuantas) {
+        List<Entrada> l = new ArrayList<>();
+        for (Iterator<Entrada> it = llamadas.descendingIterator(); it.hasNext() && l.size() < cuantas; ) l.add(it.next());
+        return l;
     }
 
     /** Cuántas lecturas hay guardadas. */
@@ -363,7 +390,7 @@ public class DatosModeracion extends SavedData {
                 continue;
             }
             // sin tope al leer: se recorta al apuntar la siguiente (así, bajar el tope no borra nada hasta que haga falta)
-            (Moderacion.LECTURAS.contains(e.tipo()) ? d.lecturas : d.registro).addLast(e);
+            d.cola(e.tipo()).addLast(e);
             mayor = Math.max(mayor, e.n());
         }
         d.siguiente = Math.max(Math.max(1, tag.getLong("siguiente")), mayor + 1);
@@ -401,6 +428,8 @@ public class DatosModeracion extends SavedData {
         for (Tag raro : entradasIlegibles) rs.add(raro.copy());
         for (Entrada e : registro) rs.add(e.guardar());
         for (Entrada e : lecturas) rs.add(e.guardar());
+        for (Entrada e : llamadas) rs.add(e.guardar());
+
         tag.put("registro", rs);
         return tag;
     }

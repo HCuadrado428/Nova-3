@@ -40,6 +40,8 @@ public final class AvisoLlamada {
             case Llamadas.FIN_CORTADA -> "movil.nova3.llamadas.fin.cortada";
             case Llamadas.FIN_PERDIDA -> "movil.nova3.llamadas.fin.perdida";
             case Llamadas.FIN_ESPERA -> "movil.nova3.llamadas.fin.espera";
+            case Llamadas.FIN_NO_PUEDES -> "movil.nova3.llamadas.fin.no_puedes";
+
             default -> "movil.nova3.llamadas.fin.colgada";
         });
     }

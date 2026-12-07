@@ -13,6 +13,7 @@ import com.nova3.movil.chats.Chats;
 import com.nova3.movil.chats.DatosChats;
 import com.nova3.movil.fotos.Fotos;
 import com.nova3.movil.fotos.Hilos;
+import com.nova3.movil.llamadas.Llamadas;
 import com.nova3.movil.minegram.Minegram;
 import com.nova3.movil.red.MovilRed;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -26,6 +27,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -80,7 +82,15 @@ public final class Moderacion {
     public static final Set<String> COMANDOS_SILENCIO = Set.of("msg", "tell", "w", "me", "teammsg", "tm", "say");
 
     /** Los tipos de línea del registro que son lecturas de algo privado. */
-    public static final Set<String> LECTURAS = Set.of("ver_chats", "leer_chat", "ver_foto", "ver_video", "ver_galeria", "ver_banco");
+    public static final Set<String> LECTURAS = Set.of("ver_chats", "leer_chat", "ver_foto", "ver_video", "ver_galeria", "ver_banco",
+            "ver_llamadas");
+    /**
+     * Las llamadas entre jugadores (las apunta {@link Llamadas#apunte}): las hacen los jugadores, no los admins, así que
+     * van en su propia cola y con su propio tope ({@link #LLAMADAS_MAX}): por muchas que haya, nunca echan del registro
+     * una acción de moderación ni una lectura. No salen en el historial de nadie: lo que ve un op es el historial de
+     * llamadas del jugador (Móvil → Llamadas).
+     */
+    public static final String LLAMADA = "llamada";
 
     /**
      * Los tipos de línea que salen de la sección Moderar: lo único del historial de un jugador que ve quien no es op (lo
@@ -91,7 +101,7 @@ public final class Moderacion {
 
     // las opciones de la configuración
     public static final String REGISTRO_MAX = "moderacion.registro_maximo", LECTURAS_MAX = "moderacion.lecturas_maximo",
-            AJUSTE_MAX = "moderacion.ajuste_maximo";
+            AJUSTE_MAX = "moderacion.ajuste_maximo", LLAMADAS_MAX = "moderacion.llamadas_maximo";
 
     /** Por dónde sale cada línea del registro del servidor. Solo se cambia en las pruebas. */
     public static Consumer<String> registro = linea -> Nova3.LOG.info(linea);
@@ -114,6 +124,7 @@ public final class Moderacion {
         Config.SERVIDOR.definirEntero(REGISTRO_MAX, 5000, 100, 100000, "Moderación: cuántas líneas guarda el registro de moderación. Al pasar de ahí se borran las más viejas.");
         Config.SERVIDOR.definirEntero(LECTURAS_MAX, 5000, 100, 100000, "Moderación: cuántas lecturas (chats, fotos, galerías y bancos de otros que ha mirado un admin) se guardan, aparte del resto del registro. Al pasar de ahí se borran las más viejas; las demás acciones nunca las borran.");
         Config.SERVIDOR.definirEntero(AJUSTE_MAX, 100000, 1, 1000000000, "Moderación: lo máximo que un admin puede sumar o quitar del saldo de alguien de una vez.");
+        Config.SERVIDOR.definirEntero(LLAMADAS_MAX, 2000, 100, 100000, "Moderación: cuántas llamadas entre jugadores (quién llamó a quién, cuándo y cuánto duró) se guardan en el registro de moderación, aparte de lo demás. Al pasar de ahí se borran las más viejas.");
         Moderar.registrar();
         Moviles.registrar();
 
@@ -124,6 +135,11 @@ public final class Moderacion {
         Chats.puedeEscribir = Chats.puedeEscribir.and(j -> !silenciadoConAviso(j));
         Minegram.puedeComentar = Minegram.puedeComentar.and(j -> !silenciadoConAviso(j));
         Fotos.verComoAdmin = Fotos.verComoAdmin.or(Moviles::verFotoComoAdmin);
+        // el teléfono: el silenciado y el que tiene el móvil retenido ni llaman, ni cogen, ni siguen en una (se les corta);
+        // el congelado sigue en la suya y coge las que le lleguen, pero no empieza ninguna
+        Llamadas.puedeUsar = Llamadas.puedeUsar.and(j -> !silenciado(j) && !sinMovil(j));
+        Llamadas.puedeLlamar = Llamadas.puedeLlamar.and(j -> !congeladoConAviso(j) && !silenciadoConAviso(j));
+        Llamadas.apunte = Moderacion::apuntarLlamada;
         ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((mensaje, quien, tipo) -> !silenciadoConAviso(quien));
 
         ServerLifecycleEvents.SERVER_STARTED.register(DatosModeracion::de);
@@ -198,6 +214,13 @@ public final class Moderacion {
     static long hasta(int i) {
         long d = DURACIONES[i];
         return d == Long.MAX_VALUE ? Long.MAX_VALUE : ahora.getAsLong() + d;
+    }
+
+    /** Si ese jugador está congelado; si lo está, se le dice que así no puede empezar una llamada. */
+    static boolean congeladoConAviso(ServerPlayer j) {
+        if (!congelado(j)) return false;
+        j.sendSystemMessage(Component.translatable("moderar.nova3.congelado.llamar").withStyle(ChatFormatting.RED));
+        return true;
     }
 
     /** Si ese jugador está silenciado; si lo está, se le dice (como mucho una vez cada 3 segundos). */
@@ -347,7 +370,21 @@ public final class Moderacion {
                 objetivoNombre, detalle, Config.SERVIDOR.entero(REGISTRO_MAX), Config.SERVIDOR.entero(LECTURAS_MAX));
     }
 
+    /**
+     * Apunta una llamada que ha acabado ({@link Llamadas#apunte}): en el registro del servidor ({@code [Moderación] ...})
+     * y en el archivo, en su propia cola ({@link #LLAMADA}). Quién llamó a quién, si era videollamada y cuánto duró;
+     * nunca lo que se dijo o se vio.
+     *
+     * @param ms lo que duró desde que la cogió el primero, o -1 si nadie la cogió
+     */
+    public static void apuntarLlamada(MinecraftServer s, String quien, List<String> aQuien, boolean video, long ms) {
+        String a = String.join(", ", aQuien), detalle = (video ? "videollamada, " : "") + (ms < 0 ? "sin respuesta" : Llamadas.duracion(ms));
+        registro.accept("[Moderación] " + quien + ": " + LLAMADA + " → " + a + " (" + detalle + ")");
+        DatosModeracion.de(s).apuntarLlamada(ahora.getAsLong(), quien, a, detalle, Config.SERVIDOR.entero(LLAMADAS_MAX));
+    }
+
     /** Escribe una línea del registro para mandarla al cliente. */
+
     static void escribir(FriendlyByteBuf b, DatosModeracion.Entrada e) {
         b.writeLong(e.n());
         b.writeLong(e.cuando());

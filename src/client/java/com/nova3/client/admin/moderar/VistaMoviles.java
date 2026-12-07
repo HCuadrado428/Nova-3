@@ -10,6 +10,7 @@ import com.nova3.client.movil.fotos.VideosCliente;
 import com.nova3.movil.chats.Mensaje;
 import com.nova3.movil.fotos.FotoInfo;
 import com.nova3.movil.fotos.Fotos;
+import com.nova3.movil.llamadas.Llamadas;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -25,12 +26,12 @@ import java.util.Objects;
 /**
  * La sección Móvil (solo op): del jugador elegido, con el botón de arriba, sus chats (y leerlos), su banco (y ajustar
  * el saldo), sus fotos y vídeos (verlos, reproducirlos y borrarlos), sus publicaciones y comentarios de Minegram (borrarlos), quitarle el móvil,
- * y el registro de lecturas de todos los admins. Lo que se lee aquí queda apuntado en el servidor; el jugador no se
+ * su historial de llamadas (con quién, cuándo y cuánto duró) y el registro de lecturas de todos los admins. Lo que se lee aquí queda apuntado en el servidor; el jugador no se
  * entera. Borrar y ajustar piden un motivo, que se escribe en la caja de abajo.
  */
 public class VistaMoviles extends VistaModeracion {
 
-    public static final int CHATS = 0, BANCO = 1, FOTOS = 2, PUBLICACIONES = 3, COMENTARIOS = 4, MOVIL = 5, LECTURAS = 6;
+    public static final int CHATS = 0, BANCO = 1, FOTOS = 2, PUBLICACIONES = 3, COMENTARIOS = 4, MOVIL = 5, LLAMADAS = 6, LECTURAS = 7;
 
     /** El chat que se está leyendo (-1: la lista de chats) y la foto que se ve en grande (null: ninguna). */
     private int chat = -1;
@@ -45,7 +46,7 @@ public class VistaMoviles extends VistaModeracion {
     public VistaMoviles() {
         super(Moderacion.MOVILES, "panel.nova3.moviles.modo.chats", "panel.nova3.moviles.modo.banco", "panel.nova3.moviles.modo.fotos",
                 "panel.nova3.moviles.modo.publicaciones", "panel.nova3.moviles.modo.comentarios", "panel.nova3.moviles.modo.movil",
-                "panel.nova3.moviles.modo.lecturas");
+                "panel.nova3.moviles.modo.llamadas", "panel.nova3.moviles.modo.lecturas");
     }
 
     @Override
@@ -60,6 +61,7 @@ public class VistaMoviles extends VistaModeracion {
             case FOTOS -> pedirFotos(Long.MAX_VALUE);
             case PUBLICACIONES -> pedirPublicaciones(Long.MAX_VALUE);
             case COMENTARIOS -> pedirComentarios(0);
+            case LLAMADAS -> pedirLlamadas(0);
             case LECTURAS -> pedirLecturas(Long.MAX_VALUE);
             default -> {}
         }
@@ -116,6 +118,14 @@ public class VistaMoviles extends VistaModeracion {
 
     private void pedirComentarios(int desde) {
         ModeracionCliente.accion(seccion, "pedir_comentarios", b -> {
+            b.writeUUID(elegido);
+            b.writeVarInt(desde);
+        });
+    }
+
+    /** Una página de su historial de llamadas: cada una queda apuntada en el servidor como lectura. */
+    private void pedirLlamadas(int desde) {
+        ModeracionCliente.accion(seccion, "pedir_llamadas", b -> {
             b.writeUUID(elegido);
             b.writeVarInt(desde);
         });
@@ -186,6 +196,7 @@ public class VistaMoviles extends VistaModeracion {
             case PUBLICACIONES -> iniciarPublicaciones(dx, dy, dw, dh, antes);
             case COMENTARIOS -> iniciarComentarios(dx, dy, dw, dh, antes);
             case MOVIL -> iniciarMovil(dx, dy, dw);
+            case LLAMADAS -> iniciarLlamadas(dx, dy, dw, dh, antes);
             default -> iniciarLecturas(dx, dy, dw, dh, antes);
         }
     }
@@ -443,6 +454,30 @@ public class VistaMoviles extends VistaModeracion {
         explicar(quitar, no);
     }
 
+    /**
+     * Su historial de llamadas: arriba si la hizo, la recibió o la perdió (y si era videollamada) y cuándo; abajo con
+     * quién (o qué grupo) y cuánto duró. Nada más: lo que se dijo o se vio no se guarda.
+     */
+    private void iniciarLlamadas(int dx, int dy, int dw, int dh, PanelUi.Lista antes) {
+        if (!elegido.equals(ModeracionCliente.llamadasDe)) return;
+        List<PanelUi.Fila> filas = new ArrayList<>();
+        int i = 0;
+        for (ModeracionCliente.LlamadaDe l : ModeracionCliente.LLAMADAS) {
+            String tipo = I18n.get(l.tipo() == Llamadas.PERDIDA ? "panel.nova3.moviles.llamada.perdida"
+                    : l.tipo() == Llamadas.HECHA ? "panel.nova3.moviles.llamada.hecha" : "panel.nova3.moviles.llamada.recibida");
+            String arriba = l.video() ? I18n.get("panel.nova3.moviles.llamada.video", tipo) : tipo;
+            String quien = l.grupo() ? I18n.get("panel.nova3.moviles.llamada.grupo", l.nombre()) : l.nombre();
+            String abajo = l.ms() > 0 ? quien + " · " + Llamadas.duracion(l.ms()) : quien;
+            filas.add(new PanelUi.Fila("l" + i++, Component.literal(abajo), (g, fx, fy, fw, fh, mx, my, encima) ->
+                    dosRenglones(g, fx, fy, fw, arriba, cuando(l.cuando()), abajo, l.tipo() == Llamadas.PERDIDA ? PanelUi.ROJO : PanelUi.BLANCO), null));
+        }
+        if (ModeracionCliente.LLAMADAS.size() < ModeracionCliente.llamadasTotal) {
+            int desde = ModeracionCliente.LLAMADAS.size();
+            filas.add(filaMas(() -> pedirLlamadas(desde)));
+        }
+        lista(dx, dy, dw, dh, 22, filas, antes);
+    }
+
     private void iniciarLecturas(int dx, int dy, int dw, int dh, PanelUi.Lista antes) {
         List<PanelUi.Fila> filas = new ArrayList<>();
         for (ModeracionCliente.Linea l : ModeracionCliente.LECTURAS) {
@@ -522,8 +557,11 @@ public class VistaMoviles extends VistaModeracion {
                     : ModeracionCliente.PUBLICACIONES.isEmpty() ? "panel.nova3.moviles.sin_publicaciones" : null;
             case COMENTARIOS -> vacio = !elegido.equals(ModeracionCliente.comentariosDe) ? "panel.nova3.moderar.cargando"
                     : ModeracionCliente.COMENTARIOS.isEmpty() ? "panel.nova3.moviles.sin_comentarios" : null;
+            case LLAMADAS -> vacio = !elegido.equals(ModeracionCliente.llamadasDe) ? "panel.nova3.moderar.cargando"
+                    : ModeracionCliente.LLAMADAS.isEmpty() ? "panel.nova3.moviles.sin_llamadas" : null;
             case MOVIL -> {
                 ModeracionCliente.Estado e = estado();
+
                 if (e == null) vacio = "panel.nova3.moderar.cargando";
                 else {
                     boolean sin = e.sinMovilHasta() != 0;

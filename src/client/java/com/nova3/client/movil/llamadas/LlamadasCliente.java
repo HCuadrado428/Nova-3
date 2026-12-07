@@ -230,7 +230,8 @@ public final class LlamadasCliente {
             pedidaEn = 0;
             CARAS.clear();
             VideoLlamadaCliente.limpiar();
-            if (estaba || motivo == Llamadas.FIN_OCUPADO || motivo == Llamadas.FIN_NO_DISPONIBLE)
+            if (estaba || motivo == Llamadas.FIN_OCUPADO || motivo == Llamadas.FIN_NO_DISPONIBLE || motivo == Llamadas.FIN_NO_PUEDES)
+
                 Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(Sonidos.MOVIL_COLGAR, 1.0F));
         });
         MovilCliente.alRecibir(app, "caras", b -> {

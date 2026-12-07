@@ -17,6 +17,7 @@ import com.nova3.movil.minegram.DatosMinegram;
 import com.nova3.movil.minegram.Minegram;
 import com.nova3.movil.Movil;
 import com.nova3.movil.linterna.Linterna;
+import com.nova3.movil.llamadas.Llamadas;
 import com.nova3.movil.mapa.Ubicacion;
 import com.nova3.movil.red.Bajadas;
 import com.nova3.movil.red.MovilRed;
@@ -42,15 +43,16 @@ import java.util.function.Predicate;
  *
  * <p>Lo que se puede pedir: {@code pedir_chats}, {@code leer_chat}, {@code pedir_banco}, {@code ajustar},
  * {@code pedir_fotos}, {@code pedir_foto}, {@code ver_video}, {@code borrar_foto}, {@code pedir_publicaciones}, {@code pedir_comentarios},
- * {@code borrar_publicacion}, {@code borrar_comentario}, {@code quitar_movil} y {@code pedir_lecturas} (el registro de
- * lecturas de todos los admins).
+ * {@code borrar_publicacion}, {@code borrar_comentario}, {@code quitar_movil}, {@code pedir_llamadas} (su historial de
+ * llamadas: con quién, cuándo y cuánto duró, nunca lo que se dijo) y {@code pedir_lecturas} (el registro de lecturas
+ * de todos los admins).
  */
 public final class Moviles {
 
     private Moviles() {}
 
     public static final int CHATS_POR_PAGINA = 20, MOVIMIENTOS_POR_PAGINA = 15, PUBLICACIONES_POR_PAGINA = 10,
-            COMENTARIOS_POR_PAGINA = 15, LECTURAS_POR_PAGINA = 15;
+            COMENTARIOS_POR_PAGINA = 15, LECTURAS_POR_PAGINA = 15, LLAMADAS_POR_PAGINA = 15;
     /** Una misma foto vista por el mismo admin se apunta una vez cada tanto (la galería la pide al volver a dibujarla). */
     public static final long FOTO_CADA_MS = 10 * 60_000L;
 
@@ -78,6 +80,7 @@ public final class Moviles {
         PanelRed.alRecibir(S, "borrar_comentario", (j, b) -> borrarComentario(j, b.readVarLong(), b.readVarLong(), b.readUtf(Moderacion.MAX_MOTIVO * 4)));
         PanelRed.alRecibir(S, "quitar_movil", (j, b) -> quitarMovil(j, b.readUUID(), b.readVarInt()));
         PanelRed.alRecibir(S, "pedir_lecturas", (j, b) -> enviarLecturas(j, b.readLong()));
+        PanelRed.alRecibir(S, "pedir_llamadas", (j, b) -> enviarLlamadas(j, b.readUUID(), b.readVarInt()));
     }
 
     /** El motivo que ha escrito el admin, limpio; null (y se le avisa) si no vale o está vacío. */
@@ -408,6 +411,8 @@ public final class Moviles {
     static void apagarSuMovil(MinecraftServer s, UUID id) {
         ServerPlayer otro = Agenda.conectado(id);
         if (otro != null && Linterna.encendida(id)) Linterna.cambiar(otro, false);
+        // la llamada en la que estuviera (o la que le sonaba), cortada ya
+        if (otro != null) Llamadas.revisar(otro);
         Ubicacion.pararTodas(s, id);
         Subidas.olvidar(id);
         Bajadas.olvidar(id);
@@ -416,7 +421,40 @@ public final class Moviles {
         Videos.cortar(id);
     }
 
+    // ------------------------------------------------------------------ llamadas
+
+    /**
+     * Una página del historial de llamadas de alguien (el que ve él en su app Teléfono, lo más nuevo primero): con quién
+     * (o qué grupo), si la hizo, la recibió o la perdió, si era videollamada, cuándo y cuánto duró. Nada de lo que se dijo
+     * o se vio, que no se guarda. Cada página queda apuntada como lectura ({@code ver_llamadas}).
+     */
+    static void enviarLlamadas(ServerPlayer j, UUID id, int desde) {
+        Rangos.exigir(desde >= 0 && desde <= Llamadas.HISTORIAL_MAX, "página fuera de rango");
+        MinecraftServer s = j.server;
+        Moderacion.apuntar(s, j, "ver_llamadas", id, desde == 0 ? "" : "desde la " + desde);
+        net.minecraft.nbt.ListTag h = Llamadas.historial(s, id);
+        int total = h.size(), hasta = Math.min(total, desde + LLAMADAS_POR_PAGINA);
+        PanelRed.enviar(j, S, "llamadas", b -> {
+            b.writeUUID(id);
+            b.writeVarInt(desde);
+            b.writeVarInt(total);
+            b.writeVarInt(Math.max(0, hasta - desde));
+            for (int i = desde; i < hasta; i++) {
+                net.minecraft.nbt.CompoundTag e = h.getCompound(i);
+                String nombre = e.getString("n");
+                b.writeUtf(nombre.length() > 64 ? nombre.substring(0, 64) : nombre);
+
+                b.writeBoolean(e.getInt("g") >= 0);
+                b.writeByte(e.getByte("t"));
+                b.writeBoolean(e.getBoolean("v"));
+                b.writeLong(e.getLong("c"));
+                b.writeLong(e.getLong("d"));
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ lecturas
+
 
     /** Una página del registro de lecturas de todos los admins (chats, fotos, galerías y bancos de otros). */
     static void enviarLecturas(ServerPlayer j, long antesDe) {

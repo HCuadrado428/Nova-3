@@ -381,9 +381,18 @@ public final class Videos {
      * @return si está en camino
      */
     public static boolean mandar(ServerPlayer j, DatosFotos.Foto f, java.util.function.BooleanSupplier sigue) {
-        String id = f.id, clave = CLAVE + id;
+        return mandar(j, f.id, f.bytes, sigue);
+    }
+
+    /**
+     * Lo mismo con el id y lo que ocupa el archivo, esté o no en el índice (un vídeo adjunto a un reporte que su autor
+     * borró de la galería, y que se conserva). Si el archivo no mide eso, no sale ({@code sin_video}).
+     */
+    public static boolean mandar(ServerPlayer j, String id, int bytes, java.util.function.BooleanSupplier sigue) {
+        String clave = CLAVE + id;
         if (Bajadas.pendiente(j.getUUID(), Fotos.APP.id(), clave)) return true;
-        boolean puesto = Bajadas.mandarArchivo(j, Fotos.APP.id(), clave, Fotos.archivoVideo(j.server, id), f.bytes,
+        boolean puesto = Bajadas.mandarArchivo(j, Fotos.APP.id(), clave, Fotos.archivoVideo(j.server, id), bytes,
+
                 sigue, motivo -> {
                     if (motivo.equals(Bajadas.SIN_PERMISO)) Fotos.noHay(j, id);
                     else sinVideo(j, id);

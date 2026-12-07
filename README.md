@@ -161,8 +161,13 @@ la cabecera de un chat (entre dos o de grupo) también hay un teléfono.
 - **Vanish y moderación**: a un admin en vanish no se le puede llamar (sale «No disponible», igual que a un
   desconectado) salvo que tenga un chat contigo; él sí puede llamar. No le suenan las llamadas de grupo ni sale en
   ellas (salvo que llame él), su tono no se oye alrededor y su cámara de delante enseña un cielo neutro (ni dimensión
-  ni bioma). Una llamada perdida no abre un chat que no existía. Para admins, cada llamada queda en el registro del
-  servidor con `[Moderación]`: quién llamó a quién y cuánto duró, nunca lo que se dijo ni se vio.
+  ni bioma). Una llamada perdida no abre un chat que no existía. Para admins, cada llamada queda en el registro de
+  moderación (`[Moderación]` en el del servidor y `data/nova3_moderacion.dat`, en su propia cola de
+  `moderacion.llamadas_maximo` llamadas, 2.000, que no echa ninguna acción): quién llamó a quién, si era vídeo y cuánto
+  duró, nunca lo que se dijo ni se vio. Un **silenciado** o con el **móvil retenido** no llama, no coge y a quien le
+  llama le sale «No disponible»; si estaba en una llamada (o le estaba sonando), se le corta al momento. Un
+  **congelado** sigue en la llamada que tenía y coge las que le lleguen (así un admin puede llamarle), pero no empieza
+  ninguna: le sale «Ahora no puedes llamar» y el chat le dice por qué.
 - **Para admins**: el servidor decide quién está en cada llamada y solo reenvía voz y vídeo a los de esa llamada. El
   vídeo de la cámara de atrás pasa por el servidor con tope: `movil.llamadas.kbps_video` (640 kbps por llamada, sumando
   lo que sale hacia todos) y `movil.llamadas.kbps_total` (8192 kbps entre todas); lo que no cabe se tira y se sigue
@@ -348,8 +353,12 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
     van en su propia cola (las últimas `moderacion.lecturas_maximo`, 5.000), así que por muchas acciones que se hagan
     nunca se borra una lectura. Los op las ven en Móvil → «Lecturas» y en el historial de cada jugador; quien no es op
     solo ve en el historial lo de la sección Moderar.
+  - **Llamadas:** en Móvil → «Llamadas», el historial de llamadas del jugador (el mismo que ve él en Recientes, las 50
+    últimas): con quién o qué grupo, si la hizo, la recibió o la perdió, si era videollamada, cuándo y cuánto duró. Cada
+    página queda apuntada como lectura.
 - **Reportes:** un jugador manda un reporte desde la app **Ayuda** (tipo, a quién si es contra alguien, qué pasa en
-  300 letras como mucho y, si quiere, una foto de su galería; su posición y dimensión van solas) o, si no tiene el móvil
+  300 letras como mucho y, si quiere, una foto o un vídeo de su galería; su posición y dimensión van solas) o, si no tiene el móvil
+
   (o se lo han retenido), con **`/ayuda <texto>`**. Los silenciados y los congelados también pueden. Topes por jugador:
   3 sin cerrar a la vez (`reportes.abiertos_maximo`), uno cada 60 segundos (`reportes.segundos_entre`) y 10 al día
   (`reportes.por_dia`); y entre todos, como mucho 200 sin cerrar (`reportes.abiertos_total`): al llegar se rechazan
@@ -366,7 +375,10 @@ hace nada. El servidor comprueba cada cosa que se pide desde el panel. Tiene el 
   - **Quién ve qué:** un reporte **contra un admin** (op, o con un rango que dé alguna sección, al hacerlo o ahora)
     solo lo ven los op, y **el reportado nunca** lo ve, lo atiende ni recibe su aviso, aunque sea op: si no hay otro op
     conectado, espera, y lo dice el registro del servidor. Desde el móvil cada uno ve solo los suyos. La foto adjunta la
-    ve quien puede ver el reporte, y cada vez queda en el registro de lecturas con el número del reporte. Si su autor la
+    ve quien puede ver el reporte, y cada vez queda en el registro de lecturas con el número del reporte. Un vídeo
+    adjunto se reproduce en el panel (con reproducir/pausa y la barra del tiempo) y se apunta igual, como «Vio su vídeo
+    … (reporte #n)»; por el móvil no le llega a nadie más que a su autor. Si su autor la
+
     borra de la galería con el reporte sin cerrar, sale de su galería pero el archivo se guarda para los admins («el
     autor la borró de su galería») hasta que se cierre; entonces se borra de verdad.
   - **La respuesta** le llega al jugador al móvil (cartel, sonido y número en el icono) y al chat. Si quien responde

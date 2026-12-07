@@ -18,7 +18,7 @@ public final class Reporte {
 
     static final String[] CONOCIDAS = {"n", "cuando", "autor", "autor_nombre", "tipo", "contra", "contra_nombre", "contra_admin",
             "texto", "foto", "dimension", "x", "y", "z", "estado", "atiende", "atiende_nombre", "cerrado", "cerrado_por",
-            "cerrado_por_nombre", "en_vanish", "respuesta", "visto", "foto_borrada"};
+            "cerrado_por_nombre", "en_vanish", "respuesta", "visto", "foto_borrada", "video_ms", "video_bytes"};
 
     public final long n, cuando;
     public final UUID autor;
@@ -31,7 +31,7 @@ public final class Reporte {
     /** Si cuando se hizo, aquel contra quien va era admin (op o con un rango que da el panel): entonces solo lo ven los op. */
     public final boolean contraAdmin;
     public final String texto;
-    /** Una foto de la galería de su autor ("" si no lleva). */
+    /** Una foto o un vídeo de la galería de su autor ("" si no lleva): si es un vídeo, {@link #videoMs} no es 0. */
     public final String foto;
     /** Dónde estaba su autor al hacerlo. */
     public final String dimension;
@@ -54,7 +54,17 @@ public final class Reporte {
      * hasta que se cierre, y entonces se borra de verdad.
      */
     public boolean fotoBorrada;
+    /**
+     * Si lo adjunto es un vídeo: lo que dura (ms) y lo que ocupa su archivo (bytes); 0 si es una foto. Se guarda al
+     * hacerlo para poder mandarlo entero aunque su autor lo borre de la galería (se conserva, como una foto).
+     */
+    public int videoMs, videoBytes;
     CompoundTag otros;
+
+    /** Si lo adjunto es un vídeo. */
+    public boolean conVideo() {
+        return videoBytes > 0;
+    }
 
     /** El tipo que se enseña: los que esta versión no conoce (de una más nueva, por ejemplo), como «Otro». */
     public static int tipoMostrado(int tipo) {
@@ -109,6 +119,10 @@ public final class Reporte {
         t.putString("respuesta", respuesta);
         t.putBoolean("visto", visto);
         t.putBoolean("foto_borrada", fotoBorrada);
+        if (conVideo()) {
+            t.putInt("video_ms", videoMs);
+            t.putInt("video_bytes", videoBytes);
+        }
         return t;
     }
 
@@ -130,6 +144,9 @@ public final class Reporte {
         r.respuesta = t.getString("respuesta");
         r.visto = !t.contains("visto") || t.getBoolean("visto");
         r.fotoBorrada = t.getBoolean("foto_borrada");
+        r.videoMs = Math.max(0, t.getInt("video_ms"));
+        r.videoBytes = Math.max(0, t.getInt("video_bytes"));
+
         CompoundTag resto = t.copy();
         for (String clave : CONOCIDAS) resto.remove(clave);
         r.otros = resto.isEmpty() ? null : resto;

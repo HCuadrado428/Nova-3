@@ -3,6 +3,7 @@ package com.nova3.client.movil.ayuda;
 import com.nova3.client.movil.Vista;
 import com.nova3.client.movil.chats.Gente;
 import com.nova3.client.movil.fotos.FotosCliente;
+import com.nova3.client.movil.fotos.VideosCliente;
 import com.nova3.client.movil.ui.Lista;
 import com.nova3.client.movil.ui.Ui;
 import com.nova3.movil.fotos.FotoInfo;
@@ -13,7 +14,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Elegir una foto de mi galería para adjuntarla a un reporte (solo las mías: la galería es la mía). */
+/**
+ * Elegir una foto o un vídeo de mi galería para adjuntarlo a un reporte (solo los míos: la galería es la mía). Los
+ * vídeos llevan su ▶ y lo que duran, como en la galería.
+ */
 public class VistaElegirFoto extends Vista {
 
     private static final int COLUMNAS = 3, HUECO = 2, CELDA = (W - HUECO * (COLUMNAS + 1)) / COLUMNAS;
@@ -63,9 +67,12 @@ public class VistaElegirFoto extends Vista {
             for (int i = 0; i < orden.size(); i++) {
                 int x = HUECO + (i % COLUMNAS) * (CELDA + HUECO), y = lista.origenY() + (i / COLUMNAS) * (CELDA + HUECO);
                 if (y + CELDA < ARRIBA || y > ARRIBA + alto) continue;
-                FotosCliente.Imagen im = FotosCliente.imagen(orden.get(i).id(), FotosCliente.Forma.CUADRADO);
+                FotoInfo f = orden.get(i);
+                FotosCliente.Imagen im = FotosCliente.imagen(f.id(), FotosCliente.Forma.CUADRADO);
                 if (im != null) im.llenar(g, x, y, CELDA, CELDA);
                 else Ui.rect(g, x, y, CELDA, CELDA, Ui.TARJETA);
+                if (f.video()) VideosCliente.insignia(g, x, y, CELDA, CELDA, f.duracion());
+
                 if (dentro && Ui.dentro(mx, my, x, y, CELDA, CELDA)) Ui.rect(g, x, y, CELDA, CELDA, 0x30FFFFFF);
             }
         });

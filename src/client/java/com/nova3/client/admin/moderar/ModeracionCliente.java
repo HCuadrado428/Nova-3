@@ -53,6 +53,12 @@ public final class ModeracionCliente {
 
     public record Comentario(long publicacion, long n, String texto, long cuando) {}
 
+    /**
+     * Una llamada del historial de alguien: con quién (o qué grupo), de qué tipo ({@code Llamadas.PERDIDA}, {@code HECHA}
+     * o {@code RECIBIDA}), si era videollamada, cuándo y cuánto duró (ms).
+     */
+    public record LlamadaDe(String nombre, boolean grupo, int tipo, boolean video, long cuando, long ms) {}
+
     /** Sube cada vez que llega algo: las vistas lo miran para saber si tienen que rehacerse. */
     public static int version;
 
@@ -100,6 +106,10 @@ public final class ModeracionCliente {
     public static UUID comentariosDe;
     public static int comentariosTotal;
     public static final List<Comentario> COMENTARIOS = new ArrayList<>();
+
+    public static UUID llamadasDe;
+    public static int llamadasTotal;
+    public static final List<LlamadaDe> LLAMADAS = new ArrayList<>();
 
     public static boolean lecturasMas;
     public static final List<Linea> LECTURAS = new ArrayList<>();
@@ -291,6 +301,17 @@ public final class ModeracionCliente {
             if (COMENTARIOS.removeIf(c -> c.publicacion() == n && c.n() == cn)) comentariosTotal--;
             version++;
         });
+        PanelCliente.alRecibir(v, "llamadas", b -> {
+            UUID de = b.readUUID();
+            int desde = b.readVarInt();
+            if (desde == 0 || !de.equals(llamadasDe)) LLAMADAS.clear();
+            llamadasDe = de;
+            llamadasTotal = b.readVarInt();
+            int n = b.readVarInt();
+            for (int i = 0; i < n; i++)
+                LLAMADAS.add(new LlamadaDe(b.readUtf(), b.readBoolean(), b.readByte(), b.readBoolean(), b.readLong(), b.readLong()));
+            version++;
+        });
         PanelCliente.alRecibir(v, "lecturas", b -> {
             if (b.readBoolean()) LECTURAS.clear();
             lecturasMas = b.readBoolean();
@@ -343,10 +364,12 @@ public final class ModeracionCliente {
         PUBLICACIONES.clear();
         COMENTARIOS.clear();
         LECTURAS.clear();
+        LLAMADAS.clear();
         FOTOS_PANEL.clear();
         VIDEOS_PANEL.clear();
         filtro = aviso = "";
-        inventarioDe = historialDe = chatsDe = bancoDe = fotosDe = publicacionesDe = comentariosDe = null;
+        inventarioDe = historialDe = chatsDe = bancoDe = fotosDe = publicacionesDe = comentariosDe = llamadasDe = null;
+
         mensajesChat = chatPedido = -1;
         chatPedidoDe = null;
         version++;

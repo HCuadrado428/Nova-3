@@ -41,6 +41,8 @@ public class VistaReportes extends VistaPanel {
     private long elegido = -1;
     /** Si la foto se ve en grande (ocupando la derecha). */
     private boolean fotoGrande;
+    /** Con un vídeo en grande: el botón de reproducir/pausa (cambia de texto al dibujar). */
+    private Button play;
     private String respuesta = "";
     private boolean respuestaEnfocada;
     private EditBox caja;
@@ -98,6 +100,15 @@ public class VistaReportes extends VistaPanel {
         filtro = f;
         pedirLista();
         rehacer();
+    }
+
+    /**
+     * El reproductor del vídeo adjunto (se pide en cada fotograma en que se dibuja), o null si lo adjunto no es un vídeo.
+     * El vídeo se pide por esta sección ({@code ver_video}), y queda apuntado como lectura con el número del reporte.
+     */
+    public com.nova3.client.movil.fotos.Reproductor reproductor() {
+        ReportesCliente.Detalle d = detalle();
+        return d == null || !d.video() ? null : com.nova3.client.movil.fotos.VideosCliente.reproductor("reporte:" + d.foto(), d.foto(), false);
     }
 
     /** Ve la foto en grande o la vuelve a dejar pequeña. */
@@ -215,10 +226,20 @@ public class VistaReportes extends VistaPanel {
         }
 
         // la foto: un botón debajo para verla en grande, y otro para volver
+        play = null;
         if (hay && !d.foto().isEmpty()) {
             int[] f = cajaFoto(d);
-            if (fotoGrande) boton(dx() + (dw() - 120) / 2, y + h - BOTON, 120, Component.translatable("panel.nova3.reportes.foto_volver"), null, b -> fotoGrande(false));
-            else boton(f[0], f[1] + f[3] + 2, f[2], Component.translatable("panel.nova3.reportes.foto_ampliar"), null, b -> fotoGrande(true));
+            if (fotoGrande && d.video()) {
+                // un vídeo: volver y reproducir/pausa, uno al lado del otro
+                int bw = 120, bx = dx() + (dw() - 2 * bw - HUECO) / 2;
+                boton(bx, y + h - BOTON, bw, Component.translatable("panel.nova3.reportes.foto_volver"), null, b -> fotoGrande(false));
+                play = boton(bx + bw + HUECO, y + h - BOTON, bw, Component.translatable("panel.nova3.moviles.pausa"), null, b -> {
+                    com.nova3.client.movil.fotos.Reproductor rep = reproductor();
+                    if (rep != null) rep.alternar();
+                });
+            } else if (fotoGrande) boton(dx() + (dw() - 120) / 2, y + h - BOTON, 120, Component.translatable("panel.nova3.reportes.foto_volver"), null, b -> fotoGrande(false));
+            else boton(f[0], f[1] + f[3] + 2, f[2], Component.translatable(d.video() ? "panel.nova3.reportes.video_ver" : "panel.nova3.reportes.foto_ampliar"),
+                    null, b -> fotoGrande(true));
         }
 
         // lo del reporte (cabecera, texto y respuesta), en una zona que se desplaza con la rueda: así se lee entero
@@ -364,6 +385,10 @@ public class VistaReportes extends VistaPanel {
             PanelUi.texto(g, I18n.get("panel.nova3.moderar.cargando"), dx, y + 4, dw, PanelUi.APAGADO);
             return;
         }
+        if (fotoGrande && d.video()) {
+            dibujarVideo(g, d, dx, y, dw, h - BOTON - HUECO);
+            return;
+        }
         if (fotoGrande && !d.foto().isEmpty()) {
             FotosCliente.Imagen im = FotosCliente.imagen(d.foto(), FotosCliente.Forma.GRANDE);
             if (im == null) im = FotosCliente.imagen(d.foto(), FotosCliente.Forma.CUADRADO);
@@ -380,8 +405,36 @@ public class VistaReportes extends VistaPanel {
             if (im != null) im.caber(g, f[0], f[1], f[2], f[3]);
             else PanelUi.centrado(g, I18n.get(FotosCliente.noHay(d.foto()) ? "panel.nova3.moviles.foto_no_hay" : "panel.nova3.moderar.cargando"),
                     f[0] + f[2] / 2, f[1] + f[3] / 2 - 4, f[2] - 4, PanelUi.APAGADO);
+            // un vídeo: lo que dura, abajo a la izquierda (con la letra del juego, con sombra)
+            if (d.video()) PanelUi.texto(g, "▶" + com.nova3.client.movil.fotos.VideosCliente.tiempo(d.videoMs()), f[0] + 3, f[1] + f[3] - 11, f[2] - 6, PanelUi.BLANCO);
         }
     }
+
+    /** El vídeo adjunto en grande: la imagen, debajo la barra de lo que lleva y el tiempo; el botón de abajo dice qué hará. */
+    private void dibujarVideo(GuiGraphics g, ReportesCliente.Detalle d, int vx, int vy, int vw, int vh) {
+        com.nova3.client.movil.fotos.Reproductor rep = reproductor();
+        int abajo = 16;
+        if (rep.roto() || FotosCliente.noHay(d.foto())) {
+            PanelUi.centrado(g, I18n.get(FotosCliente.noHay(d.foto()) ? "panel.nova3.moviles.foto_no_hay" : "panel.nova3.moviles.video_no"),
+                    vx + vw / 2, vy + vh / 2 - 4, vw, PanelUi.APAGADO);
+            if (play != null) play.active = false;
+            return;
+        }
+        int[] donde = rep.dibujar(g, vx, vy, vw, vh - abajo, false);
+        if (donde == null || !rep.listo())
+            PanelUi.centrado(g, I18n.get("panel.nova3.moderar.cargando"), vx + vw / 2, vy + (vh - abajo) / 2 - 4, vw, PanelUi.APAGADO);
+        int dur = rep.duracion() > 0 ? rep.duracion() : d.videoMs();
+        String t = com.nova3.client.movil.fotos.VideosCliente.tiempo(rep.posicion()) + " / " + com.nova3.client.movil.fotos.VideosCliente.tiempo(dur);
+        int anchoT = PanelUi.letra().width(t), ancho = Math.min(182, vw - anchoT - 8);
+        int bx = vx + (vw - ancho - anchoT - 8) / 2, by = vy + vh - abajo + 6;
+        PanelUi.barra(g, bx, by + 2, ancho, dur <= 0 ? 0F : (float) rep.posicion() / dur, PanelUi.BARRA_BLANCA);
+        PanelUi.texto(g, t, bx + ancho + 8, by, anchoT + 2, PanelUi.GRIS);
+        if (play != null) {
+            play.active = rep.listo();
+            play.setMessage(Component.translatable(rep.reproduciendo() ? "panel.nova3.moviles.pausa" : "panel.nova3.moviles.reproducir"));
+        }
+    }
+
 
     @Override
     public void dibujarEncima(GuiGraphics g, int mx, int my) {
