@@ -48,6 +48,7 @@ public class Nova3 implements ModInitializer {
         Panel.registrar();
         PelucheEventos.registrar();
         Mapa.registrar();
+        com.nova3.pociones.Pociones.registrar();
         // donde se juntan dos sistemas: el vanish de los admins decide quién puede abrirles un chat
         Chats.permisoAbrir = Chats.permisoAbrir.and(Vanish::dejaAbrirChat);
         Agenda.verConectado = Agenda.verConectado.and((para, quien) -> !Vanish.esta(quien) || Vanish.puedeVer(para));

@@ -51,6 +51,7 @@ final class Pasos {
         PasosCompeticion.definir();
         videos();
         PasosModeracion.videos();
+        PasosPociones.definir();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */

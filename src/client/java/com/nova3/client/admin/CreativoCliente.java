@@ -51,7 +51,7 @@ public final class CreativoCliente {
     /** Si este jugador puede coger eso en creativo. */
     public static boolean permitido(ItemStack pila) {
         Set<Item> p = permitidos;
-        return p == null || pila.isEmpty() || p.contains(pila.getItem());
+        return p == null || pila.isEmpty() || p.contains(pila.getItem()) && !com.nova3.admin.Creativo.conPocionVetada(pila);
     }
 
     /** Si esa pestaña del creativo no tiene nada que este jugador pueda coger: entonces no se le enseña. */

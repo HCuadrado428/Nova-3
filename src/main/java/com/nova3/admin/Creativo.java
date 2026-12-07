@@ -25,6 +25,8 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -106,6 +108,24 @@ public final class Creativo {
     private static final Map<UUID, Map<String, Integer>> AVISADO = new HashMap<>();
     /** Los límites ya pasados a números de objeto, para mandarlos por la red sin rehacerlos cada vez. */
     private static final Map<LimiteCreativo, long[]> BITS = new WeakHashMap<>();
+
+    /**
+     * Las pociones que no se cogen con límite aunque la poción (el objeto) esté en la lista: las de admin de Nova 3. Recibe
+     * el id de la botella ({@code nova3:espejismo}); lo pone {@code Pociones.registrar()}.
+     */
+    public static java.util.function.Predicate<String> pocionVetada = id -> false;
+
+    /** Si esa botella está vetada (también con su id sin espacio de nombres, como lo lee el juego). */
+    private static boolean vetada(String id) {
+        ResourceLocation r = ResourceLocation.tryParse(id);
+        return r != null && pocionVetada.test(r.toString());
+    }
+
+    /** Si ese objeto lleva una poción vetada (para que el cliente no la enseñe en el creativo con límite). */
+    public static boolean conPocionVetada(ItemStack pila) {
+        CompoundTag t = pila.getTag();
+        return t != null && t.get("Potion") instanceof StringTag p && vetada(p.getAsString());
+    }
 
     /** Por dónde salen los paquetes del juego que devuelven a un cliente a la realidad. Solo se cambia en las pruebas. */
     public static BiConsumer<ServerPlayer, Packet<?>> salida = (j, p) -> j.connection.send(p);
@@ -256,7 +276,7 @@ public final class Creativo {
             boolean vale = switch (clave) {
                 case "Damage", "RepairCost", "HideFlags" -> v instanceof NumericTag n && n.getAsInt() >= 0;
                 case "display" -> v instanceof CompoundTag c && nombreInocuo(c);
-                case "Potion" -> v instanceof StringTag t && existe(BuiltInRegistries.POTION, t.getAsString());
+                case "Potion" -> v instanceof StringTag t && existe(BuiltInRegistries.POTION, t.getAsString()) && !vetada(t.getAsString());
                 case "Enchantments", "StoredEnchantments" -> v instanceof ListTag l && encantamientosInocuos(l);
                 case "BlockEntityTag" -> v instanceof CompoundTag c && bloqueInocuo(limite, c, fondo, nodos);
                 // lo que ponen las pestañas del creativo en sus objetos
@@ -318,11 +338,26 @@ public final class Creativo {
         return true;
     }
 
-    /** El efecto de un estofado sospechoso: como los de las flores, corto. */
+    /** Los efectos que dan las flores de vanilla en un estofado sospechoso (los únicos que puede llevar uno del creativo de rango). */
+    private static Set<Integer> efectosDeFlores;
+
+    private static Set<Integer> efectosDeFlores() {
+        if (efectosDeFlores == null) {
+            Set<Integer> s = new java.util.HashSet<>();
+            for (MobEffect e : new MobEffect[]{MobEffects.SATURATION, MobEffects.NIGHT_VISION, MobEffects.FIRE_RESISTANCE, MobEffects.BLINDNESS,
+                    MobEffects.WEAKNESS, MobEffects.REGENERATION, MobEffects.JUMP, MobEffects.POISON, MobEffects.WITHER})
+                s.add(MobEffect.getId(e));
+            efectosDeFlores = Set.copyOf(s);
+        }
+        return efectosDeFlores;
+    }
+
+    /** El efecto de un estofado sospechoso: solo los de las flores de vanilla, cortos. */
     private static boolean estofadoInocuo(ListTag l) {
         if (l.size() > 4) return false;
         for (Tag t : l)
-            if (!(t instanceof CompoundTag c) || !soloClaves(c, "EffectId", "EffectDuration") || !entre(c.get("EffectId"), 0, 255)
+            if (!(t instanceof CompoundTag c) || !soloClaves(c, "EffectId", "EffectDuration") || !(c.get("EffectId") instanceof NumericTag id)
+                    || !efectosDeFlores().contains(id.getAsInt())
                     || (c.contains("EffectDuration") && !entre(c.get("EffectDuration"), 0, MAX_ESTOFADO))) return false;
         return true;
     }

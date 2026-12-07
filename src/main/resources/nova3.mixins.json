@@ -18,7 +18,13 @@
 		"PerlaMixin",
 		"ServidorMixin",
 		"TeletransporteAzarMixin",
-		"TeletransporteMixin"
+		"TeletransporteMixin",
+		"AlquimiaInvoker",
+		"ConexionPocionesMixin",
+		"EntidadPocionesMixin",
+		"EntidadVivaPocionesMixin",
+		"JugadorPocionesMixin",
+		"MobPocionesMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -22,7 +22,9 @@
 			"com.nova3.pruebas.ModeracionVideosPruebas",
 			"com.nova3.pruebas.CompeticionPruebas",
 			"com.nova3.pruebas.PaloSelfiePruebas",
-			"com.nova3.pruebas.VideosPruebas"
+			"com.nova3.pruebas.VideosPruebas",
+			"com.nova3.pruebas.PocionesPruebas",
+			"com.nova3.pruebas.PocionesRevisionPruebas"
 		]
 	},
 	"depends": {

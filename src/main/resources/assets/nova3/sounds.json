@@ -48,5 +48,23 @@
       "nova3:movil_foto"
     ],
     "subtitle": "subtitles.nova3.movil_foto"
+  },
+  "pociones_palmada": {
+    "sounds": [
+      "nova3:pociones_palmada"
+    ],
+    "subtitle": "subtitles.nova3.pociones_palmada"
+  },
+  "pociones_pompa": {
+    "sounds": [
+      "nova3:pociones_pompa"
+    ],
+    "subtitle": "subtitles.nova3.pociones_pompa"
+  },
+  "pociones_pisoton": {
+    "sounds": [
+      "nova3:pociones_pisoton"
+    ],
+    "subtitle": "subtitles.nova3.pociones_pisoton"
   }
 }
