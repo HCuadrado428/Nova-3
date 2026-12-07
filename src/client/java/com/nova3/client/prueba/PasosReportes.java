@@ -86,12 +86,13 @@ final class PasosReportes {
 
     private static volatile String miFoto = "";
     private static volatile long largoCerrado = -1, largoAbierto = -1;
+    /** Un texto y una respuesta de 300 letras justas (lo más largo que se deja). */
     private static final String TEXTO_LARGO = "Beto lleva toda la tarde siguiéndome por el pueblo: me rompe los cultivos, me quita las "
             + "zanahorias del cofre de la granja, se ríe en el chat y cuando le digo que pare me encierra en una caja de cristal al lado "
-            + "del spawn. Ya van tres veces hoy y no sé qué más hacer, por favor venid a verlo cuando podáis, gracias de verdad. Fin.";
+            + "del spawn. Ya van tres veces hoy y no sé qué hacer, venid a verlo cuando podáis. Gracias.";
     private static final String RESPUESTA_LARGA = "Hemos mirado lo que ha pasado: Beto estuvo rompiendo tus cultivos y quitándote cosas de "
-            + "la granja. Le hemos congelado un rato, le hemos devuelto las zanahorias a tu cofre y le hemos avisado de que si vuelve a "
-            + "encerrarte se queda sin móvil una semana. Si vuelve a pasar, manda otro reporte con una foto y lo vemos enseguida. Fin.";
+            + "la granja. Le hemos congelado un rato, te hemos devuelto las zanahorias al cofre y le hemos avisado de que si vuelve a "
+            + "encerrarte se queda sin móvil una semana. Si vuelve a pasar, manda otro reporte con una foto.";
 
     /** Ese texto, con 300 letras justas (lo más largo que se deja). */
     private static String largo(String t) {

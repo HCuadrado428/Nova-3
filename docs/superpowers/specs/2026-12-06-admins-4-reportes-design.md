@@ -39,3 +39,15 @@ Idea mía para seguir mejorando (el dueño pidió «no pares, mejora más cosas�
 - Que se pueda inundar a los admins de reportes.
 - Que un jugador vea reportes de otros o fotos ajenas.
 - Que un reporte contra un admin lo vea ese admin sin ser op.
+
+## Tras la revisión independiente
+- Crear un reporte va solo al registro del servidor (`[Reportes] ...`) y a `nova3_reportes.dat`: no a la cola de
+  acciones de moderación. Lo que hacen los admins (atender, ir allí, ir al jugador, cerrar, reabrir, ver la foto), sí.
+- El reportado nunca ve, atiende ni recibe el aviso de un reporte contra él, aunque sea op. Si nadie conectado puede
+  verlo, espera y el registro del servidor lo dice.
+- Avisos: como mucho `reportes.avisos_por_minuto` (6) entre todos; el resto, en un «N reportes nuevos». Como mucho
+  `reportes.abiertos_total` (200) sin cerrar entre todos.
+- La foto que el autor borra de su galería con el reporte sin cerrar se conserva (`Fotos.conservarAlBorrar`) hasta
+  cerrarlo. Su lectura se apunta siempre con «(reporte #n)» y el cliente la vuelve a pedir al abrir el reporte.
+- El panel enseña la cabecera, el texto y la respuesta en una zona que se desplaza con la rueda (`PanelUi.Lista`).
+- «Atender» el de otro admin pide confirmación y le avisa. El tope de cerrados quita por fecha de cierre.
