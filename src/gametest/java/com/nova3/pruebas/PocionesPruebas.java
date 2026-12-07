@@ -447,7 +447,7 @@ public class PocionesPruebas implements FabricGameTest {
             s.setPvpAllowed(true);
             dar(gigante, Pociones.GIGANTE, 0);
             TicPociones.tic(gigante);
-            entre(List.of(gigante, cerca, p), () -> gigante.causeFallDamage(5.0F, 1.0F, h.getLevel().damageSources().fall()));
+            entre(List.of(gigante, cerca, p), () -> gigante.causeFallDamage(7.0F, 1.0F, h.getLevel().damageSources().fall()));
             comprobar(casi(p.getHealth(), p.getMaxHealth() - 6.0F), "el pisotón no hace daño alrededor: " + p.getHealth());
             int tope = Config.SERVIDOR.entero(Pociones.TOPE_PISOTON);
             comprobar(casi(cerca.getHealth(), 20.0F - tope), "el pisotón no respeta el tope contra jugadores: " + cerca.getHealth());
