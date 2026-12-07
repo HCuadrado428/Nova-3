@@ -141,7 +141,7 @@ public final class Pociones {
             TOPE_PISOTON = "pociones.pisoton.tope_jugadores";
     /** Estática: tope del calambre a jugadores. Térmica y camaleón: lo más que pueden durar (ventajas de PvP). */
     public static final String TOPE_ESTATICA = "pociones.estatica.tope_jugadores", MAX_TERMICA = "pociones.vision_termica.segundos_max",
-            MAX_CAMALEON = "pociones.camaleon.segundos_max";
+            MAX_CAMALEON = "pociones.camaleon.segundos_max", MAX_SEDANTE = "pociones.sedante.segundos_max";
 
     /**
      * Apunta una poción: su efecto, sus botellas (normal, larga y fuerte si la tiene), su interruptor y, si la ven los

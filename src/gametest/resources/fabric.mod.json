@@ -21,7 +21,8 @@
 			"com.nova3.pruebas.PaloSelfiePruebas",
 			"com.nova3.pruebas.PocionesPruebas",
 			"com.nova3.pruebas.PocionesRevisionPruebas",
-			"com.nova3.pruebas.PocionesRarezasPruebas"
+			"com.nova3.pruebas.PocionesRarezasPruebas",
+			"com.nova3.pruebas.PocionesRarezasRevisionPruebas"
 		]
 	},
 	"depends": {

@@ -45,6 +45,10 @@ public final class Rarezas {
     /** Imán: radio de la normal y de la fuerte, y cuántos objetos como mucho mueve a la vez. */
     public static final double RADIO_IMAN = 6.0D, RADIO_IMAN_FUERTE = 10.0D;
     public static final int MAX_IMAN = 48;
+    /** Imán: cuántos objetos sueltos se miran como mucho en cada vuelta. */
+    public static final int MAX_CANDIDATOS_IMAN = 64;
+    /** Imán: cuántos objetos se miraron en la última vuelta (para las pruebas). */
+    public static int imanMirados;
     /** Estática: cada cuánto puede dar un calambre, a cuántos a la vez y cuánto quita a una criatura que no es jugador. */
     public static final int ESPERA_CALAMBRE = 20, MAX_CALAMBRES = 4;
     public static final float CALAMBRE = 2.0F;
