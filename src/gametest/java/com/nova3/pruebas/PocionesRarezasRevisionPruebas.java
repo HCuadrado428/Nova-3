@@ -145,7 +145,7 @@ public class PocionesRarezasRevisionPruebas implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void imanNoRobaLoDeOtros(GameTestHelper h) {
         ServerPlayer leo = jugador(h, "iman_leo", 1.5D, 2.0D, 1.5D);
-        ServerPlayer mia = jugador(h, "iman_mia", 1.5D, 2.0D, 7.5D);
+        ServerPlayer mia = jugador(h, "iman_mia", 4.5D, 2.0D, 4.5D);
         ServerPlayer ana = jugador(h, "iman_ana", 6.5D, 2.0D, 1.5D);
         // lo que no es de nadie, sí
         ItemEntity libre = objeto(h, 1.5D, 2.5D, 4.5D);
@@ -187,9 +187,9 @@ public class PocionesRarezasRevisionPruebas implements FabricGameTest {
 
     @GameTest(template = EMPTY_STRUCTURE)
     public void imanConTopesYSinPaquetesDeMas(GameTestHelper h) {
-        ServerPlayer leo = jugador(h, "iman2_leo", 3.5D, 2.0D, 3.5D);
+        ServerPlayer leo = jugador(h, "iman2_leo", 1.5D, 2.0D, 1.5D);
         List<ItemEntity> muchos = new ArrayList<>();
-        for (int i = 0; i < 150; i++) muchos.add(objeto(h, 1.0D + (i % 6) * 0.8D, 2.5D + (i / 36) * 0.3D, 0.5D + ((i / 6) % 6) * 0.3D));
+        for (int i = 0; i < 150; i++) muchos.add(objeto(h, 2.5D + (i % 6) * 0.4D, 2.5D + (i / 36) * 0.3D, 2.5D + ((i / 6) % 6) * 0.3D));
         dar(leo, Pociones.IMAN, 0);
         entre(List.of(leo), List.of(leo), () -> dosTics(leo));
         comprobar(Rarezas.imanMirados > 0 && Rarezas.imanMirados <= Rarezas.MAX_CANDIDATOS_IMAN,
@@ -199,7 +199,7 @@ public class PocionesRarezasRevisionPruebas implements FabricGameTest {
         comprobar(movidos > 0 && movidos <= Rarezas.MAX_IMAN, "el imán mueve demasiados objetos: " + movidos);
         for (ItemEntity o : muchos) o.discard();
         // uno que ya va deprisa hacia él no se vuelve a mandar; uno quieto, sí
-        ItemEntity va = objeto(h, 7.5D, 2.9D, 3.5D), quieto = objeto(h, 3.5D, 2.9D, 7.5D);
+        ItemEntity va = objeto(h, 5.5D, 2.9D, 1.5D), quieto = objeto(h, 1.5D, 2.9D, 4.5D);
         va.setDeltaMovement(-0.5D, 0.0D, 0.0D);
         va.hurtMarked = false;
         quieto.hurtMarked = false;
