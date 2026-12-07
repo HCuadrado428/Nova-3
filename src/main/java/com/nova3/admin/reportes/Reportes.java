@@ -92,7 +92,11 @@ public final class Reportes {
 
     // las opciones de la configuración
     public static final String ABIERTOS_MAX = "reportes.abiertos_maximo", SEGUNDOS_ENTRE = "reportes.segundos_entre",
-            POR_DIA = "reportes.por_dia", CERRADOS_MAX = "reportes.cerrados_maximo";
+            POR_DIA = "reportes.por_dia", CERRADOS_MAX = "reportes.cerrados_maximo", AVISOS_MINUTO = "reportes.avisos_por_minuto",
+            ABIERTOS_TOTAL = "reportes.abiertos_total";
+    public static java.util.function.Consumer<String> registro = linea -> com.nova3.Nova3.LOG.info(linea);
+    public static void repartirAvisos(MinecraftServer s) {}
+    public static void reiniciarAvisos() {}
 
     /** Quién está conectado (los avisos y el contador van a ellos). Solo se cambia en las pruebas. */
     public static Function<MinecraftServer, Collection<ServerPlayer>> conectados = s -> s.getPlayerList().getPlayers();
@@ -139,7 +143,7 @@ public final class Reportes {
             else enviarReporte(j, r);
         });
         PanelRed.alRecibir(s, "pedir_foto", (j, b) -> pedirFoto(j, b.readUtf(Fotos.LARGO_ID), b.readBoolean()));
-        PanelRed.alRecibir(s, "atender", (j, b) -> atender(j, b.readVarLong()));
+        PanelRed.alRecibir(s, "atender", (j, b) -> { long n = b.readVarLong(); b.readBoolean(); atender(j, n); });
         PanelRed.alRecibir(s, "ir_alli", (j, b) -> irAlli(j, b.readVarLong()));
         PanelRed.alRecibir(s, "ir_jugador", (j, b) -> irJugador(j, b.readVarLong()));
         PanelRed.alRecibir(s, "cerrar", (j, b) -> cerrar(j, b.readVarLong(), b.readUtf(MAX_TEXTO * 2)));

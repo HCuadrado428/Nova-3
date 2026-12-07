@@ -153,7 +153,7 @@ public class ReportesPruebas implements FabricGameTest {
         BiConsumer<ServerPlayer, FriendlyByteBuf> salidaPanel = PanelRed.salida, salidaMovil = MovilRed.salida;
         BiConsumer<ServerPlayer, Component> avisoSalida = Reportes.avisoSalida, mensajeSalida = Reportes.mensajeSalida;
         Function<MinecraftServer, Collection<ServerPlayer>> conectados = Reportes.conectados;
-        Consumer<String> registro = Moderacion.registro;
+        Consumer<String> registro = Moderacion.registro, registroReportes = Reportes.registro;
         LongSupplier ahora = Moderacion.ahora;
         BiPredicate<MinecraftServer, UUID> opFuera = Moderacion.opDesconectado;
         DatosAdmin datos = DatosAdmin.de(s);
@@ -168,7 +168,9 @@ public class ReportesPruebas implements FabricGameTest {
         Reportes.mensajeSalida = (j, c) -> m.mensajes.add(new Mensaje(j, c));
         Reportes.conectados = srv -> todos;
         Moderacion.registro = m.lineas::add;
+        Reportes.registro = m.lineas::add;
         Moderacion.ahora = () -> m.reloj;
+        Reportes.reiniciarAvisos();
         PanelRed.nuevoSegundo();
         MovilRed.nuevoSegundo();
         try {
@@ -181,6 +183,8 @@ public class ReportesPruebas implements FabricGameTest {
             Reportes.mensajeSalida = mensajeSalida;
             Reportes.conectados = conectados;
             Moderacion.registro = registro;
+            Reportes.registro = registroReportes;
+            Reportes.reiniciarAvisos();
             Moderacion.ahora = ahora;
             Moderacion.opDesconectado = opFuera;
             DatosReportes dr = DatosReportes.de(s);
@@ -281,7 +285,8 @@ public class ReportesPruebas implements FabricGameTest {
                     "el reporte no se guarda como se ha mandado");
             comprobar(r.estado == Reporte.ABIERTO && r.dimension.equals("minecraft:overworld") && r.x == ana.getBlockX() && r.y == ana.getBlockY(),
                     "la posición no se guarda sola");
-            comprobar(apuntadas(h, ana, "reporte_crear").size() == 1 && m.lineaCon("reporte_crear", "ana_crea", "beto_crea"), "crear no queda apuntado con su autor");
+            comprobar(apuntadas(h, ana, "reporte_crear").isEmpty(), "crear un reporte va al registro de moderación");
+            comprobar(m.lineaCon("[Reportes]", "ana_crea", "beto_crea", "#" + r.n), "crear no queda en el registro del servidor con su autor");
             comprobar(m.ultimo(m.movil, ana, Reportes.APP.id(), "mis") != null, "no le llega su lista");
         });
         h.succeed();
@@ -385,7 +390,7 @@ public class ReportesPruebas implements FabricGameTest {
             DatosAdmin.de(s).asignar(mod.getUUID(), r.id());
             lista(mod, Reportes.ABIERTOS);
             comprobar(m.lista(mod).contains(n), "el rango no ve el reporte en la lista");
-            comprobar(panel(mod, "atender", b -> b.writeVarLong(n)) && ultimoDe(h, ana).estado == Reporte.ATENDIENDO, "el rango no puede atender");
+            comprobar(panel(mod, "atender", b -> { b.writeVarLong(n); b.writeBoolean(false); }) && ultimoDe(h, ana).estado == Reporte.ATENDIENDO, "el rango no puede atender");
             lista(mod, Reportes.MIOS);
             comprobar(m.lista(mod).contains(n), "no sale en «míos» al atenderlo");
             s.getCommands().performPrefixedCommand(mod.createCommandSourceStack(), "reportes " + n);
@@ -446,7 +451,7 @@ public class ReportesPruebas implements FabricGameTest {
             crear(ana, Reporte.BUG, "", "Se me ha caído el cofre al vacío", "");
             Reporte r = ultimoDe(h, ana);
             long n = r.n;
-            comprobar(panel(op, "atender", b -> b.writeVarLong(n)) && r.estado == Reporte.ATENDIENDO && op.getUUID().equals(r.atiende), "no se atiende");
+            comprobar(panel(op, "atender", b -> { b.writeVarLong(n); b.writeBoolean(false); }) && r.estado == Reporte.ATENDIENDO && op.getUUID().equals(r.atiende), "no se atiende");
             comprobar(apuntadas(h, op, "reporte_atender").size() == 1, "atender no queda apuntado");
             // sin respuesta no se cierra
             panel(op, "cerrar", b -> { b.writeVarLong(n); b.writeUtf("   "); });
@@ -557,6 +562,12 @@ public class ReportesPruebas implements FabricGameTest {
         t.putString("respuesta", "vale");
         t.putString("campo_nuevo", "guárdame");
         l.add(t);
+        CompoundTag raro = new CompoundTag();
+        raro.putLong("n", 8);
+        raro.putUUID("autor", UUID.nameUUIDFromBytes("x".getBytes()));
+        raro.putInt("tipo", 9);
+        raro.putString("texto", "de un tipo que esta versión no conoce");
+        l.add(raro);
         CompoundTag roto = new CompoundTag();
         roto.putString("sin_numero", "?");
         l.add(roto);
@@ -566,7 +577,14 @@ public class ReportesPruebas implements FabricGameTest {
         CompoundTag otra = d.save(new CompoundTag());
         comprobar(otra.getInt("version") == 9 && otra.getString("de_otra_version").equals("hola"), "no conserva lo de otra versión");
         ListTag l2 = otra.getList("reportes", 10);
-        comprobar(l2.size() == 2, "se pierde un reporte (o el ilegible)");
+        comprobar(l2.size() == 3, "se pierde un reporte (o el ilegible)");
+        // un tipo que no se conoce se conserva tal cual y se enseña como «Otro»
+        comprobar(d.reporte(8) != null && d.reporte(8).tipo == 9, "un tipo desconocido no se conserva al leer");
+        boolean tipoGuardado = false;
+        for (int i = 0; i < l2.size(); i++) tipoGuardado |= l2.getCompound(i).getLong("n") == 8 && l2.getCompound(i).getInt("tipo") == 9;
+        comprobar(tipoGuardado, "un tipo desconocido no se conserva al guardar");
+        comprobar(Reporte.tipoMostrado(9) == Reporte.OTRO && Reporte.tipoMostrado(-3) == Reporte.OTRO && Reporte.tipoMostrado(Reporte.BUG) == Reporte.BUG,
+                "un tipo desconocido no se enseña como «Otro»");
         boolean conserva = false;
         for (int i = 0; i < l2.size(); i++) conserva |= l2.getCompound(i).getString("campo_nuevo").equals("guárdame");
         comprobar(conserva, "no conserva lo que no entiende de un reporte");
@@ -574,8 +592,286 @@ public class ReportesPruebas implements FabricGameTest {
         comprobar(nuevo.n == 40, "el siguiente número no sigue al guardado");
         // el tope de cerrados: se van los más viejos, los abiertos nunca
         d.recortar(0);
-        comprobar(d.reporte(7) == null && d.reporte(40) != null, "el tope de cerrados no recorta bien");
+        comprobar(d.reporte(7) == null && d.reporte(8) != null && d.reporte(40) != null, "el tope de cerrados no recorta bien");
         comprobar(Config.SERVIDOR.entero(Reportes.CERRADOS_MAX) >= 10, "falta la opción del tope de cerrados");
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ lo que encontró la revisión
+
+    /** Los reportes los hacen jugadores: no van a la cola de acciones de moderación y, por muchos que sean, no echan ninguna. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void muchosReportesNoEchanAccionesDeModeracion(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_inunda"), victima = jugador(h, "victima_inunda");
+        List<ServerPlayer> pesados = new ArrayList<>();
+        for (int i = 0; i < 3; i++) pesados.add(jugador(h, "inunda" + i));
+        List<ServerPlayer> todos = new ArrayList<>(pesados);
+        todos.add(op);
+        todos.add(victima);
+        MinecraftServer s = h.getLevel().getServer();
+        String[] claves = {Moderacion.REGISTRO_MAX, Reportes.ABIERTOS_MAX, Reportes.POR_DIA, Reportes.SEGUNDOS_ENTRE};
+        String[] antes = new String[claves.length];
+        for (int i = 0; i < claves.length; i++) antes[i] = String.valueOf(Config.SERVIDOR.entero(claves[i]));
+        montar(h, Set.of(op), todos, m -> {
+            try {
+                Config.SERVIDOR.fijar(Moderacion.REGISTRO_MAX, "100");
+                Config.SERVIDOR.fijar(Reportes.ABIERTOS_MAX, "50");
+                Config.SERVIDOR.fijar(Reportes.POR_DIA, "1000");
+                Config.SERVIDOR.fijar(Reportes.SEGUNDOS_ENTRE, "0");
+                comprobar(Moderar.silenciar(op, victima.getUUID(), 2), "no se silencia");
+                List<DatosModeracion.Entrada> silencio = apuntadas(h, op, "silenciar");
+                comprobar(silencio.size() == 1, "el silencio no queda apuntado");
+                long n = silencio.get(0).n();
+                for (ServerPlayer p : pesados)
+                    for (int i = 0; i < 40; i++) {
+                        m.reloj += 1_000L;
+                        crear(p, Reporte.BUG, "", "fallo número " + i, "");
+                        comprobar("".equals(m.resultado(p)), "no entra el reporte " + i + ": " + m.resultado(p));
+                    }
+                comprobar(DatosModeracion.de(s).pagina(e -> e.tipo().equals("reporte_crear"), Long.MAX_VALUE, 10).isEmpty(),
+                        "los reportes van a la cola de moderación");
+                comprobar(!DatosModeracion.de(s).pagina(e -> e.n() == n, Long.MAX_VALUE, 1).isEmpty(), "120 reportes han echado el silencio del registro");
+            } finally {
+                for (int i = 0; i < claves.length; i++) Config.SERVIDOR.fijar(claves[i], antes[i]);
+            }
+        });
+        h.succeed();
+    }
+
+    /** El reportado nunca ve ni toca un reporte contra él, aunque sea op; si no hay otro op conectado, espera (y lo dice el registro). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void elOpReportadoNoVeSuReporte(GameTestHelper h) {
+        ServerPlayer ana = jugador(h, "ana_opr"), opA = jugador(h, "opa_opr"), opB = jugador(h, "opb_opr");
+        List<ServerPlayer> todos = new ArrayList<>(List.of(ana, opA, opB));
+        montar(h, Set.of(opA, opB), todos, m -> {
+            crear(ana, Reporte.JUGADOR, "opa_opr", "opa_opr me ha matado con el creativo", "");
+            Reporte r = ultimoDe(h, ana);
+            long n = r.n;
+            comprobar(!m.avisado(opA), "al op reportado le llega el aviso");
+            comprobar(m.avisado(opB), "al otro op no le llega el aviso");
+            lista(opA, Reportes.ABIERTOS);
+            comprobar(!m.lista(opA).contains(n), "el op reportado lo ve en su lista");
+            panel(opA, "pedir_reporte", b -> b.writeVarLong(n));
+            comprobar(m.ultimo(m.panel, opA, Reportes.REPORTES, "reporte") == null, "el op reportado lo abre");
+            panel(opA, "atender", b -> { b.writeVarLong(n); b.writeBoolean(true); });
+            comprobar(r.atiende == null, "el op reportado atiende su propio reporte");
+            panel(opA, "cerrar", b -> { b.writeVarLong(n); b.writeUtf("no ha pasado nada"); });
+            comprobar(!r.cerrado(), "el op reportado cierra su propio reporte");
+            Envio cont = m.ultimo(m.panel, opA, Reportes.REPORTES, "contador");
+            comprobar(cont == null || new FriendlyByteBuf(cont.datos().copy()).readVarInt() == 0, "al op reportado le cuenta su reporte en la pestaña");
+            lista(opB, Reportes.ABIERTOS);
+            comprobar(m.lista(opB).contains(n), "el otro op no lo ve");
+
+            // sin otro op conectado, espera: lo dice el registro del servidor
+            todos.remove(opB);
+            m.reloj += 61_000L;
+            crear(ana, Reporte.JUGADOR, "opa_opr", "otra vez opa_opr", "");
+            long n2 = ultimoDe(h, ana).n;
+            comprobar(m.lineaCon("[Reportes]", "#" + n2, "opa_opr", "espera"), "el registro no dice que el reporte espera a otro op");
+        });
+        h.succeed();
+    }
+
+    /** Alguien que gana un rango después de ser reportado: desde entonces solo lo ven los op, y él tampoco. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void ganaUnRangoDespuesDeSerReportado(GameTestHelper h) {
+        ServerPlayer ana = jugador(h, "ana_gana"), beto = jugador(h, "beto_gana"), mod = jugador(h, "mod_gana"), op = jugador(h, "op_gana");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(ana, beto, mod, op), m -> {
+            Rango r = rango(h, "SoporteGana", Reportes.REPORTES);
+            DatosAdmin.de(s).asignar(mod.getUUID(), r.id());
+            crear(ana, Reporte.JUGADOR, "beto_gana", "beto_gana me roba", "");
+            Reporte rep = ultimoDe(h, ana);
+            comprobar(!rep.contraAdmin, "beto no era admin");
+            lista(mod, Reportes.ABIERTOS);
+            comprobar(m.lista(mod).contains(rep.n), "el rango no ve un reporte contra un jugador");
+            // a Beto le dan el rango
+            DatosAdmin.de(s).asignar(beto.getUUID(), r.id());
+            lista(mod, Reportes.ABIERTOS);
+            comprobar(!m.lista(mod).contains(rep.n), "con Beto ya admin, un admin de rango sigue viendo el reporte");
+            lista(beto, Reportes.ABIERTOS);
+            comprobar(!m.lista(beto).contains(rep.n), "Beto ve el reporte contra él");
+            lista(op, Reportes.ABIERTOS);
+            comprobar(m.lista(op).contains(rep.n), "el op no lo ve");
+        });
+        h.succeed();
+    }
+
+    /** El tope de cerrados quita los que se cerraron antes, no los de número más bajo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void recortarPorFechaDeCierre(GameTestHelper h) {
+        DatosReportes d = DatosReportes.cargar(new CompoundTag());
+        UUID a = UUID.nameUUIDFromBytes("recorte".getBytes());
+        Reporte viejo = d.nuevo(10, a, "A", Reporte.BUG, null, "", false, "viejo", "", "minecraft:overworld", 0, 0, 0, 1000);
+        Reporte nuevo = d.nuevo(20, a, "A", Reporte.BUG, null, "", false, "nuevo", "", "minecraft:overworld", 0, 0, 0, 1000);
+        Reporte abierto = d.nuevo(30, a, "A", Reporte.BUG, null, "", false, "abierto", "", "minecraft:overworld", 0, 0, 0, 1000);
+        // el viejo se cerró el último; el nuevo, antes
+        nuevo.estado = Reporte.CERRADO;
+        nuevo.cerrado = 100;
+        viejo.estado = Reporte.CERRADO;
+        viejo.cerrado = 200;
+        comprobar(d.recortar(1) == 1, "no quita uno");
+        comprobar(d.reporte(viejo.n) != null, "quita el que se cerró el último por tener el número más bajo");
+        comprobar(d.reporte(nuevo.n) == null, "no quita el que se cerró antes");
+        comprobar(d.reporte(abierto.n) != null, "quita un abierto");
+        h.succeed();
+    }
+
+    /** La foto de un reporte se apunta con su número, también si quien la mira es op (con la sección Móvil). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void fotoDeReporteConSuNumeroTambienParaOp(GameTestHelper h) {
+        ServerPlayer ana = jugador(h, "ana_fotoop"), op = jugador(h, "op_fotoop");
+        MinecraftServer s = h.getLevel().getServer();
+        montar(h, Set.of(op), List.of(ana, op), m -> {
+            DatosFotos d = DatosFotos.de(s);
+            DatosFotos.Foto suya = d.nueva("f0f0f0f0a1a2a3a4", ana.getUUID(), 5L, 100, 10, 10);
+            try {
+                crear(ana, Reporte.BUG, "", "mira la foto", suya.id);
+                long n = ultimoDe(h, ana).n;
+                comprobar(Fotos.puedeVer(op, suya.id), "el op no ve la foto del reporte");
+                List<DatosModeracion.Entrada> vistas = apuntadas(h, op, "ver_foto");
+                comprobar(vistas.size() == 1 && vistas.get(0).detalle().contains("(reporte #" + n + ")"),
+                        "la lectura del op no dice de qué reporte es: " + vistas.stream().map(DatosModeracion.Entrada::detalle).toList());
+            } finally {
+                d.quitar(suya);
+            }
+        });
+        h.succeed();
+    }
+
+    /** Si el autor borra la foto adjunta, sale de su galería pero el archivo se queda hasta cerrar el reporte. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void fotoBorradaPorElAutorSeConservaHastaCerrar(GameTestHelper h) {
+        ServerPlayer ana = jugador(h, "ana_borra"), op = jugador(h, "op_borra");
+        MinecraftServer s = h.getLevel().getServer();
+        java.util.concurrent.Executor discoAntes = Fotos.disco;
+        montar(h, Set.of(op), List.of(ana, op), m -> {
+            Fotos.disco = Runnable::run;
+            DatosFotos d = DatosFotos.de(s);
+            String id = "b0b0b0b0c1c2c3c4";
+            java.nio.file.Path archivo = DatosFotos.carpeta(s).resolve(id + ".jpg"), mini = DatosFotos.carpeta(s).resolve(id + ".min.jpg");
+            try {
+                java.nio.file.Files.createDirectories(archivo.getParent());
+                java.nio.file.Files.write(archivo, new byte[]{1, 2, 3});
+                java.nio.file.Files.write(mini, new byte[]{1, 2});
+                d.nueva(id, ana.getUUID(), 5L, 3, 10, 10);
+                crear(ana, Reporte.BUG, "", "mira la foto", id);
+                Reporte r = ultimoDe(h, ana);
+                comprobar(Fotos.borrar(ana, id), "el autor no puede borrar su foto");
+                comprobar(d.foto(id) == null, "la foto sigue en su galería");
+                comprobar(r.fotoBorrada, "el reporte no sabe que el autor la borró");
+                comprobar(java.nio.file.Files.exists(archivo) && java.nio.file.Files.exists(mini), "con el reporte abierto se borra el archivo");
+                // el admin aún puede pedirla
+                comprobar(panel(op, "pedir_foto", b -> { b.writeUtf(id); b.writeBoolean(true); }), "el admin ya no puede pedir la foto");
+                // al cerrar, se borra de verdad
+                comprobar(Reportes.cerrar(op, r.n, "Visto"), "no se cierra");
+                comprobar(!java.nio.file.Files.exists(archivo) && !java.nio.file.Files.exists(mini), "al cerrar no se borra la foto que el autor había borrado");
+            } catch (java.io.IOException e) {
+                throw new GameTestAssertException("no se puede preparar la foto: " + e);
+            } finally {
+                Fotos.disco = discoAntes;
+                DatosFotos.Foto f = d.foto(id);
+                if (f != null) d.quitar(f);
+                try {
+                    java.nio.file.Files.deleteIfExists(archivo);
+                    java.nio.file.Files.deleteIfExists(mini);
+                } catch (java.io.IOException ignorada) {
+                }
+            }
+        });
+        h.succeed();
+    }
+
+    /** Como mucho N avisos por minuto entre todos (lo demás, agrupado) y un máximo de abiertos en total. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void avisosConTopeGlobalYMaximoDeAbiertos(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_tope");
+        List<ServerPlayer> autores = new ArrayList<>();
+        for (int i = 0; i < 5; i++) autores.add(jugador(h, "autor_tope" + i));
+        List<ServerPlayer> todos = new ArrayList<>(autores);
+        todos.add(op);
+        MinecraftServer s = h.getLevel().getServer();
+        String porMinuto = String.valueOf(Config.SERVIDOR.entero(Reportes.AVISOS_MINUTO)), total = String.valueOf(Config.SERVIDOR.entero(Reportes.ABIERTOS_TOTAL));
+        montar(h, Set.of(op), todos, m -> {
+            try {
+                comprobar(Config.SERVIDOR.entero(Reportes.AVISOS_MINUTO) == 6 && Config.SERVIDOR.entero(Reportes.ABIERTOS_TOTAL) == 200, "los topes por defecto no son 6 y 200");
+                Config.SERVIDOR.fijar(Reportes.AVISOS_MINUTO, "2");
+                for (int i = 0; i < 4; i++) crear(autores.get(i), Reporte.BUG, "", "fallo " + i, "");
+                comprobar(m.avisos.stream().filter(a -> a.aQuien() == op).count() == 2, "pasan más avisos de los del minuto: " + m.avisos.size());
+                Reportes.repartirAvisos(s);
+                comprobar(m.avisos.size() == 2, "se agrupan antes de pasar el minuto");
+                m.reloj += 61_000L;
+                Reportes.repartirAvisos(s);
+                comprobar(m.avisos.size() == 3, "no llega el aviso agrupado");
+                Component agrupado = m.avisos.get(2).texto();
+                comprobar(agrupado.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
+                        && t.getKey().equals("reportes.nova3.aviso.varios") && t.getArgs().length > 0 && String.valueOf(t.getArgs()[0]).equals("2"),
+                        "el aviso agrupado no dice «2 reportes nuevos»: " + agrupado.getString());
+                // el máximo de abiertos entre todos
+                int abiertos = DatosReportes.de(s).cuantos(r -> !r.cerrado());
+                Config.SERVIDOR.fijar(Reportes.ABIERTOS_TOTAL, String.valueOf(abiertos));
+                crear(autores.get(4), Reporte.BUG, "", "uno de más", "");
+                comprobar((ERR + "lleno").equals(m.resultado(autores.get(4))), "pasa del máximo de abiertos: " + m.resultado(autores.get(4)));
+            } finally {
+                Config.SERVIDOR.fijar(Reportes.AVISOS_MINUTO, porMinuto);
+                Config.SERVIDOR.fijar(Reportes.ABIERTOS_TOTAL, total);
+            }
+        });
+        h.succeed();
+    }
+
+    /** «Ir al jugador» lleva al admin a su lado y se apunta como cosa de Reportes, con el número. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void irAlJugador(GameTestHelper h) {
+        ServerPlayer ana = jugador(h, "ana_irj"), op = jugador(h, "op_irj");
+        montar(h, Set.of(op), List.of(ana, op), m -> {
+            ana.teleportTo(ana.getX() + 2, ana.getY(), ana.getZ() + 1);
+            crear(ana, Reporte.PREGUNTA, "", "ven a ver esto", "");
+            long n = ultimoDe(h, ana).n;
+            comprobar(panel(op, "ir_jugador", b -> b.writeVarLong(n)), "no se puede ir al jugador");
+            comprobar(op.distanceToSqr(ana) < 0.01, "no lleva al admin al lado del jugador");
+            List<DatosModeracion.Entrada> idas = apuntadas(h, op, "reporte_ir_jugador");
+            comprobar(idas.size() == 1 && idas.get(0).detalle().contains("#" + n), "ir al jugador no se apunta con el número del reporte");
+            comprobar(apuntadas(h, op, "ir").isEmpty(), "ir al jugador se apunta como cosa de Moderar");
+        });
+        h.succeed();
+    }
+
+    /** Atender uno que ya atiende otro: sin confirmar no se quita; confirmado, se queda y al otro se le avisa. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void atenderElDeOtro(GameTestHelper h) {
+        ServerPlayer ana = jugador(h, "ana_otro"), uno = jugador(h, "uno_otro"), dos = jugador(h, "dos_otro");
+        montar(h, Set.of(uno, dos), List.of(ana, uno, dos), m -> {
+            crear(ana, Reporte.BUG, "", "no funciona el cajero", "");
+            Reporte r = ultimoDe(h, ana);
+            panel(uno, "atender", b -> { b.writeVarLong(r.n); b.writeBoolean(false); });
+            comprobar(uno.getUUID().equals(r.atiende), "no lo atiende el primero");
+            panel(dos, "atender", b -> { b.writeVarLong(r.n); b.writeBoolean(false); });
+            comprobar(uno.getUUID().equals(r.atiende), "sin confirmar se lo quita a otro admin");
+            comprobar(m.mensajes.stream().noneMatch(x -> x.aQuien() == uno), "se avisa sin haberle quitado nada");
+            panel(dos, "atender", b -> { b.writeVarLong(r.n); b.writeBoolean(true); });
+            comprobar(dos.getUUID().equals(r.atiende), "confirmado, no se lo queda");
+            comprobar(m.mensajes.stream().anyMatch(x -> x.aQuien() == uno), "al primero no le avisan de que se lo han quitado");
+        });
+        h.succeed();
+    }
+
+    /** Con la sección Reportes desactivada, /ayuda no crea nada y lo dice. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void ayudaConLaSeccionDesactivada(GameTestHelper h) {
+        ServerPlayer ana = jugador(h, "ana_desact");
+        MinecraftServer s = h.getLevel().getServer();
+        String clave = "panel." + Reportes.REPORTES + ".activa";
+        boolean antes = Config.SERVIDOR.bool(clave);
+        montar(h, Set.of(), List.of(ana), m -> {
+            try {
+                Config.SERVIDOR.fijar(clave, "false");
+                s.getCommands().performPrefixedCommand(ana.createCommandSourceStack(), "ayuda me he quedado atrapado");
+                comprobar(cuantosDe(h, ana) == 0, "/ayuda crea un reporte con la sección desactivada");
+            } finally {
+                Config.SERVIDOR.fijar(clave, String.valueOf(antes));
+            }
+        });
         h.succeed();
     }
 }

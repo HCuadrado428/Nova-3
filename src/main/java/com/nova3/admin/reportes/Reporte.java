@@ -49,6 +49,8 @@ public final class Reporte {
     /** Si su autor ya ha visto la respuesta en el móvil. */
     public boolean visto = true;
     CompoundTag otros;
+    public boolean fotoBorrada;
+    public static int tipoMostrado(int tipo) { return tipo; }
 
     public Reporte(long n, long cuando, UUID autor, String autorNombre, int tipo, UUID contra, String contraNombre, boolean contraAdmin,
                    String texto, String foto, String dimension, int x, int y, int z) {
