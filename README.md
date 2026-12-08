@@ -237,6 +237,42 @@ en el servidor.
   de cero, borrar `nova3_banco.dat`. A un admin en vanish se le puede hacer un
   Bizum como a cualquier desconectado, sin que nada lo delate. Los op ven y ajustan saldos desde el panel (sección Móvil).
 
+## Tienda del servidor
+
+Los admins ponen cosas a la venta desde el panel y los jugadores las compran desde el **móvil** (app **Tienda**),
+pagando con su saldo del **banco**.
+
+- **Comprar:** en la pestaña «Tienda» ves lo que hay, por categorías (las flechas cambian de categoría), con su precio
+  por unidad, cuántas quedan y el tope por día si lo tiene. Tocas uno, eliges cuántas (algunos van por **lotes**, por
+  ejemplo de 16 en 16) y ves el desglose: precio, comisión y total. «Comprar» y luego «Confirmar».
+- **Lo que no cabe** en el inventario va a la pestaña **«Recoger»** (con un número en el icono): nunca cae al suelo.
+  «Recoger lo que quepa» lo mete en el inventario cuando tengas sitio. Con demasiado por recoger (256 pilas) no se
+  puede comprar hasta recogerlo.
+- **«Compras»:** tu historial, con lo que pagaste y la comisión.
+- Sin móvil o con el móvil retenido no se compra; silenciado o en vanish, sí.
+- **Qué comprueba el servidor:** todo, en el momento de comprar: que siga a la venta con el precio y la comisión que
+  viste (si han cambiado, no se cobra y ves lo nuevo), la cantidad, el stock, tu tope del día y tu saldo. Si dos
+  compran la última a la vez, solo uno se la lleva; el mismo paquete repetido no cobra dos veces. Lo que se entrega es
+  siempre una copia del producto.
+- **Si el servidor se cae:** tras cada compra (y al recoger) el banco y la tienda se escriben en el disco en ese
+  momento, y tu inventario al acabar ese tic, como en el cajero. Nunca puede quedar el objeto sin cobrar.
+- **Para admins (sección «Tienda» del panel**, op o un rango que la dé; precios y stock solo los toca quien la tenga):
+  - En «Productos», **«Vender lo de la mano»**: pon en la mano lo que quieras vender (con su nombre, encantamientos,
+    etc.), rellena precio por unidad, lote, stock (vacío = sin límite), tope por jugador y día (vacío = sin tope),
+    categoría y si se ve en el móvil, y «Poner a la venta». No gasta lo que llevas. Al elegir un producto se puede
+    cambiar todo menos el objeto, reponer stock o quitarlo de la venta (pide confirmación).
+  - **No se puede vender** lo que lleva datos de admin (atributos, efectos a medida, botines, criaturas dentro...), un
+    contenedor con cosas dentro, pociones de admin ni objetos de admin (bloques de comandos, barreras, huevos de
+    criaturas, generadores, roca madre...). Valen nombres, descripciones, encantamientos normales, pociones normales y
+    objetos gastados.
+  - En «Ventas», el resumen del día (ventas, cobrado y comisión), quién compró qué y cuándo, y la **comisión**: un
+    recargo de 0 a 50 % sobre el precio, redondeado hacia arriba (empieza en 0). Lo recaudado se apunta pero no va a
+    ninguna cuenta: sale de la economía.
+  - Todo lo que hacen los admins queda en el registro de moderación con su nombre, y cada compra en el registro del
+    servidor con el prefijo `[Tienda]`. Los datos están en `data/nova3_tienda.dat`; si un día no se puede leer, la
+    tienda se cierra hasta reiniciar y no se escribe encima (para recuperarlo, como el banco: copiar
+    `nova3_tienda.dat.bien` encima y arrancar).
+
 ## Panel de admins
 
 Una pantalla para llevar el servidor sin escribir comandos. Se abre con su tecla (**N** por defecto, se cambia en
@@ -519,6 +555,9 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
 - El banco: máximo por Bizum (`banco.bizum.maximo`, 10000), máximo que un jugador puede enviar al día
   (`banco.bizum.maximo_al_dia`, 50000), movimientos guardados por jugador (`banco.historial`, 200) y un interruptor para
   los cajeros (`banco.cajero.activo`).
+- La tienda: un interruptor (`tienda.activa`), productos a la venta a la vez (`tienda.max_productos`, 200), unidades
+  por compra (`tienda.max_por_compra`, 64), ventas guardadas en el historial (`tienda.historial_max`, 2000) y lo más
+  que puede costar una unidad (`tienda.precio_maximo`, 1000000).
 - Las pociones: un interruptor por poción (`pociones.<poción>.activa`; apagada, nadie puede tener su efecto) y los
   topes contra jugadores: daño por puñetazo de la sed de sangre (`pociones.sed_de_sangre.tope_jugadores`, 10), daño por
   segundo del enemigo (`pociones.enemigo.tope_jugadores`, 2), daño del pisotón (`pociones.pisoton.tope_jugadores`, 4) y

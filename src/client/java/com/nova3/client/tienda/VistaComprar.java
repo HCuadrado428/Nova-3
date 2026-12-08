@@ -187,8 +187,9 @@ public class VistaComprar extends Vista {
     }
 
     private static void linea(GuiGraphics g, String rotulo, long cuanto, int y, int colorRotulo, int colorCifra) {
-        Ui.texto(g, Ui.cortar(rotulo, W - 70), 10, y, colorRotulo);
-        BancoUi.importeADerecha(g, BancoUi.importe(cuanto), W - 10, y, 1, colorCifra);
+        String cifra = BancoUi.importe(cuanto);
+        Ui.texto(g, Ui.cortar(rotulo, W - 24 - BancoUi.anchoImporte(cifra, 1)), 10, y, colorRotulo);
+        BancoUi.importeADerecha(g, cifra, W - 10, y, 1, colorCifra);
     }
 
     private void dibujarHecho(GuiGraphics g, int mx, int my, TiendaCliente.Linea l) {

@@ -106,8 +106,8 @@ public class VistaTienda extends Vista {
         String cat = TiendaCliente.categoria.isEmpty() ? I18n.get("tienda.nova3.todas") : TiendaCliente.categoria;
         Ui.miniCentrado(g, Ui.cortarMini(cat, 50), 41, BARRA_Y + 4, Ui.TEXTO);
         if (hayCats) {
-            Ui.glifo(g, Ui.G_ATRAS, 6, BARRA_Y + 2, Ui.dentro(mx, my, 4, BARRA_Y, 14, 12) ? Ui.ACENTO : Ui.TEXTO2);
-            Ui.glifo(g, Ui.G_DERECHA, 67, BARRA_Y + 2, Ui.dentro(mx, my, 64, BARRA_Y, 14, 12) ? Ui.ACENTO : Ui.TEXTO2);
+            flecha(g, 8, BARRA_Y + 3, true, Ui.dentro(mx, my, 4, BARRA_Y, 14, 12) ? Ui.ACENTO : Ui.TEXTO2);
+            flecha(g, 70, BARRA_Y + 3, false, Ui.dentro(mx, my, 64, BARRA_Y, 14, 12) ? Ui.ACENTO : Ui.TEXTO2);
         }
         BancoUi.importeADerecha(g, BancoUi.importe(TiendaCliente.saldo), W - 5, BARRA_Y + 2, 1, Ui.TEXTO);
 
@@ -126,6 +126,15 @@ public class VistaTienda extends Vista {
             }
             if (TiendaCliente.hayMas) Ui.miniCentrado(g, I18n.get("tienda.nova3.mas"), W / 2, y + 5, Ui.AZUL);
         });
+    }
+
+    /** Una flechita de 4×7 píxeles, hacia la izquierda o la derecha (las dos iguales, a diferencia de los glifos). */
+    private static void flecha(GuiGraphics g, int x, int y, boolean izquierda, int color) {
+        for (int i = 0; i < 4; i++) {
+            int fx = izquierda ? x + 3 - i : x + i;
+            Ui.rect(g, fx, y + i, 1, 1, color);
+            Ui.rect(g, fx, y + 6 - i, 1, 1, color);
+        }
     }
 
     private void fila(GuiGraphics g, TiendaCliente.Linea p, int y, int mx, int my) {
@@ -158,7 +167,9 @@ public class VistaTienda extends Vista {
         List<ItemStack> l = TiendaCliente.PENDIENTES;
         String arriba = l.isEmpty() ? I18n.get("tienda.nova3.nada_pendiente") : I18n.get("tienda.nova3.pendientes", TiendaCliente.pendientesTotal);
         Ui.miniCentrado(g, Ui.cortarMini(arriba, W - 8), W / 2, BARRA_Y + 4, l.isEmpty() ? Ui.TEXTO2 : Ui.TEXTO);
-        boolean aviso = TiendaCliente.recogidas >= 0 && Util.getMillis() - TiendaCliente.recogidoCuando < 4000L;
+        // «no te cabe» solo si quedaba algo por recoger
+        boolean aviso = TiendaCliente.recogidas >= 0 && (TiendaCliente.recogidas > 0 || TiendaCliente.quedan > 0)
+                && Util.getMillis() - TiendaCliente.recogidoCuando < 4000L;
         int botonY = H - ABAJO - BOTON_H - 4;
         if (aviso) {
             String t = TiendaCliente.recogidas > 0 ? I18n.get("tienda.nova3.recogidas", TiendaCliente.recogidas) : I18n.get("tienda.nova3.sin_sitio");

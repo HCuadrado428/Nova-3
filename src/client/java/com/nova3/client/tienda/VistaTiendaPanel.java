@@ -24,7 +24,9 @@ import java.util.List;
  */
 public class VistaTiendaPanel extends VistaPanel {
 
-    private static final int FILA = 24, CABEZA = 24, ENTRE = 6, ROTULO = 84, CAMPO = 110;
+    private static final int FILA = 24, CABEZA = 24, ENTRE = 6;
+    /** Nadie confirmando quitar. */
+    private static final long NADIE = Long.MIN_VALUE;
     /** La fila de «poner a la venta lo de la mano» y la de «cargar más». */
     private static final long NUEVO = -1L, MAS = -2L;
 
@@ -34,7 +36,7 @@ public class VistaTiendaPanel extends VistaPanel {
     private boolean visible = true;
     private String comision = "";
     /** El producto que hay que quitar si se pulsa otra vez «Quitar». */
-    private long confirmarQuitar = -1;
+    private long confirmarQuitar = NADIE;
     /** Un error de aquí (un número mal escrito), antes de mandarlo: una clave de idioma. */
     private String errorLocal = "";
     private PanelUi.Lista lista;
@@ -49,7 +51,7 @@ public class VistaTiendaPanel extends VistaPanel {
     /** Cambia a «Ventas» (o a «Productos»). */
     public void ventas(boolean si) {
         ventas = si;
-        confirmarQuitar = -1;
+        confirmarQuitar = NADIE;
         if (si) TiendaCliente.pedirVentas(Long.MAX_VALUE);
         else TiendaCliente.pedirLista(0);
         rehacer();
@@ -58,7 +60,7 @@ public class VistaTiendaPanel extends VistaPanel {
     /** Elige un producto (o {@link #NUEVO}) y rellena el formulario con lo suyo. */
     public void elegir(long id) {
         elegido = id;
-        confirmarQuitar = -1;
+        confirmarQuitar = NADIE;
         errorLocal = "";
         TiendaCliente.LineaPanel p = producto();
         if (p == null) {
@@ -111,8 +113,26 @@ public class VistaTiendaPanel extends VistaPanel {
         return w - izq() - ENTRE;
     }
 
-    private int campo() {
-        return Math.min(CAMPO, dw() - ROTULO);
+    /** El formulario va en dos columnas: cada una, su rótulo y su caja. */
+    private int columna() {
+        return (dw() - ENTRE) / 2;
+    }
+
+    private int rotulo() {
+        return Math.min(84, columna() * 9 / 20);
+    }
+
+    private int colX(int c) {
+        return dx() + c * (columna() + ENTRE);
+    }
+
+    /** Dónde empieza la caja de la columna {@code c}, y lo que mide. */
+    private int cajaX(int c) {
+        return colX(c) + rotulo();
+    }
+
+    private int cajaW() {
+        return columna() - rotulo();
     }
 
     // ------------------------------------------------------------------ widgets
@@ -180,18 +200,17 @@ public class VistaTiendaPanel extends VistaPanel {
         // el formulario
         TiendaCliente.LineaPanel p = producto();
         if (elegido != NUEVO && p == null) elegido = NUEVO;
-        int dx = dx(), cw = campo(), fy = y + CABEZA;
-        caja(dx + ROTULO, fy, cw, precio, 10, "", t -> precio = t, true);
-        caja(dx + ROTULO, fy + FILA, cw, lote, 5, "", t -> lote = t, true);
-        caja(dx + ROTULO, fy + 2 * FILA, cw, stock, 7, "panel.nova3.tienda.pista.sin_limite", t -> stock = t, true);
-        caja(dx + ROTULO, fy + 3 * FILA, cw, tope, 5, "panel.nova3.tienda.pista.sin_tope", t -> tope = t, true);
-        caja(dx + ROTULO, fy + 4 * FILA, cw, categoria, Tienda.MAX_CATEGORIA, "panel.nova3.tienda.pista.sin_categoria", t -> categoria = t, false);
-        anadir(CycleButton.onOffBuilder(visible).create(dx, fy + 5 * FILA, ROTULO + cw, BOTON, Component.translatable("panel.nova3.tienda.visible"),
+        int cw = cajaW(), fy = y + CABEZA;
+        caja(cajaX(0), fy, cw, precio, 10, "", t -> precio = t, true);
+        caja(cajaX(1), fy, cw, lote, 5, "", t -> lote = t, true);
+        caja(cajaX(0), fy + FILA, cw, stock, 7, "panel.nova3.tienda.pista.sin_limite", t -> stock = t, true);
+        caja(cajaX(1), fy + FILA, cw, tope, 5, "panel.nova3.tienda.pista.sin_tope", t -> tope = t, true);
+        caja(cajaX(0), fy + 2 * FILA, cw, categoria, Tienda.MAX_CATEGORIA, "panel.nova3.tienda.pista.sin_categoria", t -> categoria = t, false);
+        anadir(CycleButton.onOffBuilder(visible).create(colX(1), fy + 2 * FILA, columna(), BOTON, Component.translatable("panel.nova3.tienda.visible"),
                 (b, v) -> visible = v));
         if (p != null) {
-            int rw = Math.min(60, cw / 2);
-            caja(dx + ROTULO, fy + 6 * FILA, rw, reponer, 7, "", t -> reponer = t, true);
-            Button b = boton(dx + ROTULO + rw + 4, fy + 6 * FILA, cw - rw - 4, Component.translatable("panel.nova3.tienda.reponer"), null, x -> reponer());
+            caja(cajaX(0), fy + 3 * FILA, cw, reponer, 7, "", t -> reponer = t, true);
+            Button b = boton(colX(1), fy + 3 * FILA, columna(), Component.translatable("panel.nova3.tienda.reponer"), null, x -> reponer());
             b.active = p.stock() >= 0;
         }
 
@@ -294,7 +313,7 @@ public class VistaTiendaPanel extends VistaPanel {
             return;
         }
         TiendaCliente.panel("quitar", b -> b.writeVarLong(p.id()));
-        confirmarQuitar = -1;
+        confirmarQuitar = NADIE;
         elegido = NUEVO;
         elegir(NUEVO);
     }
@@ -348,16 +367,16 @@ public class VistaTiendaPanel extends VistaPanel {
         PanelUi.texto(g, sub, dx + 20, y + 12, dw - 20, PanelUi.GRIS);
         String[] rotulos = {"precio", "lote", "stock", "tope", "categoria"};
         for (int i = 0; i < rotulos.length; i++)
-            PanelUi.texto(g, I18n.get("panel.nova3.tienda.campo." + rotulos[i]), dx, y + CABEZA + i * FILA + 6, ROTULO - 4, PanelUi.GRIS);
-        int ay = y + CABEZA + 6 * FILA + 6;
+            PanelUi.texto(g, I18n.get("panel.nova3.tienda.campo." + rotulos[i]), colX(i % 2), y + CABEZA + (i / 2) * FILA + 6, rotulo() - 4, PanelUi.GRIS);
+        int ay = y + CABEZA + 3 * FILA + 2;
         if (p != null) {
-            PanelUi.texto(g, I18n.get("panel.nova3.tienda.campo.reponer"), dx, ay, ROTULO - 4, PanelUi.GRIS);
+            PanelUi.texto(g, I18n.get("panel.nova3.tienda.campo.reponer"), dx, ay + 4, rotulo() - 4, PanelUi.GRIS);
             ay += FILA;
         }
         // el máximo de cada cosa, para que no haya que adivinarlo
-        PanelUi.texto(g, I18n.get("panel.nova3.tienda.limites", BancoUi.importe(TiendaCliente.panelPrecioMax), TiendaCliente.panelMaxPorCompra), dx, ay - 2, dw,
+        PanelUi.texto(g, I18n.get("panel.nova3.tienda.limites", BancoUi.importe(TiendaCliente.panelPrecioMax), TiendaCliente.panelMaxPorCompra), dx, ay, dw,
                 PanelUi.APAGADO);
-        aviso(g, dx, ay + 10, dw);
+        aviso(g, dx, ay + 12, dw);
     }
 
     private void dibujarVentas(GuiGraphics g) {

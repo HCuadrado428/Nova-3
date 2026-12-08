@@ -147,6 +147,8 @@ final class PasosTienda {
         // con el inventario lleno: a «Recoger», y recogerlo
         paso("505_tienda_a_pendientes", 30, () -> {
             mc.setScreen(null);
+            // otra vez todas las categorías (la app recuerda la última)
+            TiendaCliente.categoria = "";
             abrirTienda(new VistaTienda());
         });
         sin("tienda_perlas", 20, () -> {
@@ -195,15 +197,21 @@ final class PasosTienda {
             v.guardar();
         });
         sin("tienda_limpiar", 5, () -> {
+            // lo primero, cerrar: la prueba no acaba con una pantalla abierta
+            mc.setScreen(null);
+            limpiar();
             PruebaCI.comprobar("no se ha puesto a la venta lo de la mano: «" + TiendaCliente.aviso + "»",
                     TiendaCliente.aviso.isEmpty() && TiendaCliente.PRODUCTOS.stream().anyMatch(p -> p.objeto().is(Items.OAK_LOG)));
-            mc.setScreen(null);
-            enServidor(sp -> {
-                for (Producto p : new ArrayList<>(DatosTienda.de(sp.server).productos()))
-                    if (PUESTOS.contains(p.id) || p.objeto.is(Items.OAK_LOG)) Tienda.quitar(sp, p.id);
-                Tienda.ponerComision(sp, comisionAntes);
-                sp.getInventory().clearContent();
-            });
+        });
+    }
+
+    /** Quita lo que ha puesto la prueba (y lo que puso desde el panel) y deja la comisión como estaba. */
+    private static void limpiar() {
+        enServidor(sp -> {
+            for (Producto p : new ArrayList<>(DatosTienda.de(sp.server).productos()))
+                if (PUESTOS.contains(p.id) || p.objeto.is(Items.OAK_LOG)) Tienda.quitar(sp, p.id);
+            Tienda.ponerComision(sp, comisionAntes);
+            sp.getInventory().clearContent();
         });
     }
 }
