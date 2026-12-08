@@ -47,6 +47,7 @@ public class Nova3 implements ModInitializer {
         Peluches.registrar();
         Panel.registrar();
         com.nova3.admin.reportes.Reportes.registrar();
+        com.nova3.tienda.Tienda.registrar();
         PelucheEventos.registrar();
         Mapa.registrar();
         com.nova3.pociones.Pociones.registrar();
