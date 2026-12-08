@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionUtils;
@@ -117,13 +118,17 @@ final class PasosPociones2 {
                 OIDO.clear();
             }
             escuchando = true;
-            enServidor(sp -> sp.getInventory().clearContent());
+            enServidor(sp -> {
+                sp.getInventory().clearContent();
+                sp.removeAllEffects();
+            });
         });
         for (PocionNova p : VOZ) {
             String id = p.id;
+            // sin comandos: así en el chat solo salen los mensajes
             sin("chat_" + id + "_poner", 4, () -> enServidor(sp -> {
-                ordenar(sp, "nova3 pocion quitar @s");
-                ordenar(sp, "nova3 pocion dar @s " + id + " 300");
+                sp.removeAllEffects();
+                sp.addEffect(new MobEffectInstance(p.efecto, 6000, 0, false, false, true));
             }));
             sin("chat_" + id + "_decir", 6, () -> mc.player.connection.sendChat(FRASE));
         }
@@ -153,7 +158,8 @@ final class PasosPociones2 {
                 ordenar(sp, "nova3 pocion quitar @s");
                 BlockPos o = origen;
                 sp.teleportTo(sp.serverLevel(), o.getX() + 0.5D, ALTURA, o.getZ() + 0.5D, 0.0F, 5.0F);
-                ordenar(sp, "nova3 pocion dar @s borrachera 300 2");
+                // sin partículas, que taparían la cámara
+                sp.addEffect(new MobEffectInstance(Pociones.BORRACHERA.efecto, 6000, 1, false, false, true));
             });
         });
         paso("483_borrachera_camara", 120, () -> {});
