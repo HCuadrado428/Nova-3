@@ -96,5 +96,11 @@
       "nova3:pociones_interferencia"
     ],
     "subtitle": "subtitles.nova3.pociones_interferencia"
+  },
+  "pociones_hipo": {
+    "sounds": [
+      "nova3:pociones_hipo"
+    ],
+    "subtitle": "subtitles.nova3.pociones_hipo"
   }
 }

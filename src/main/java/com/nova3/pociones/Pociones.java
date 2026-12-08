@@ -89,6 +89,23 @@ public final class Pociones {
             .fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.PACKED_ICE));
     public static final PocionNova BURBUJA = registrar(new PocionNova("burbuja", MobEffectCategory.NEUTRAL, 0x7FD8F0)
             .dura(45 * SEGUNDO, 90 * SEGUNDO).seVe().receta(Potions.AWKWARD, Items.SEA_PICKLE));
+    // ------------------------------------------------------------------ voz (tanda 2; lo que hacen, en VocesPociones)
+    public static final PocionNova HELIO = registrar(new PocionNova("helio", MobEffectCategory.NEUTRAL, 0xF29BD0)
+            .dura(2 * MINUTO, 5 * MINUTO).fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.WHITE_WOOL));
+    public static final PocionNova ARDILLA = registrar(new PocionNova("ardilla", MobEffectCategory.NEUTRAL, 0xC9783A)
+            .dura(2 * MINUTO, 5 * MINUTO).receta(Potions.AWKWARD, Items.SWEET_BERRIES));
+    public static final PocionNova TARTAMUDEO = registrar(new PocionNova("tartamudeo", MobEffectCategory.NEUTRAL, 0x8E96D6)
+            .dura(2 * MINUTO, 5 * MINUTO).fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.REPEATER));
+    public static final PocionNova VENTILADOR = registrar(new PocionNova("ventilador", MobEffectCategory.NEUTRAL, 0xA9DCEB)
+            .dura(2 * MINUTO, 5 * MINUTO).receta(Potions.AWKWARD, Items.IRON_BARS));
+    public static final PocionNova BORRACHERA = registrar(new PocionNova("borrachera", MobEffectCategory.HARMFUL, 0xD6A53A)
+            .dura(2 * MINUTO, 5 * MINUTO).fuerte(90 * SEGUNDO).receta(Potions.AWKWARD, Items.WHEAT));
+    public static final PocionNova ROBOT = registrar(new PocionNova("robot", MobEffectCategory.NEUTRAL, 0x8FA3AD)
+            .dura(2 * MINUTO, 5 * MINUTO).receta(Potions.AWKWARD, Items.COPPER_INGOT));
+    public static final PocionNova ECO = registrar(new PocionNova("eco", MobEffectCategory.NEUTRAL, 0x7B5FD9)
+            .dura(2 * MINUTO, 5 * MINUTO).receta(Potions.AWKWARD, Items.AMETHYST_SHARD));
+    public static final PocionNova RISA = registrar(new PocionNova("risa", MobEffectCategory.NEUTRAL, 0xFFD447)
+            .dura(2 * MINUTO, 5 * MINUTO).receta(Potions.AWKWARD, Items.FEATHER));
     // ------------------------------------------------------------------ rarezas (tanda 3; lo que hacen, en Rarezas)
     public static final PocionNova FANTASMA = registrar(new PocionNova("fantasma", MobEffectCategory.BENEFICIAL, 0xBFE8FF)
             .dura(MINUTO, 3 * MINUTO).seVe().soloAdmin());
@@ -136,6 +153,7 @@ public final class Pociones {
     public static final SoundEvent PISOTON = sonido("pociones_pisoton");
     public static final SoundEvent CHISPAZO = sonido("pociones_chispazo");
     public static final SoundEvent INTERFERENCIA = sonido("pociones_interferencia");
+    public static final SoundEvent HIPO = sonido("pociones_hipo");
     /** El daño de «enemigo» (con su mensaje de muerte): {@code data/nova3/damage_type/enemigo.json}. */
     public static final ResourceKey<DamageType> DANO_ENEMIGO = ResourceKey.create(Registries.DAMAGE_TYPE, Nova3.id("enemigo"));
     /** El calambre de la estática: {@code data/nova3/damage_type/estatica.json}. */
@@ -201,6 +219,7 @@ public final class Pociones {
         ServerLivingEntityEvents.AFTER_DEATH.register(Golpes::alMorir);
         CommandRegistrationCallback.EVENT.register((despachador, contexto, entorno) -> ComandoPociones.registrar(despachador));
         PocionesRed.registrar();
+        VocesPociones.registrar();
     }
 
     /** Las recetas del soporte de pociones (tabla en el README). Redstone alarga y piedra luminosa potencia. */

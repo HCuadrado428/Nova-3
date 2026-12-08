@@ -421,6 +421,20 @@ cliente solo dibuja lo que el servidor le cuenta de quien tiene cerca. La leche 
   gravedad, saltos altísimos y caída lenta. **Pies de hielo**: hielas el agua al andar, como Paso helado (el hielo se
   derrite solo). **Burbuja**: flotas en una pompa que sube despacio hasta unos bloques del suelo (agachado bajas); un
   golpe la revienta y caes sin daño.
+- **Pociones de voz** (con receta, son bromas): **helio** (voz aguda; la fuerte, más), **ardilla** (una octava más
+  aguda, como una cinta acelerada), **robot** (metálica), **eco** (se repite lo que dices), **ventilador** (entrecortada,
+  como hablando delante de un ventilador), **tartamudeo** (repite y corta sílabas), **borrachera** (arrastrada y
+  desafinada) y **risa** (se te escapa un «ja ja ja» de vez en cuando mientras hablas).
+  - **Con Simple Voice Chat**, te oyen así todos los que te oyen: de cerca, en los grupos y en las llamadas del móvil
+    (tú no te oyes cambiado). Lo hace el servidor. Si hay mucha gente hablando con voz cambiada a la vez, a los que no
+    caben se les oye normal (nunca cortado). Un silenciado sigue silenciado. Como mucho cuatro voces a la vez.
+  - **En el chat escrito** (con o sin Simple Voice Chat) también se nota: «ho-ho-hola», «HOLA. QUÉ. TAL. *BIP*»,
+    «¡HolaQuéTal!!», «hola qué tal... tal... tal», «jajaja»... El servidor no toca tu mensaje firmado: lo cambiado va
+    aparte y sale con la marca gris de «modificado por el servidor» (quien tenga puesto «solo chat seguro» ve el
+    original). Vale también para `/me` y `/msg`.
+  - **Borrachera**, además: hipo de vez en cuando (un saltito y un «hic» que oyen todos) y la cámara se tambalea
+    suave (con el ajuste «Efectos de distorsión»; a 0, quieta).
+  - Los admins pueden ver lo que cuesta al servidor con `/nova3 pocion voz`.
 - **Mareo**: la cámara se balancea y al andar vas en zigzag (con el ajuste «Efectos de distorsión»). **Controles
   cambiados**: delante es detrás e izquierda es derecha; pensada para tirarla en arrojadiza.
 - **Huellas**: dejas un rastro de pisadas en el suelo que los que están cerca ven durante 30 segundos.
@@ -471,6 +485,14 @@ aliento de dragón como siempre. Ninguna choca con las del juego.
 | Luna | Poción rara + calcita | no |
 | Pies de hielo | Poción rara + hielo compacto | sí |
 | Burbuja | Poción rara + pepino de mar | no |
+| Helio | Poción rara + lana blanca | sí |
+| Ardilla | Poción rara + bayas dulces | no |
+| Tartamudeo | Poción rara + repetidor | sí |
+| Ventilador | Poción rara + barrotes de hierro | no |
+| Borrachera | Poción rara + trigo | sí |
+| Robot | Poción rara + lingote de cobre | no |
+| Eco | Poción rara + fragmento de amatista | no |
+| Risa | Poción rara + pluma | no |
 | Mareo | Poción rara + patata venenosa | sí |
 | Controles cambiados | Mareo + ojo de araña fermentado | no |
 | Huellas | Poción rara + barro | no |
@@ -524,7 +546,10 @@ defecto; un valor que no vale también vuelve al de defecto y se avisa en el reg
   segundo del enemigo (`pociones.enemigo.tope_jugadores`, 2), daño del pisotón (`pociones.pisoton.tope_jugadores`, 4) y
   del calambre de la estática (`pociones.estatica.tope_jugadores`, 2), en medios corazones; y lo más que duran la visión
   térmica (`pociones.vision_termica.segundos_max`, 60), el camaleón (`pociones.camaleon.segundos_max`, 120) y el sedante
-  (`pociones.sedante.segundos_max`, 90). El de la estática va de 0 a 2: el calambre nunca quita más.
+  (`pociones.sedante.segundos_max`, 90). El de la estática va de 0 a 2: el calambre nunca quita más. Las de voz:
+  cambiar la voz en Simple Voice Chat (`pociones.voz.audio`, true) y el chat escrito (`pociones.voz.chat`, true), y
+  los topes del audio: gente con voz cambiada a la vez (`pociones.voz.max_hablantes`, 8) y milisegundos de trabajo por
+  segundo entre todos (`pociones.voz.ms_por_segundo`, 250).
 
 ## Compilar desde el código
 

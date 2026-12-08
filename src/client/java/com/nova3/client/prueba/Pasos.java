@@ -56,6 +56,7 @@ final class Pasos {
         PasosReportes.definir();
         PasosJunta.definir();
         PasosPociones3.definir();
+        PasosPociones2.definir();
     }
 
     /** El origen del escenario: el bloque donde está de pie el jugador. */
