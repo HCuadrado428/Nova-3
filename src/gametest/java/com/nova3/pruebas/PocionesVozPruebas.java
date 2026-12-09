@@ -352,6 +352,9 @@ public class PocionesVozPruebas implements FabricGameTest {
         }
 
         @Override
+        public void reiniciar() {}
+
+        @Override
         public void cerrar() {
             cerrados.incrementAndGet();
         }
@@ -392,23 +395,7 @@ public class PocionesVozPruebas implements FabricGameTest {
         // quien deja de hablar se olvida
         hs.procesar(caro, 0, p, 20 * s);
         comprobar(hs.cuantos() == 0, "no se olvida a quien deja de hablar: " + hs.cuantos());
-        // tope por segundo entre todos
-        hs.maxHablantes = 8;
-        hs.nsPorSegundo = 1;
-        comprobar(hs.procesar(ana, robot, p, 30 * s) != null, "el primero del segundo no pasa");
-        comprobar(hs.procesar(ana, robot, p, 30 * s + 20_000_000L) == null, "pasa del trabajo por segundo");
-        comprobar(hs.procesar(ana, robot, p, 31 * s + 20_000_000L) != null, "al segundo siguiente no vuelve");
-        // tope por paquete: uno lento se queda sin efecto un rato (los primeros no cuentan)
-        Hablantes lento = new Hablantes(() -> new CodecFalso(12));
-        lento.nsPorPaquete = 5_000_000L;
-        long t = 0;
-        for (int k = 0; k <= Hablantes.CALENTAR; k++, t += 20_000_000L)
-            comprobar(lento.procesar(ana, robot, p, t) != null, "un paquete lento del principio ya cuenta");
-        comprobar(lento.procesar(ana, robot, p, t) == null, "tras uno lento sigue procesándose");
-        comprobar(lento.procesar(ana, robot, p, t + Hablantes.CASTIGO_NS + 1) != null, "pasado el castigo no vuelve");
-        long[] cuentas = lento.cuentas();
-        comprobar(cuentas[0] > 0 && cuentas[1] > 0 && cuentas[3] >= 10_000_000L, "las cuentas no cuadran: " + Arrays.toString(cuentas));
-        lento.cerrarTodo();
+        // el presupuesto por segundo, los lentos y los fallos: en PocionesVozRevisionPruebas
         hs.cerrarTodo();
         h.succeed();
     }

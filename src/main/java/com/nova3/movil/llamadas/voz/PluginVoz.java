@@ -3,6 +3,7 @@ package com.nova3.movil.llamadas.voz;
 import com.nova3.movil.llamadas.Voz;
 import com.nova3.pociones.VocesPociones;
 import de.maxhenkel.voicechat.api.Group;
+import de.maxhenkel.voicechat.api.VoicechatApi;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import de.maxhenkel.voicechat.api.VoicechatPlugin;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
@@ -32,15 +33,27 @@ import java.util.UUID;
  *       apagado no se le manda, y lo que otro plugin haya cancelado tampoco se reenvía.</li>
  *   <li>Las pociones de voz cambian el audio del paquete aquí, antes de que se reparta ({@link VocesPociones}). Un
  *       paquete cancelado (alguien silenciado por otro plugin) no se toca.</li>
+ *   <li>El micro se escucha con prioridad baja ({@link #PRIORIDAD_MICRO}): los demás plugins van antes y, si alguno lo
+ *       cancela, el chat de voz deja de repartir el evento y aquí no llega (ni se gasta nada en cambiarlo). A cambio,
+ *       un plugin que grabe o mire el audio oye la voz sin la poción.</li>
  * </ul>
  */
 public class PluginVoz implements VoicechatPlugin {
+
+    /** Prioridad del evento del micro: en Simple Voice Chat, cuanto más alta, antes; esta va detrás de casi todo. */
+    public static final int PRIORIDAD_MICRO = -1000;
 
     private static volatile VoicechatServerApi api;
 
     @Override
     public String getPluginId() {
         return "nova3_llamadas";
+    }
+
+    @Override
+    public void initialize(VoicechatApi base) {
+        // el Opus de verdad, para la prueba de ida y vuelta (con el chat de voz en las GameTests)
+        VocesPociones.fabricaOpus = () -> new CodecOpus(base);
     }
 
     @Override
@@ -56,7 +69,7 @@ public class PluginVoz implements VoicechatPlugin {
             Voz.desactivar();
             VocesPociones.desconectar();
         });
-        r.registerEvent(MicrophonePacketEvent.class, PluginVoz::micro);
+        r.registerEvent(MicrophonePacketEvent.class, PluginVoz::micro, PRIORIDAD_MICRO);
         r.registerEvent(EntitySoundPacketEvent.class, PluginVoz::quitarCopia);
         r.registerEvent(LocationalSoundPacketEvent.class, PluginVoz::quitarCopia);
     }
@@ -81,8 +94,7 @@ public class PluginVoz implements VoicechatPlugin {
         if (a == null || yo == null || e.isCancelled()) return;
         UUID mio = yo.getPlayer().getUuid();
         // las pociones de voz: se cambia el paquete antes de repartirlo, así lo oyen cambiado todos (también por el móvil)
-        byte[] cambiado = VocesPociones.alHablar(mio, e.getPacket().getOpusEncodedData());
-        if (cambiado != null) e.getPacket().setOpusEncodedData(cambiado);
+        VocesPociones.alMicro(mio, e.isCancelled(), e.getPacket()::getOpusEncodedData, e.getPacket()::setOpusEncodedData);
         Voz.marcarHabla(mio, System.currentTimeMillis());
         Set<UUID> destinos = Voz.destinos(mio);
         if (destinos.isEmpty()) return;

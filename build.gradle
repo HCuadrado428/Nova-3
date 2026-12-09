@@ -16,6 +16,18 @@ repositories {
 			includeGroup("de.maxhenkel.voicechat")
 		}
 	}
+	// Simple Voice Chat entero, solo para las GameTests (la prueba de ida y vuelta con el Opus de verdad)
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
 }
 
 base {
@@ -44,6 +56,9 @@ loom {
 		}
 	}
 
+	// modGametestRuntimeOnly: mods que solo se cargan al pasar las GameTests
+	createRemapConfigurations(sourceSets.gametest)
+
 	runs {
 		// ./gradlew runGametest: arranca un servidor sin pantalla, pasa las pruebas y se cierra.
 		gametest {
@@ -68,6 +83,8 @@ dependencies {
 
 	// la API de Simple Voice Chat: no va en el jar; si el chat de voz no está instalado, el plugin nunca se carga
 	compileOnly "de.maxhenkel.voicechat:voicechat-api:${project.voicechat_api_version}"
+	// el chat de voz de verdad, solo en las GameTests: no va en el jar ni en runClient/runServer
+	modGametestRuntimeOnly "maven.modrinth:simple-voice-chat:${project.voicechat_pruebas_version}"
 }
 
 processResources {

@@ -3,14 +3,20 @@ package com.nova3.client.pociones;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.nova3.pociones.Pociones;
+import com.nova3.pociones.PocionesRed;
+import com.nova3.pociones.VocesPociones;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Borrachera en el cliente de quien la lleva: la cámara se tambalea suave y despacio (más lento y menos que el mareo, y
  * sin ritmo fijo). Va escalada con el ajuste de accesibilidad «Efectos de distorsión» (a 0, nada) y entra y sale poco a
- * poco. La voz, el chat y el hipo los decide el servidor.
+ * poco. La voz, el chat y el hipo los decide el servidor; el saltito del hipo llega por {@link PocionesRed#HIPO} y lo da
+ * este cliente (es el que mueve a su jugador: así el servidor no pisa la velocidad que lleve).
  */
 public final class BorracheraCliente {
 
@@ -21,6 +27,22 @@ public final class BorracheraCliente {
     /** Para la prueba en el juego: fotogramas con la cámara movida y el ladeo más grande (grados). */
     public static int fotogramas;
     public static float ladeoMax;
+
+    /** Para la prueba en el juego: saltitos de hipo dados. */
+    public static int saltitos;
+
+    public static void registrar() {
+        ClientPlayNetworking.registerGlobalReceiver(PocionesRed.HIPO, (mc, conexion, b, respuesta) -> mc.execute(BorracheraCliente::saltito));
+    }
+
+    /** El saltito de un hipo: solo si está en el suelo (en el aire, nadando o en espectador, nada). */
+    static void saltito() {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p == null || !p.onGround() || p.isSpectator() || p.isSleeping() || p.getAbilities().flying) return;
+        Vec3 v = p.getDeltaMovement();
+        p.setDeltaMovement(v.x, Math.max(v.y, VocesPociones.HIPO_SALTO), v.z);
+        saltitos++;
+    }
 
     /** Se llama al final de las sacudidas de la cámara, antes de dibujar el mundo. */
     public static void camara(PoseStack pila, float parcial) {

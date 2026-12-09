@@ -427,13 +427,18 @@ cliente solo dibuja lo que el servidor le cuenta de quien tiene cerca. La leche 
   desafinada) y **risa** (se te escapa un «ja ja ja» de vez en cuando mientras hablas).
   - **Con Simple Voice Chat**, te oyen así todos los que te oyen: de cerca, en los grupos y en las llamadas del móvil
     (tú no te oyes cambiado). Lo hace el servidor. Si hay mucha gente hablando con voz cambiada a la vez, a los que no
-    caben se les oye normal (nunca cortado). Un silenciado sigue silenciado. Como mucho cuatro voces a la vez.
+    caben se les oye normal, y si el servidor va cargado, a alguno se le oye normal unos segundos: siempre la persona
+    entera, nunca la voz a trozos. Si otro plugin del chat de voz te ha silenciado, no se oye nada (la poción no te
+    devuelve la voz). Como mucho cuatro voces a la vez.
   - **En el chat escrito** (con o sin Simple Voice Chat) también se nota: «ho-ho-hola», «HOLA. QUÉ. TAL. *BIP*»,
     «¡HolaQuéTal!!», «hola qué tal... tal... tal», «jajaja»... El servidor no toca tu mensaje firmado: lo cambiado va
     aparte y sale con la marca gris de «modificado por el servidor» (quien tenga puesto «solo chat seguro» ve el
-    original). Vale también para `/me` y `/msg`.
-  - **Borrachera**, además: hipo de vez en cuando (un saltito y un «hic» que oyen todos) y la cámara se tambalea
-    suave (con el ajuste «Efectos de distorsión»; a 0, quieta).
+    original). Solo en el chat público y en `/me`: los privados (`/msg`, `/tell`, `/w`, `/teammsg`) y `/say` salen
+    como los escribes. Colores, enlaces y textos con estilo se quedan como estaban; en el registro del servidor queda
+    lo que escribiste de verdad (`[Voz] <jugador>: <original>`).
+  - **Borrachera**, además: hipo de vez en cuando (un saltito y un «hic» que oyen todos; nada en espectador ni
+    durmiendo, y un mob borracho da el saltito sin sonido) y la cámara se tambalea suave (con el ajuste «Efectos de
+    distorsión»; a 0, quieta).
   - Los admins pueden ver lo que cuesta al servidor con `/nova3 pocion voz`.
 - **Mareo**: la cámara se balancea y al andar vas en zigzag (con el ajuste «Efectos de distorsión»). **Controles
   cambiados**: delante es detrás e izquierda es derecha; pensada para tirarla en arrojadiza.

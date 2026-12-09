@@ -15,5 +15,6 @@ public final class PocionesCliente {
         HuellasCliente.registrar();
         PantallaCliente.registrar();
         MiedoCliente.registrar();
+        BorracheraCliente.registrar();
     }
 }

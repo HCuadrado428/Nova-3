@@ -43,8 +43,18 @@ final class CodecOpus implements Hablantes.Codec {
     }
 
     @Override
+    public void reiniciar() {
+        decodificador.resetState();
+        codificador.resetState();
+    }
+
+    @Override
     public void cerrar() {
-        if (!decodificador.isClosed()) decodificador.close();
-        if (!codificador.isClosed()) codificador.close();
+        // aunque cerrar uno falle, el otro se cierra igual
+        try {
+            if (!decodificador.isClosed()) decodificador.close();
+        } finally {
+            if (!codificador.isClosed()) codificador.close();
+        }
     }
 }
