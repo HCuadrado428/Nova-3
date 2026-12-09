@@ -665,11 +665,11 @@ public class PocionesVozRevisionPruebas implements FabricGameTest {
             ana.setGameMode(GameType.SURVIVAL);
             // durmiendo, nada
             BlockPos cama = h.absolutePos(new BlockPos(1, 2, 1));
-            ana.startSleeping(cama);
+            ana.setSleepingPos(cama);
             comprobar(ana.isSleeping(), "no se duerme (la prueba no vale)");
             for (int k = 0; k < 400; k++) TicPociones.tic(ana);
             comprobar(VocesPociones.hipos == hipos && saltos.isEmpty(), "hipo durmiendo");
-            ana.stopSleeping();
+            ana.clearSleepingPos();
             // un mob: saltito, sin paquete
             Pig cerdo = h.spawn(EntityType.PIG, new Vec3(3.5D, 2.0D, 3.5D));
             cerdo.addEffect(new MobEffectInstance(Pociones.BORRACHERA.efecto, 2000, 1));
@@ -684,7 +684,7 @@ public class PocionesVozRevisionPruebas implements FabricGameTest {
         } finally {
             PocionesRed.salidaHipo = antes;
             ana.setGameMode(GameType.SURVIVAL);
-            if (ana.isSleeping()) ana.stopSleeping();
+            ana.clearSleepingPos();
         }
         h.succeed();
     }
