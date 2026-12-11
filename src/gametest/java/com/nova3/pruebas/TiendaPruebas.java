@@ -817,8 +817,8 @@ public class TiendaPruebas implements FabricGameTest {
         ServerPlayer op = jugador(h, "op_dinero", false), ayu = jugador(h, "ayu_dinero", false), ana = jugador(h, "ana_dinero", true);
         DatosAdmin da = DatosAdmin.de(servidor(h));
         montar(h, Set.of(op), m -> {
-            Rango sin = tendero(da, "Tendero sin creativo de prueba");
-            Rango con = tendero(da, "Tendero con creativo de prueba", "minecraft:coal", "minecraft:emerald_block");
+            Rango sin = tendero(da, "Sin creativo (prueba)");
+            Rango con = tendero(da, "Con creativo (prueba)", "minecraft:coal", "minecraft:emerald_block");
             DatosTienda d = DatosTienda.de(op.server);
             try {
                 comprobar(da.asignar(ayu.getUUID(), sin.id()), "no se asigna el rango");
@@ -1007,7 +1007,7 @@ public class TiendaPruebas implements FabricGameTest {
         ServerPlayer op = jugador(h, "op_ventas", false), ana = jugador(h, "ana_ventas", true), ayu = jugador(h, "ayu_ventas", false);
         DatosAdmin da = DatosAdmin.de(servidor(h));
         montar(h, Set.of(op), m -> {
-            Rango r = tendero(da, "Tendero de ventas de prueba");
+            Rango r = tendero(da, "Tendero ventas (prueba)");
             try {
                 comprobar(da.asignar(ayu.getUUID(), r.id()), "no se asigna el rango");
                 Producto p = vender(op, new ItemStack(Items.COOKIE), 1, 1, 100, 0, "");
