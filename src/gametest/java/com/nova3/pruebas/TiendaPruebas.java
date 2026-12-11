@@ -3,6 +3,7 @@ package com.nova3.pruebas;
 import com.mojang.authlib.GameProfile;
 import com.nova3.admin.DatosAdmin;
 import com.nova3.admin.Etiquetas;
+import com.nova3.admin.LimiteCreativo;
 import com.nova3.admin.Panel;
 import com.nova3.admin.PanelRed;
 import com.nova3.admin.Rango;
@@ -123,11 +124,13 @@ public class TiendaPruebas implements FabricGameTest {
     }
 
     /** Lo que se le ha mandado a un móvil: a quién, de qué app y de qué tipo, y los datos. */
-    private record Envio(UUID a, String app, String tipo, FriendlyByteBuf datos) {}
+    private record Envio(UUID a, String app, String tipo, FriendlyByteBuf datos, int bytes) {}
 
     /** Lo que se cambia para la prueba y se deja como estaba al acabar. */
     private static final class Montaje {
         final List<Envio> movil = new ArrayList<>();
+        final List<Envio> panel = new ArrayList<>();
+        final List<String> registro = new ArrayList<>();
         final List<UUID> guardados = new ArrayList<>();
         final List<String> moderacion = new ArrayList<>();
         final List<Long> productos = new ArrayList<>();
@@ -154,10 +157,16 @@ public class TiendaPruebas implements FabricGameTest {
         d.productos().forEach(p -> habia.add(p.id));
         int comision = d.comision();
         Panel.esOp = ops::contains;
-        MovilRed.salida = (j, b) -> m.movil.add(new Envio(j.getUUID(), b.readUtf(), b.readUtf(), b));
-        PanelRed.salida = (j, b) -> {};
+        MovilRed.salida = (j, b) -> {
+            int bytes = b.readableBytes();
+            m.movil.add(new Envio(j.getUUID(), b.readUtf(), b.readUtf(), b, bytes));
+        };
+        PanelRed.salida = (j, b) -> {
+            int bytes = b.readableBytes();
+            m.panel.add(new Envio(j.getUUID(), b.readUtf(), b.readUtf(), b, bytes));
+        };
         Cajero.guardarJugador = j -> m.guardados.add(j.getUUID());
-        Tienda.registro = linea -> {};
+        Tienda.registro = m.registro::add;
         Moderacion.registro = m.moderacion::add;
         Tienda.hoy = () -> m.dia;
         Vanish.salidaListado = (aQuien, de, visible) -> {};
@@ -207,6 +216,13 @@ public class TiendaPruebas implements FabricGameTest {
     }
 
     private static ResultadoCompra pedir(Montaje m, ServerPlayer j, long id, int unidades, long precio, int comision, long pedido) {
+        return detalle(m, j, id, unidades, precio, comision, pedido).r();
+    }
+
+    /** Lo que el servidor contesta a una compra: cómo acabó y la venta (unidades y total) que dice que es la suya. */
+    private record Respuesta(ResultadoCompra r, int unidades, long total) {}
+
+    private static Respuesta detalle(Montaje m, ServerPlayer j, long id, int unidades, long precio, int comision, long pedido) {
         int antes = m.movil.size();
         boolean atendida = MovilRed.despachar(j, Tienda.APP.id(), "comprar", buf(b -> {
             b.writeVarLong(id);
@@ -219,7 +235,7 @@ public class TiendaPruebas implements FabricGameTest {
         for (Envio e : m.movil.subList(antes, m.movil.size()))
             if (e.a().equals(j.getUUID()) && e.tipo().equals("resultado")) {
                 comprobar(e.datos().readLong() == pedido, "el resultado no es de ese pedido");
-                return ResultadoCompra.deNumero(e.datos().readVarInt());
+                return new Respuesta(ResultadoCompra.deNumero(e.datos().readVarInt()), e.datos().readVarInt(), e.datos().readVarLong());
             }
         throw new GameTestAssertException("no se ha contestado a la compra");
     }
@@ -556,6 +572,8 @@ public class TiendaPruebas implements FabricGameTest {
             try {
                 comprobar(da.editar(otro.id(), "Moderador de prueba", "", 12, List.of(Moderacion.MODERAR)), "no se edita el rango");
                 comprobar(da.editar(tendero.id(), "Tendero de prueba", "", 12, List.of(Tienda.ID)), "no se edita el rango");
+                // la sección sola no basta para poner objetos: el rango necesita también poder tenerlos en creativo
+                comprobar(da.limitar(tendero.id(), new LimiteCreativo(Set.of(), Set.of("minecraft:coal", "minecraft:iron_ingot"))), "no se limita el rango");
                 int comision = DatosTienda.de(op.server).comision(), hay = DatosTienda.de(op.server).cuantosProductos();
                 for (int vuelta = 0; vuelta < 2; vuelta++) {
                     if (vuelta == 1) comprobar(da.asignar(j.getUUID(), otro.id()), "no se asigna el rango");
@@ -767,6 +785,562 @@ public class TiendaPruebas implements FabricGameTest {
             }
             DatosTienda.de(s).pendientes(ana.getUUID()).clear();
             DatosTienda.de(s).cambiado();
+        });
+        h.succeed();
+    }
+
+    // ------------------------------------------------------------------ la revisión
+
+    private static final net.minecraft.world.InteractionHand MANO = net.minecraft.world.InteractionHand.MAIN_HAND;
+
+    /** Un rango que da la sección Tienda (y nada más), con ese límite de creativo (ninguno si no se dan objetos). */
+    private static Rango tendero(DatosAdmin da, String nombre, String... objetos) {
+        Rango r = da.crear(nombre);
+        comprobar(da.editar(r.id(), nombre, "", 12, List.of(Tienda.ID)), "no se edita el rango");
+        if (objetos.length > 0) comprobar(da.limitar(r.id(), new LimiteCreativo(Set.of(), Set.of(objetos))), "no se limita el rango");
+        return r;
+    }
+
+    private static FriendlyByteBuf datosCompra(long id, int unidades, long precio, int comision, long pedido) {
+        return buf(b -> {
+            b.writeVarLong(id);
+            b.writeVarInt(unidades);
+            b.writeVarLong(precio);
+            b.writeVarInt(comision);
+            b.writeLong(pedido);
+        });
+    }
+
+    /** A1: sin creativo para ese objeto, un tendero no puede poner ni cambiar nada que mueva dinero; con él, solo lo que su rango da. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void elTenderoNoImprimeDinero(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_dinero", false), ayu = jugador(h, "ayu_dinero", false), ana = jugador(h, "ana_dinero", true);
+        DatosAdmin da = DatosAdmin.de(servidor(h));
+        montar(h, Set.of(op), m -> {
+            Rango sin = tendero(da, "Tendero sin creativo de prueba");
+            Rango con = tendero(da, "Tendero con creativo de prueba", "minecraft:coal", "minecraft:emerald_block");
+            DatosTienda d = DatosTienda.de(op.server);
+            try {
+                comprobar(da.asignar(ayu.getUUID(), sin.id()), "no se asigna el rango");
+                int hay = d.cuantosProductos();
+                ayu.setItemInHand(MANO, new ItemStack(Items.EMERALD_BLOCK));
+                comprobar("objeto".equals(Tienda.anadir(ayu, 1, 1, Producto.SIN_LIMITE, 0, "", true)), "un tendero sin creativo vende un bloque de esmeralda");
+                PanelRed.despachar(ayu, Tienda.ID, "anadir", datos(1, 1, Producto.SIN_LIMITE, 0, "", true));
+                comprobar(d.cuantosProductos() == hay, "por el paquete, un tendero sin creativo vende un bloque de esmeralda");
+
+                comprobar(da.asignar(ayu.getUUID(), con.id()), "no se asigna el rango");
+                ayu.setItemInHand(MANO, new ItemStack(Items.DIAMOND_BLOCK));
+                comprobar("objeto".equals(Tienda.anadir(ayu, 50, 1, 5, 0, "", true)), "vende algo que su rango no tiene");
+                ayu.setItemInHand(MANO, new ItemStack(Items.EMERALD_BLOCK));
+                comprobar("precio".equals(Tienda.anadir(ayu, 8, 1, 5, 0, "", true)), "vende un bloque de esmeralda por menos de 9");
+                comprobar(Tienda.anadir(ayu, 9, 1, 5, 0, "", true) == null, "no vende un bloque de esmeralda por 9");
+                ayu.setItemInHand(MANO, new ItemStack(Items.COAL));
+                comprobar(Tienda.anadir(ayu, 2, 1, 5, 0, "", true) == null, "no vende lo que su rango tiene");
+
+                // un producto que no es suyo: no le cambia el precio, pero sí puede reponerlo y ocultarlo
+                Producto ajeno = vender(op, new ItemStack(Items.DIAMOND_SWORD), 10, 1, 5, 0, "");
+                comprobar("objeto".equals(Tienda.editar(ayu, ajeno.id, 1, 1, 5, 0, "", true)) && ajeno.precio == 10, "le cambia el precio a un objeto que no tiene");
+                comprobar("objeto".equals(Tienda.editar(ayu, ajeno.id, 10, 3, 5, 0, "", true)) && ajeno.lote == 1, "le cambia el lote a un objeto que no tiene");
+                comprobar(Tienda.reponer(ayu, ajeno.id, 5) == null && ajeno.stock == 10, "no puede reponer");
+                comprobar(Tienda.editar(ayu, ajeno.id, 10, 1, 10, 0, "", false) == null && !ajeno.visible, "no puede ocultarlo");
+                comprobar("objeto".equals(Tienda.editar(ayu, ajeno.id, 10, 1, 10, 0, "", true)) && !ajeno.visible, "lo vuelve a mostrar");
+
+                // el dinero nunca baja de su valor, ni para un op
+                op.setItemInHand(MANO, new ItemStack(Items.EMERALD_BLOCK));
+                comprobar("precio".equals(Tienda.anadir(op, 8, 1, 5, 0, "", true)), "un op vende un bloque de esmeralda por menos de 9");
+                op.setItemInHand(MANO, new ItemStack(Items.EMERALD));
+                comprobar(Tienda.anadir(op, 1, 1, 5, 0, "", true) == null, "no vende una esmeralda por 1");
+                // una esmeralda con nombre no es dinero para el banco
+                ItemStack nombrada = new ItemStack(Items.EMERALD);
+                nombrada.setHoverName(Component.literal("Esmeralda de colección"));
+                op.setItemInHand(MANO, nombrada);
+                comprobar(Tienda.anadir(op, 1, 1, 5, 0, "", true) == null, "una esmeralda con nombre se trata como dinero");
+
+                // un producto de dinero que ya estuviera a un precio bajo (datos de antes) no se vende
+                Producto bloque = vender(op, new ItemStack(Items.EMERALD_BLOCK), 9, 1, 50, 0, "");
+                bloque.precio = 1;
+                conSaldo(ana, 100);
+                comprobar(pedir(m, ana, bloque, 4) != ResultadoCompra.HECHO && saldo(ana) == 100 && cuantos(ana, Items.EMERALD_BLOCK) == 0,
+                        "se compra dinero por menos de lo que vale");
+            } finally {
+                da.asignar(ayu.getUUID(), "");
+                da.borrar(sin.id());
+                da.borrar(con.id());
+            }
+        });
+        h.succeed();
+    }
+
+    /** M1: editar no toca el stock aunque el formulario trajera el viejo (para eso está reponer). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void editarNoPisaElStock(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_pisa", false), ana = jugador(h, "ana_pisa", true);
+        montar(h, Set.of(op), m -> {
+            Producto p = vender(op, new ItemStack(Items.APPLE), 5, 1, 10, 0, "");
+            conSaldo(ana, 100);
+            // el admin abre el formulario (stock 10) y mientras alguien compra 3
+            comprobar(pedir(m, ana, p, 3) == ResultadoCompra.HECHO && p.stock == 7, "no compra");
+            comprobar(Tienda.editar(op, p.id, 6, 1, 10, 0, "", true) == null, "no edita");
+            comprobar(p.precio == 6 && p.stock == 7, "editar pisa el stock con el valor viejo: " + p.stock);
+            comprobar(PanelRed.despachar(op, Tienda.ID, "editar", conId(p.id, datos(7, 1, 10, 0, "", true))) && p.precio == 7 && p.stock == 7,
+                    "editar por el paquete pisa el stock: " + p.stock);
+            comprobar(Tienda.reponer(op, p.id, 4) == null && p.stock == 11, "reponer ya no funciona");
+        });
+        h.succeed();
+    }
+
+    /** M2: lo ya pagado se recoge siempre, aunque la tienda esté cerrada en la configuración (no si su archivo está roto). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void recogerConLaTiendaCerrada(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_cerrada", false), ana = jugador(h, "ana_cerrada", true);
+        MinecraftServer s = servidor(h);
+        montar(h, Set.of(op), m -> {
+            Producto perlas = vender(op, new ItemStack(Items.ENDER_PEARL), 1, 16, Producto.SIN_LIMITE, 0, "");
+            conSaldo(ana, 1000);
+            for (int i = 0; i < 35; i++) ana.getInventory().setItem(i, new ItemStack(Items.DIRT, 64));
+            ana.getInventory().setItem(0, ItemStack.EMPTY);
+            comprobar(pedir(m, ana, perlas, 64) == ResultadoCompra.PENDIENTES && pendientes(ana, Items.ENDER_PEARL) == 48, "no deja pendientes");
+            for (int i = 0; i < 35; i++) ana.getInventory().setItem(i, ItemStack.EMPTY);
+            Config.SERVIDOR.fijar(Tienda.ACTIVA, "false");
+            try {
+                comprobar(pedir(m, ana, perlas, 16) == ResultadoCompra.CERRADA, "con la tienda cerrada compra");
+                DatosTienda.marcarRoto(s, true);
+                try {
+                    comprobar(Tienda.recoger(ana) == 0 && pendientes(ana, Items.ENDER_PEARL) == 48, "con el archivo roto recoge");
+                } finally {
+                    DatosTienda.marcarRoto(s, false);
+                }
+                comprobar(Tienda.recoger(ana) == 48 && cuantos(ana, Items.ENDER_PEARL) == 48 && pendientes(ana, Items.ENDER_PEARL) == 0,
+                        "con la tienda cerrada no se puede recoger lo que ya se pagó");
+            } finally {
+                Config.SERVIDOR.fijar(Tienda.ACTIVA, "true");
+            }
+        });
+        h.succeed();
+    }
+
+    /**
+     * M3: el historial tiene tope global y por comprador, y el resumen del día no depende de lo que quede en él: un jugador
+     * no puede vaciar con compras baratas lo que los demás compraron.
+     */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void elHistorialNoSeVaciaConCompras(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_historial", false), ana = jugador(h, "ana_historial", true), beto = jugador(h, "beto_historial", true);
+        MinecraftServer s = servidor(h);
+        String porJugador = "tienda.historial_por_jugador";
+        int hmax = Config.SERVIDOR.entero(Tienda.HISTORIAL), pj = Config.SERVIDOR.entero(porJugador);
+        montar(h, Set.of(op), m -> {
+            Config.SERVIDOR.fijar(Tienda.HISTORIAL, "50");
+            Config.SERVIDOR.fijar(porJugador, "10");
+            try {
+                DatosTienda d = DatosTienda.de(s);
+                Producto p = vender(op, new ItemStack(Items.APPLE), 1, 1, Producto.SIN_LIMITE, 0, "");
+                conSaldo(ana, 1000);
+                conSaldo(beto, 1000);
+                for (int i = 0; i < 2; i++) {
+                    Tienda.reiniciarTopes();
+                    comprobar(pedir(m, beto, p, 1) == ResultadoCompra.HECHO, "beto no compra");
+                }
+                long[] antes = Tienda.resumenDelDia(d);
+                for (int i = 0; i < 25; i++) {
+                    Tienda.reiniciarTopes();
+                    comprobar(pedir(m, ana, p, 1) == ResultadoCompra.HECHO, "ana no compra");
+                }
+                comprobar(ventasDe(ana) <= 10, "una persona llena el historial con " + ventasDe(ana) + " compras");
+                comprobar(ventasDe(beto) == 2, "las compras de otro se pierden: " + ventasDe(beto));
+                long[] dia = Tienda.resumenDelDia(d);
+                comprobar(dia[0] - antes[0] == 25 && dia[1] - antes[1] == 25, "el resumen del día depende del historial recortado: " + (dia[0] - antes[0])
+                        + " ventas, " + (dia[1] - antes[1]) + " cobrado");
+                // el tope global
+                Config.SERVIDOR.fijar(porJugador, "10000");
+                for (int i = 0; i < 60; i++) {
+                    Tienda.reiniciarTopes();
+                    comprobar(pedir(m, ana, p, 1) == ResultadoCompra.HECHO, "ana no compra");
+                }
+                comprobar(d.ventas().size() <= 50, "el historial pasa del tope: " + d.ventas().size());
+                comprobar(Tienda.resumenDelDia(d)[0] - antes[0] == 85, "el resumen no cuenta todo: " + (Tienda.resumenDelDia(d)[0] - antes[0]));
+            } finally {
+                Config.SERVIDOR.fijar(Tienda.HISTORIAL, String.valueOf(hmax));
+                Config.SERVIDOR.fijar(porJugador, String.valueOf(pj));
+            }
+        });
+        h.succeed();
+    }
+
+    /** Los compradores que lleva un paquete «ventas» del panel. */
+    private static List<String> compradores(Envio e) {
+        FriendlyByteBuf b = e.datos();
+        b.readVarInt();
+        b.readVarLong();
+        b.readVarLong();
+        b.readVarLong();
+        b.readVarLong();
+        b.readBoolean();
+        b.readBoolean();
+        int n = b.readVarInt();
+        List<String> l = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            b.readVarLong();
+            b.readLong();
+            l.add(b.readUtf());
+            b.readUtf();
+            b.readUtf();
+            b.readVarInt();
+            b.readVarLong();
+            b.readVarLong();
+        }
+        return l;
+    }
+
+    private static List<String> pedirVentas(Montaje m, ServerPlayer j) {
+        int antes = m.panel.size();
+        PanelRed.despachar(j, Tienda.ID, "pedir_ventas", buf(b -> b.writeLong(Long.MAX_VALUE)));
+        List<String> l = new ArrayList<>();
+        for (Envio e : m.panel.subList(antes, m.panel.size()))
+            if (e.a().equals(j.getUUID()) && e.tipo().equals("ventas")) l.addAll(compradores(e));
+        return l;
+    }
+
+    /** M4: «Ventas» no delata a quien compra en vanish a quien no puede verle, y mirarlas queda en «Lecturas». */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void ventasYVanish(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_ventas", false), ana = jugador(h, "ana_ventas", true), ayu = jugador(h, "ayu_ventas", false);
+        DatosAdmin da = DatosAdmin.de(servidor(h));
+        montar(h, Set.of(op), m -> {
+            Rango r = tendero(da, "Tendero de ventas de prueba");
+            try {
+                comprobar(da.asignar(ayu.getUUID(), r.id()), "no se asigna el rango");
+                Producto p = vender(op, new ItemStack(Items.COOKIE), 1, 1, 100, 0, "");
+                conSaldo(ana, 100);
+                Panel.esOp = Set.of(op, ana)::contains;
+                comprobar(Vanish.poner(ana, true), "no se puede poner en vanish");
+                try {
+                    comprobar(pedir(m, ana, p, 1) == ResultadoCompra.HECHO, "en vanish no compra");
+                    String nombre = ana.getGameProfile().getName();
+                    comprobar(!pedirVentas(m, ayu).contains(nombre), "un tendero sin vanish ve quién compra en vanish");
+                    long lecturas = m.moderacion.stream().filter(l -> l.contains("ver_banco")).count();
+                    comprobar(pedirVentas(m, op).contains(nombre), "un op no ve quién compra en vanish");
+                    comprobar(m.moderacion.stream().filter(l -> l.contains("ver_banco")).count() == lecturas + 1
+                            && m.moderacion.stream().anyMatch(l -> l.contains(op.getGameProfile().getName() + ": ver_banco")),
+                            "mirar las ventas no queda en las lecturas: " + m.moderacion);
+                } finally {
+                    Vanish.poner(ana, false);
+                    Panel.esOp = Set.of(op)::contains;
+                }
+            } finally {
+                da.asignar(ayu.getUUID(), "");
+                da.borrar(r.id());
+            }
+        });
+        h.succeed();
+    }
+
+    /** M5: un nombre larguísimo y con saltos de línea no falsifica líneas del registro ni se lo come, y el detalle de editar cabe. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void nombresLargosNoFalsificanElRegistro(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_nombre", false), ana = jugador(h, "ana_nombre", true);
+        montar(h, Set.of(op), m -> {
+            ItemStack espada = new ItemStack(Items.IRON_SWORD);
+            espada.setHoverName(Component.literal("Espada\n[Moderación] admin: ver_banco " + "x".repeat(600)));
+            Producto p = vender(op, espada, 5, 1, 10, 0, "Armas");
+            String nombre = Tienda.nombre(p.objeto);
+            comprobar(nombre.length() <= 40 && nombre.indexOf('\n') < 0, "el nombre no se limpia ni se corta: " + nombre.length());
+            conSaldo(ana, 100);
+            comprobar(pedir(m, ana, p, 1) == ResultadoCompra.HECHO, "no compra");
+            comprobar(Tienda.editar(op, p.id, 6, 1, 10, 0, "Armas", true) == null, "no edita");
+            Venta v = DatosTienda.de(op.server).ventas(x -> x.comprador().equals(ana.getUUID()), Long.MAX_VALUE, 1).get(0);
+            comprobar(v.nombre().length() <= 40 && v.nombre().indexOf('\n') < 0, "el nombre de la venta no se limpia: " + v.nombre().length());
+            for (String linea : m.registro) comprobar(linea.indexOf('\n') < 0, "una línea del registro tiene un salto de línea");
+            for (String linea : m.moderacion) comprobar(linea.indexOf('\n') < 0, "una línea de moderación tiene un salto de línea");
+            comprobar(m.moderacion.stream().anyMatch(l -> l.contains("tienda_editar") && l.contains("→") && l.contains("6 c/u")),
+                    "el detalle de editar se corta antes de llegar al cambio: " + m.moderacion);
+            Banco.historial(ana.server, ana.getUUID(), Long.MAX_VALUE, 1).forEach(mov -> comprobar(mov.concepto().indexOf('\n') < 0, "salto en el banco"));
+        });
+        h.succeed();
+    }
+
+    /** B1: un precio enorme que venga del archivo se acota, y precio por unidades que desborda no cobra ni regala nada. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void preciosEnormes(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_enorme", false), ana = jugador(h, "ana_enorme", true);
+        montar(h, Set.of(op), m -> {
+            CompoundTag t = new Producto(1, new ItemStack(Items.STONE), 5, 1, 5, 0, "", true, 0, "x").guardar();
+            t.putLong("precio", Long.MAX_VALUE);
+            Producto q = Producto.cargar(t);
+            comprobar(q == null || q.precio <= 1_000_000_000L, "un precio enorme del archivo no se acota: " + (q == null ? "" : q.precio));
+            Producto p = vender(op, new ItemStack(Items.STONE), 1000, 1, 100, 0, "");
+            p.precio = Long.MAX_VALUE / 2;
+            conSaldo(ana, 1000);
+            ResultadoCompra r = pedir(m, ana, p, 3);
+            comprobar(r == ResultadoCompra.CANTIDAD && saldo(ana) == 1000 && cuantos(ana, Items.STONE) == 0 && ventasDe(ana) == 0,
+                    "un precio que desborda cobra o regala: " + r + ", saldo " + saldo(ana));
+        });
+        h.succeed();
+    }
+
+    /** B2: repetir un pedido contesta con la venta de ese pedido, no con la última del jugador. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void repetirUnPedidoContestaConSuVenta(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_pedido", false), ana = jugador(h, "ana_pedido", true);
+        montar(h, Set.of(op), m -> {
+            Producto a = vender(op, new ItemStack(Items.GOLDEN_APPLE), 10, 1, 10, 0, "");
+            Producto b = vender(op, new ItemStack(Items.COOKIE), 1, 1, 10, 0, "");
+            conSaldo(ana, 100);
+            Respuesta primera = detalle(m, ana, a.id, 2, 10, 0, 900L);
+            comprobar(primera.r() == ResultadoCompra.HECHO && primera.unidades() == 2 && primera.total() == 20, "no compra: " + primera);
+            comprobar(detalle(m, ana, b.id, 1, 1, 0, 901L).r() == ResultadoCompra.HECHO, "no compra lo segundo");
+            Respuesta otra = detalle(m, ana, a.id, 2, 10, 0, 900L);
+            comprobar(otra.r() == ResultadoCompra.HECHO && otra.unidades() == 2 && otra.total() == 20, "repetir el pedido no contesta con su venta: " + otra);
+            comprobar(saldo(ana) == 79 && cuantos(ana, Items.GOLDEN_APPLE) == 2, "repetir el pedido cobra otra vez");
+        });
+        h.succeed();
+    }
+
+    /** B4: la comisión se redondea hacia arriba en cada compra: con un 1 % o un 50 % hasta un precio de 1 paga comisión. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void comisionEnLosExtremos(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_extremos", false), ana = jugador(h, "ana_extremos", true);
+        montar(h, Set.of(op), m -> {
+            comprobar(Tienda.comision(1, 1) == 1 && Tienda.comision(1, 50) == 1 && Tienda.comision(3, 50) == 2 && Tienda.comision(100, 1) == 1
+                    && Tienda.comision(101, 1) == 2 && Tienda.comision(100, 50) == 50, "la comisión no redondea hacia arriba");
+            Producto p = vender(op, new ItemStack(Items.STICK), 1, 1, Producto.SIN_LIMITE, 0, "");
+            conSaldo(ana, 1000);
+            long recaudado = DatosTienda.de(op.server).recaudado();
+            comprobar(Tienda.ponerComision(op, 1) == null, "no pone el 1 %");
+            comprobar(pedir(m, ana, p, 1) == ResultadoCompra.HECHO && saldo(ana) == 998, "precio 1 con un 1 % no cobra 2: " + saldo(ana));
+            comprobar(pedir(m, ana, p, 10) == ResultadoCompra.HECHO && saldo(ana) == 998 - 11, "10 con un 1 % no cobra 11: " + saldo(ana));
+            comprobar(Tienda.ponerComision(op, 50) == null, "no pone el 50 %");
+            comprobar(pedir(m, ana, p, 1) == ResultadoCompra.HECHO && saldo(ana) == 987 - 2, "precio 1 con un 50 % no cobra 2: " + saldo(ana));
+            comprobar(pedir(m, ana, p, 3) == ResultadoCompra.HECHO && saldo(ana) == 985 - 5, "3 con un 50 % no cobra 5: " + saldo(ana));
+            comprobar(DatosTienda.de(op.server).recaudado() == recaudado + 1 + 1 + 1 + 2, "lo recaudado no suma lo de cada compra");
+        });
+        h.succeed();
+    }
+
+    /** B5: un stock que no es múltiplo del lote no se admite (quedaría un resto que nadie puede comprar). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void elStockEsMultiploDelLote(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_multiplo", false);
+        montar(h, Set.of(op), m -> {
+            op.setItemInHand(MANO, new ItemStack(Items.STONE));
+            int hay = DatosTienda.de(op.server).cuantosProductos();
+            comprobar("stock_lote".equals(Tienda.anadir(op, 1, 4, 6, 0, "", true)) && DatosTienda.de(op.server).cuantosProductos() == hay,
+                    "se pone a la venta un stock que no es múltiplo del lote");
+            Producto p = vender(op, new ItemStack(Items.STONE), 1, 4, 8, 0, "");
+            comprobar("stock_lote".equals(Tienda.reponer(op, p.id, 3)) && p.stock == 8, "repone un resto que no es múltiplo del lote");
+            comprobar(Tienda.reponer(op, p.id, 4) == null && p.stock == 12, "no repone un lote");
+            comprobar("stock_lote".equals(Tienda.editar(op, p.id, 1, 5, 12, 0, "", true)) && p.lote == 4, "cambia el lote dejando un resto que no se puede vender");
+            comprobar(Tienda.editar(op, p.id, 1, 6, 12, 0, "", true) == null && p.lote == 6, "no cambia a un lote que sí divide el stock");
+        });
+        h.succeed();
+    }
+
+    /** B6: 300 objetos que no se apilan no dicen «recoge lo pendiente» si no hay nada pendiente; con pendientes de verdad, sí. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void demasiadasPilasNoDicenRecoge(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_pilas", false), ana = jugador(h, "ana_pilas", true);
+        montar(h, Set.of(op), m -> {
+            Config.SERVIDOR.fijar(Tienda.MAX_POR_COMPRA, "400");
+            try {
+                Producto p = vender(op, new ItemStack(Items.WOODEN_SWORD), 1, 1, Producto.SIN_LIMITE, 0, "");
+                conSaldo(ana, 1000);
+                ResultadoCompra r = pedir(m, ana, p, 300);
+                comprobar(r != ResultadoCompra.LLENO && r.name().equals("DEMASIADO") && saldo(ana) == 1000 && cuantos(ana, Items.WOODEN_SWORD) == 0,
+                        "300 espadas sin nada pendiente dicen: " + r);
+                comprobar(pedir(m, ana, p, 200) == ResultadoCompra.PENDIENTES, "200 espadas no se compran");
+                comprobar(pedir(m, ana, p, 200) == ResultadoCompra.LLENO, "con pendientes de verdad no dice que recoja");
+                DatosTienda.de(op.server).pendientes(ana.getUUID()).clear();
+                DatosTienda.de(op.server).cambiado();
+            } finally {
+                Config.SERVIDOR.fijar(Tienda.MAX_POR_COMPRA, "64");
+            }
+        });
+        h.succeed();
+    }
+
+    /** B7: los topes de días pasados no se quedan para siempre en memoria ni en el archivo. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void losTopesViejosSeOlvidan(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_viejos", false), ana = jugador(h, "ana_viejos", true), beto = jugador(h, "beto_viejos", true);
+        montar(h, Set.of(op), m -> {
+            Producto p = vender(op, new ItemStack(Items.APPLE), 1, 1, Producto.SIN_LIMITE, 5, "");
+            conSaldo(ana, 100);
+            conSaldo(beto, 100);
+            comprobar(pedir(m, ana, p, 1) == ResultadoCompra.HECHO, "ana no compra");
+            comprobar(DatosTienda.de(op.server).save(new CompoundTag()).getCompound("hoy").contains(ana.getUUID().toString()), "no se apunta el tope de hoy");
+            m.dia++;
+            Tienda.reiniciarTopes();
+            comprobar(pedir(m, beto, p, 1) == ResultadoCompra.HECHO, "beto no compra");
+            CompoundTag hoy = DatosTienda.de(op.server).save(new CompoundTag()).getCompound("hoy");
+            comprobar(!hoy.contains(ana.getUUID().toString()) && hoy.contains(beto.getUUID().toString()), "el tope de un día pasado sigue guardado");
+        });
+        h.succeed();
+    }
+
+    /** B8: en el historial del banco una compra de la tienda es una «compra», no un «ajuste del banco». */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void elBancoApuntaLaCompra(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_banco", false), ana = jugador(h, "ana_banco", true);
+        montar(h, Set.of(op), m -> {
+            Producto p = vender(op, new ItemStack(Items.BREAD), 3, 1, 10, 0, "");
+            conSaldo(ana, 100);
+            comprobar(pedir(m, ana, p, 2) == ResultadoCompra.HECHO, "no compra");
+            Movimiento mov = Banco.historial(ana.server, ana.getUUID(), Long.MAX_VALUE, 1).get(0);
+            comprobar(mov.tipo().equals("compra") && mov.cantidad() == -6 && mov.concepto().startsWith("Tienda"), "el banco no apunta una compra: " + mov);
+        });
+        h.succeed();
+    }
+
+    /** B9: la lista del panel con 40 productos de datos grandes cabe en un paquete (1 MiB), y lo que no cabe no se pone a la venta. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void laListaDelPanelCabeEnUnPaquete(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_tamano", false);
+        montar(h, Set.of(op), m -> {
+            ItemStack enorme = new ItemStack(Items.DIAMOND_SWORD);
+            enorme.setHoverName(Component.literal("n".repeat(900)));
+            ListTag lore = new ListTag();
+            for (int i = 0; i < 32; i++) lore.add(StringTag.valueOf("{\"text\":\"" + "l".repeat(900) + "\"}"));
+            enorme.getOrCreateTagElement("display").put("Lore", lore);
+            op.setItemInHand(MANO, enorme);
+            String primero = Tienda.anadir(op, 1, 1, 5, 0, "", true);
+            for (int i = 1; i < 40; i++) {
+                ItemStack otra = enorme.copy();
+                otra.setHoverName(Component.literal(i + "n".repeat(900)));
+                op.setItemInHand(MANO, otra);
+                Tienda.anadir(op, 1, 1, 5, 0, "", true);
+            }
+            comprobar("objeto".equals(primero), "se pone a la venta un objeto de decenas de miles de bytes: " + primero);
+            // los grandes pero razonables sí, hasta llenar una página
+            for (int i = 0; i < 40; i++) {
+                ItemStack mediana = new ItemStack(Items.DIAMOND_SWORD);
+                mediana.setHoverName(Component.literal(i + "m".repeat(800)));
+                ListTag poco = new ListTag();
+                for (int k = 0; k < 6; k++) poco.add(StringTag.valueOf("{\"text\":\"" + "p".repeat(300) + "\"}"));
+                mediana.getOrCreateTagElement("display").put("Lore", poco);
+                op.setItemInHand(MANO, mediana);
+                Tienda.anadir(op, 1, 1, 5, 0, "", true);
+            }
+            int antes = m.panel.size();
+            comprobar(PanelRed.despachar(op, Tienda.ID, "pedir_lista", buf(b -> b.writeVarLong(0))), "no atiende la lista");
+            int mayor = 0;
+            for (Envio e : m.panel.subList(antes, m.panel.size()))
+                if (e.tipo().equals("lista")) mayor = Math.max(mayor, e.bytes());
+            comprobar(mayor > 0 && mayor < 1_000_000, "la lista del panel mide " + mayor + " bytes");
+        });
+        h.succeed();
+    }
+
+    /** Lo que se compra con datos (nombre, encantamientos) pasa por «Pendientes», por el disco y por recogerlo sin perder nada. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void losDatosDelObjetoSobrevivenALosPendientes(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_nbt", false), ana = jugador(h, "ana_nbt", true);
+        MinecraftServer s = servidor(h);
+        montar(h, Set.of(op), m -> {
+            ItemStack hacha = new ItemStack(Items.DIAMOND_AXE);
+            hacha.enchant(Enchantments.SHARPNESS, 4);
+            hacha.enchant(Enchantments.UNBREAKING, 2);
+            hacha.setHoverName(Component.literal("La del abuelo"));
+            hacha.setDamageValue(7);
+            Producto p = vender(op, hacha, 20, 1, 5, 0, "");
+            conSaldo(ana, 100);
+            for (int i = 0; i < 35; i++) ana.getInventory().setItem(i, new ItemStack(Items.DIRT, 64));
+            comprobar(pedir(m, ana, p, 1) == ResultadoCompra.PENDIENTES, "no deja pendiente");
+            Banco.alFinalDelTic(s);
+            DatosTienda leida = DatosTienda.cargar(enDisco(DatosTienda.archivo(s)));
+            ItemStack enDisco = leida.pendientes(ana.getUUID()).get(0);
+            comprobar(ItemStack.isSameItemSameTags(enDisco, hacha) && enDisco.getCount() == 1, "el objeto pendiente pierde sus datos al pasar por el disco");
+            comprobar(ItemStack.isSameItemSameTags(DatosTienda.cargar(DatosTienda.de(s).save(new CompoundTag())).pendientes(ana.getUUID()).get(0), hacha),
+                    "el objeto pendiente pierde sus datos al guardarse");
+            for (int i = 0; i < 35; i++) ana.getInventory().setItem(i, ItemStack.EMPTY);
+            comprobar(Tienda.recoger(ana) == 1, "no recoge");
+            ItemStack recogida = ItemStack.EMPTY;
+            for (ItemStack x : ana.getInventory().items)
+                if (x.is(Items.DIAMOND_AXE)) recogida = x;
+            comprobar(ItemStack.isSameItemSameTags(recogida, hacha) && recogida != p.objeto, "al recoger se pierden los datos o se entrega el original");
+        });
+        h.succeed();
+    }
+
+    /** Un admin congelado no toca la tienda desde el panel (sí puede mirarla). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void unAdminCongeladoNoToca(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_congelado", false);
+        montar(h, Set.of(op), m -> {
+            Producto p = vender(op, new ItemStack(Items.IRON_INGOT), 10, 1, 5, 0, "");
+            Predicate<ServerPlayer> antes = PanelRed.bloqueado;
+            PanelRed.bloqueado = antes.or(x -> x == op);
+            try {
+                int hay = DatosTienda.de(op.server).cuantosProductos(), comision = DatosTienda.de(op.server).comision();
+                op.setItemInHand(MANO, new ItemStack(Items.COAL));
+                comprobar(!PanelRed.despachar(op, Tienda.ID, "anadir", datos(2, 1, 5, 0, "", true)), "congelado añade");
+                comprobar(!PanelRed.despachar(op, Tienda.ID, "editar", conId(p.id, datos(1, 1, 5, 0, "", true))), "congelado edita");
+                comprobar(!PanelRed.despachar(op, Tienda.ID, "reponer", buf(b -> {
+                    b.writeVarLong(p.id);
+                    b.writeVarInt(5);
+                })), "congelado repone");
+                comprobar(!PanelRed.despachar(op, Tienda.ID, "quitar", buf(b -> b.writeVarLong(p.id))), "congelado quita");
+                comprobar(!PanelRed.despachar(op, Tienda.ID, "comision", buf(b -> b.writeVarInt(20))), "congelado pone la comisión");
+                comprobar(p.precio == 10 && p.stock == 5 && DatosTienda.de(op.server).cuantosProductos() == hay && DatosTienda.de(op.server).comision() == comision,
+                        "un congelado ha cambiado algo");
+                comprobar(PanelRed.despachar(op, Tienda.ID, "pedir_lista", buf(b -> b.writeVarLong(0))), "un congelado no puede mirar");
+            } finally {
+                PanelRed.bloqueado = antes;
+            }
+        });
+        h.succeed();
+    }
+
+    /** Los tres interruptores: {@code tienda.activa}, {@code movil.tienda.activa} y {@code panel.tienda.activa}. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void losInterruptoresApagan(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_interruptor", false), ana = jugador(h, "ana_interruptor", true);
+        montar(h, Set.of(op), m -> {
+            Producto p = vender(op, new ItemStack(Items.BREAD), 2, 1, 10, 0, "");
+            conSaldo(ana, 100);
+            Config.SERVIDOR.fijar(Tienda.ACTIVA, "false");
+            try {
+                comprobar(pedir(m, ana, p, 1) == ResultadoCompra.CERRADA && saldo(ana) == 100, "con la tienda cerrada compra");
+                op.setItemInHand(MANO, new ItemStack(Items.COAL));
+                comprobar("permiso".equals(Tienda.anadir(op, 1, 1, 5, 0, "", true)) && "permiso".equals(Tienda.reponer(op, p.id, 5)) && p.stock == 10,
+                        "con la tienda cerrada se toca desde el panel");
+            } finally {
+                Config.SERVIDOR.fijar(Tienda.ACTIVA, "true");
+            }
+            Config.SERVIDOR.fijar("movil.tienda.activa", "false");
+            try {
+                comprobar(!MovilRed.despachar(ana, Tienda.APP.id(), "comprar", datosCompra(p.id, 1, 2, 0, 4242)) && saldo(ana) == 100 && p.stock == 10,
+                        "con la app apagada se compra");
+            } finally {
+                Config.SERVIDOR.fijar("movil.tienda.activa", "true");
+            }
+            Config.SERVIDOR.fijar("panel.tienda.activa", "false");
+            try {
+                comprobar(!PanelRed.despachar(op, Tienda.ID, "reponer", buf(b -> {
+                    b.writeVarLong(p.id);
+                    b.writeVarInt(5);
+                })) && p.stock == 10, "con la sección apagada se repone");
+            } finally {
+                Config.SERVIDOR.fijar("panel.tienda.activa", "true");
+            }
+            comprobar(MovilRed.despachar(ana, Tienda.APP.id(), "comprar", datosCompra(p.id, 1, 2, 0, 4243)) && p.stock == 9, "no vuelve a comprar");
+        });
+        h.succeed();
+    }
+
+    /** Quitar un producto con pendientes de alguien: lo pendiente se sigue pudiendo recoger y el producto ya no se compra. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void quitarConPendientes(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_quita", false), ana = jugador(h, "ana_quita", true);
+        montar(h, Set.of(op), m -> {
+            Producto p = vender(op, new ItemStack(Items.ENDER_PEARL), 1, 16, Producto.SIN_LIMITE, 0, "");
+            conSaldo(ana, 1000);
+            for (int i = 0; i < 35; i++) ana.getInventory().setItem(i, new ItemStack(Items.DIRT, 64));
+            comprobar(pedir(m, ana, p, 32) == ResultadoCompra.PENDIENTES && pendientes(ana, Items.ENDER_PEARL) == 32, "no deja pendientes");
+            comprobar(Tienda.quitar(op, p.id) == null, "no quita");
+            comprobar(pendientes(ana, Items.ENDER_PEARL) == 32, "quitar el producto borra lo pendiente");
+            for (int i = 0; i < 35; i++) ana.getInventory().setItem(i, ItemStack.EMPTY);
+            comprobar(pedir(m, ana, p.id, 16, 1, 0, m.pedido++) == ResultadoCompra.NO_HAY, "compra un producto quitado");
+            comprobar(Tienda.recoger(ana) == 32 && cuantos(ana, Items.ENDER_PEARL) == 32, "no puede recoger lo de un producto quitado");
         });
         h.succeed();
     }
