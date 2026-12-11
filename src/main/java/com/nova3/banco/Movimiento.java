@@ -10,7 +10,8 @@ import java.util.UUID;
  *
  * @param n        su número dentro de la cuenta (crece con cada movimiento; sirve para pedir páginas)
  * @param cuando   la hora de verdad
- * @param tipo     qué fue: {@link #INGRESO}, {@link #RETIRADA}, {@link #ENVIADO}, {@link #RECIBIDO} o {@link #AJUSTE}.
+ * @param tipo     qué fue: {@link #INGRESO}, {@link #RETIRADA}, {@link #ENVIADO}, {@link #RECIBIDO}, {@link #AJUSTE} o
+ *                 {@link #COMPRA} (lo que se paga en la tienda del servidor).
  *                 Es un texto para que un tipo de una versión más nueva se conserve tal cual
  * @param otro     en un Bizum, la otra persona; si no, null
  * @param nombre   cómo se llamaba la otra persona en ese momento ({@code ""} si no hay)
@@ -22,7 +23,8 @@ import java.util.UUID;
 public record Movimiento(long n, long cuando, String tipo, UUID otro, String nombre, long cantidad, long saldo, String concepto,
                          CompoundTag otros) {
 
-    public static final String INGRESO = "ingreso", RETIRADA = "retirada", ENVIADO = "enviado", RECIBIDO = "recibido", AJUSTE = "ajuste";
+    public static final String INGRESO = "ingreso", RETIRADA = "retirada", ENVIADO = "enviado", RECIBIDO = "recibido", AJUSTE = "ajuste",
+            COMPRA = "compra";
 
     private static final String[] CONOCIDAS = {"n", "cuando", "tipo", "otro", "nombre", "cantidad", "saldo", "concepto"};
 

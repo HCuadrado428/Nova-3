@@ -16,6 +16,9 @@ public final class Producto {
     /** El stock de un producto sin límite. */
     public static final int SIN_LIMITE = -1;
 
+    /** Lo más que puede valer una unidad (el máximo que admite la configuración {@code tienda.precio_maximo}). */
+    public static final long PRECIO_TOPE = 1_000_000_000L;
+
     private static final String[] CONOCIDAS = {"id", "objeto", "precio", "lote", "stock", "tope_dia", "categoria", "visible", "creado", "autor"};
 
     public final long id;
@@ -93,6 +96,11 @@ public final class Producto {
         long precio = t.getLong("precio");
         int lote = t.getInt("lote"), stock = t.getInt("stock"), tope = t.getInt("tope_dia");
         if (precio < 1 || lote < 1 || stock < SIN_LIMITE || tope < 0) return null;
+        // lo que se salga de lo que el panel deja poner se acota: un archivo tocado a mano no desborda cuentas ni regala nada
+        precio = Math.min(precio, PRECIO_TOPE);
+        lote = Math.min(lote, Tienda.MAX_LOTE);
+        stock = Math.min(stock, Tienda.MAX_STOCK);
+        tope = Math.min(tope, Tienda.MAX_TOPE_DIA);
         Producto p = new Producto(t.getLong("id"), o, precio, lote, stock, tope, t.getString("categoria"), t.getBoolean("visible"),
                 t.getLong("creado"), t.getString("autor"));
         CompoundTag resto = t.copy();

@@ -54,6 +54,10 @@ public class DatosTienda extends SavedData {
     private static long ultimoFallo, ultimoVolcado;
     private static final Object CERROJO = new Object();
     private static long versionEscrita, versionHecha;
+    /** Si hay que escribir la tienda al acabar este tic (se ha cobrado o entregado algo): {@link #volcarAlAcabar}. */
+    private static boolean urgente;
+    /** Cuántas veces se ha escrito el archivo en el momento ({@link #volcarYa}), no por tandas (para las pruebas). */
+    private static int escrituras;
 
     /** Cuánto ha comprado un jugador de cada producto en un día. */
     static final class Hoy {
@@ -71,8 +75,14 @@ public class DatosTienda extends SavedData {
     /** Los pendientes cuyo objeto ya no existe en el juego: se guardan tal cual, por si vuelve el mod que lo tenía. */
     private final Map<UUID, List<Tag>> pendientesRaros = new HashMap<>();
     private final Map<UUID, Hoy> hoy = new HashMap<>();
+    /** Cuántas ventas hay de cada comprador en el historial (para el tope por comprador). */
+    private final Map<UUID, Integer> porComprador = new HashMap<>();
     private long siguienteProducto = 1, siguienteVenta = 1, recaudado;
     private int comision;
+    /** El resumen del último día con ventas: cuántas, cuánto se cobró y cuánto era comisión. Aparte del historial, que se recorta. */
+    private long resumenDia, resumenN, resumenTotal, resumenComision;
+    /** El último día en que se limpiaron los topes de días pasados. */
+    private long ultimaLimpieza = Long.MIN_VALUE;
 
     public static Path archivo(MinecraftServer servidor) {
         return servidor.getWorldPath(LevelResource.ROOT).resolve("data").resolve(ARCHIVO + ".dat");
@@ -109,6 +119,27 @@ public class DatosTienda extends SavedData {
         revisado = null;
         abiertos = null;
         roto = false;
+        urgente = false;
+    }
+
+    /** Pide que la tienda quede escrita en el disco al acabar este tic, justo después del banco (ver {@code Banco.despuesDelBanco}). */
+    public static void volcarAlAcabar() {
+        urgente = true;
+    }
+
+    /** Si hay una petición de {@link #volcarAlAcabar}, escribe la tienda ahora; si no se pudo, se vuelve a intentar el tic siguiente. */
+    public static void volcarSiPedido(MinecraftServer servidor) {
+        if (urgente && volcarYa(servidor)) urgente = false;
+    }
+
+    /** Si hay algo pedido para escribir al acabar el tic (para quien se desconecta antes de que acabe). */
+    public static boolean pedido() {
+        return urgente;
+    }
+
+    /** Cuántas veces se ha escrito el archivo en el momento ({@link #volcarYa}) desde que arrancó el juego (para las pruebas). */
+    public static int volcados() {
+        return escrituras;
     }
 
     public void cambiado() {
@@ -189,6 +220,11 @@ public class DatosTienda extends SavedData {
     }
 
     void sumarHoy(UUID quien, long producto, long dia, int unidades) {
+        // al empezar un día nuevo se olvidan los topes de los días pasados: no se acumulan para siempre
+        if (ultimaLimpieza != dia) {
+            ultimaLimpieza = dia;
+            hoy.values().removeIf(x -> x.dia < dia);
+        }
         Hoy h = hoy.computeIfAbsent(quien, u -> new Hoy());
         if (h.dia != dia) {
             h.dia = dia;
@@ -200,13 +236,74 @@ public class DatosTienda extends SavedData {
 
     // ------------------------------------------------------------------ ventas
 
-    Venta anotar(long cuando, UUID comprador, String nombreComprador, Producto p, int unidades, long total, long comision, long pedido, int tope) {
+    /**
+     * Apunta una venta. El historial tiene dos topes: {@code tope} en total y {@code topeComprador} por comprador (quien
+     * pasa del suyo pierde sus ventas más viejas, no las de los demás). El resumen del día se cuenta aparte.
+     *
+     * @param dia el día de hoy (el de los topes por jugador y día)
+     */
+    Venta anotar(long cuando, UUID comprador, String nombreComprador, Producto p, int unidades, long total, long comision, long pedido, int tope,
+                 int topeComprador, long dia) {
         Venta v = new Venta(siguienteVenta++, cuando, comprador, nombreComprador, p.id, p.idObjeto(),
-                p.objeto.hasCustomHoverName() ? p.objeto.getHoverName().getString() : "", unidades, total, comision, pedido, null);
+                p.objeto.hasCustomHoverName() ? Tienda.nombre(p.objeto) : "", unidades, total, comision, pedido, null);
         ventas.addLast(v);
-        while (ventas.size() > Math.max(1, tope)) ventas.removeFirst();
+        porComprador.merge(comprador, 1, Integer::sum);
+        if (resumenDia != dia) {
+            resumenDia = dia;
+            resumenN = resumenTotal = resumenComision = 0;
+        }
+        resumenN++;
+        resumenTotal = Math.min(Long.MAX_VALUE / 2, resumenTotal + total);
+        resumenComision = Math.min(Long.MAX_VALUE / 2, resumenComision + comision);
+        for (int suyas = porComprador.getOrDefault(comprador, 0); suyas > Math.max(1, topeComprador); suyas--)
+            if (!quitarLaMasVieja(comprador)) break;
+        while (ventas.size() > Math.max(1, tope)) descontar(ventas.removeFirst());
         setDirty();
         return v;
+    }
+
+    private boolean quitarLaMasVieja(UUID comprador) {
+        Iterator<Venta> it = ventas.iterator();
+        while (it.hasNext()) {
+            Venta x = it.next();
+            if (x.comprador().equals(comprador)) {
+                it.remove();
+                descontar(x);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void descontar(Venta v) {
+        porComprador.computeIfPresent(v.comprador(), (u, n) -> n <= 1 ? null : n - 1);
+    }
+
+    /** Deshace {@link #anotar} (si lo que venía después de apuntar la venta ha fallado y se ha devuelto el dinero). */
+    void deshacerVenta(Venta v, long dia) {
+        if (ventas.remove(v)) descontar(v);
+        if (resumenDia == dia) {
+            resumenN = Math.max(0, resumenN - 1);
+            resumenTotal = Math.max(0, resumenTotal - v.total());
+            resumenComision = Math.max(0, resumenComision - v.comision());
+        }
+        setDirty();
+    }
+
+    /** Las ventas de ese día: cuántas, cuánto se cobró y cuánto de eso fue comisión. No depende de lo que quede en el historial. */
+    public long[] resumenDe(long dia) {
+        return resumenDia == dia ? new long[]{resumenN, resumenTotal, resumenComision} : new long[]{0, 0, 0};
+    }
+
+    /** La venta de ese comprador con ese número de pedido, o null (si no existe o ya salió del historial). */
+    public Venta ventaDePedido(UUID comprador, long pedido) {
+        if (pedido == 0) return null;
+        Iterator<Venta> it = ventas.descendingIterator();
+        while (it.hasNext()) {
+            Venta v = it.next();
+            if (v.pedido() == pedido && v.comprador().equals(comprador)) return v;
+        }
+        return null;
     }
 
     public Collection<Venta> ventas() {
@@ -301,6 +398,7 @@ public class DatosTienda extends SavedData {
         d.setDirty(false);
         boolean bien = escribir(raiz, version, archivo(servidor));
         if (!bien) d.setDirty(true);
+        else escrituras++;
         return bien;
     }
 
@@ -318,7 +416,7 @@ public class DatosTienda extends SavedData {
     public static DatosTienda cargar(CompoundTag tag) {
         DatosTienda d = new DatosTienda();
         d.original = tag.copy();
-        for (String clave : new String[]{"productos", "ventas", "pendientes", "hoy"}) d.original.remove(clave);
+        for (String clave : new String[]{"productos", "ventas", "pendientes", "hoy", "resumen"}) d.original.remove(clave);
         int version = tag.getInt("version");
         if (version > VERSION)
             Nova3.LOG.warn("La tienda es de una versión más nueva ({}): se usa lo que se entiende y el resto se conserva", version);
@@ -343,8 +441,14 @@ public class DatosTienda extends SavedData {
                 continue;
             }
             d.ventas.addLast(v);
+            d.porComprador.merge(v.comprador(), 1, Integer::sum);
             mayor = Math.max(mayor, v.n());
         }
+        CompoundTag res = tag.getCompound("resumen");
+        d.resumenDia = res.getLong("dia");
+        d.resumenN = Math.max(0, res.getLong("ventas"));
+        d.resumenTotal = Math.max(0, res.getLong("total"));
+        d.resumenComision = Math.max(0, res.getLong("comision"));
         d.siguienteVenta = Math.max(Math.max(1, tag.getLong("siguiente_venta")), mayor + 1);
         d.comision = Math.max(0, Math.min(Tienda.COMISION_MAX, tag.getInt("comision")));
         d.recaudado = Math.max(0, tag.getLong("recaudado"));
@@ -403,6 +507,12 @@ public class DatosTienda extends SavedData {
         for (Tag raro : ventasRaras) lv.add(raro.copy());
         for (Venta v : ventas) lv.add(v.guardar());
         tag.put("ventas", lv);
+        CompoundTag res = new CompoundTag();
+        res.putLong("dia", resumenDia);
+        res.putLong("ventas", resumenN);
+        res.putLong("total", resumenTotal);
+        res.putLong("comision", resumenComision);
+        tag.put("resumen", res);
         CompoundTag ps = new CompoundTag();
         java.util.Set<UUID> quienes = new java.util.HashSet<>(pendientes.keySet());
         quienes.addAll(pendientesRaros.keySet());
@@ -415,7 +525,10 @@ public class DatosTienda extends SavedData {
         }
         tag.put("pendientes", ps);
         CompoundTag hs = new CompoundTag();
+        long hoyDia = Tienda.hoy.getAsLong();
         hoy.forEach((id, h) -> {
+            // el tope de un día que ya pasó no vale para nada
+            if (h.dia < hoyDia) return;
             CompoundTag t = new CompoundTag();
             t.putLong("dia", h.dia);
             CompoundTag c = new CompoundTag();

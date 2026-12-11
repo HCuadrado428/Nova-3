@@ -263,9 +263,16 @@ public final class TiendaCliente {
         accion("pedir_compras", b -> b.writeLong(antesDe));
     }
 
-    /** Pide una compra con un número de pedido nuevo. @return ese número, para reconocer su resultado */
-    public static long comprar(Linea l, int unidades) {
-        long pedido = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+    /** Un número de pedido nuevo (el servidor lo usa para no cobrar dos veces el mismo paquete). */
+    public static long nuevoPedido() {
+        return ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+    }
+
+    /**
+     * Pide una compra con ese número de pedido. Un reintento de lo que no se contestó usa el mismo número: así, si el
+     * primero sí llegó, el servidor no cobra otra vez y contesta lo mismo.
+     */
+    public static void comprar(Linea l, int unidades, long pedido) {
         int c = comision;
         accion("comprar", b -> {
             b.writeVarLong(l.id());
@@ -274,7 +281,6 @@ public final class TiendaCliente {
             b.writeVarInt(c);
             b.writeLong(pedido);
         });
-        return pedido;
     }
 
     public static void panel(String accion, Consumer<FriendlyByteBuf> escribir) {

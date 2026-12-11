@@ -28,7 +28,11 @@ public enum ResultadoCompra {
     /** Demasiadas compras seguidas. */
     DEPRISA,
     /** Tiene demasiadas cosas en «Pendientes»: primero tiene que recogerlas. */
-    LLENO;
+    LLENO,
+    /** Son tantas pilas de golpe (objetos que no se apilan) que no caben ni en «Pendientes»: que compre menos. */
+    DEMASIADO,
+    /** Algo ha fallado en el servidor después de cobrar: se ha deshecho todo y se ha devuelto el dinero. */
+    ERROR;
 
     /** El resultado con ese número de orden, o {@link #CANTIDAD} si no existe. */
     public static ResultadoCompra deNumero(int n) {

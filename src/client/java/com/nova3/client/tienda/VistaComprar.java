@@ -28,6 +28,9 @@ public class VistaComprar extends Vista {
     private int unidades;
     private Paso paso = Paso.ELIGIENDO;
     private long pedido;
+    /** El pedido que se mandó y no se contestó, con lo que llevaba: un reintento igual lo repite en vez de cobrar otra vez. */
+    private long sinContestar, sinContestarPrecio;
+    private int sinContestarUnidades, sinContestarComision;
     private int espera;
     private ResultadoCompra error, hecho;
     private int hechasUnidades;
@@ -55,6 +58,7 @@ public class VistaComprar extends Vista {
     public void tic() {
         if (paso != Paso.ENVIANDO) return;
         if (TiendaCliente.ultimoPedido == pedido && TiendaCliente.ultimoResultado != null) {
+            sinContestar = 0;
             ResultadoCompra r = TiendaCliente.ultimoResultado;
             if (r.bien()) {
                 paso = Paso.HECHO;
@@ -121,7 +125,15 @@ public class VistaComprar extends Vista {
             paso = Paso.ENVIANDO;
             espera = 100;
             error = null;
-            pedido = TiendaCliente.comprar(linea(), unidades);
+            TiendaCliente.Linea l = linea();
+            boolean repite = sinContestar != 0 && sinContestarUnidades == unidades && sinContestarPrecio == l.precio()
+                    && sinContestarComision == TiendaCliente.comision;
+            pedido = repite ? sinContestar : TiendaCliente.nuevoPedido();
+            sinContestar = pedido;
+            sinContestarUnidades = unidades;
+            sinContestarPrecio = l.precio();
+            sinContestarComision = TiendaCliente.comision;
+            TiendaCliente.comprar(l, unidades, pedido);
         } else if (paso == Paso.HECHO) {
             movil.atras();
         }

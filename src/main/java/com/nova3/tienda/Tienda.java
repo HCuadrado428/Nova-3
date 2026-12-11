@@ -5,20 +5,26 @@ import com.nova3.admin.Creativo;
 import com.nova3.admin.Panel;
 import com.nova3.admin.PanelRed;
 import com.nova3.admin.Rangos;
+import com.nova3.admin.LimiteCreativo;
 import com.nova3.admin.Seccion;
 import com.nova3.admin.Secciones;
+import com.nova3.admin.Vanish;
 import com.nova3.admin.moderar.Moderacion;
 import com.nova3.banco.Banco;
 import com.nova3.banco.Cajero;
 import com.nova3.banco.DatosBanco;
+import com.nova3.banco.Dinero;
+import com.nova3.banco.Movimiento;
 import com.nova3.config.Config;
 import com.nova3.movil.AppMovil;
 import com.nova3.movil.Apps;
 import com.nova3.movil.Movil;
+import com.nova3.movil.chats.Chats;
 import com.nova3.movil.red.MovilRed;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,9 +35,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SpawnEggItem;
 
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -54,10 +58,11 @@ import java.util.function.LongSupplier;
  * lo que no quepa, a «Pendientes» (nunca al suelo). Dos compras a la vez por la última unidad no pueden salir las dos:
  * van una detrás de otra en el mismo hilo. El mismo paquete repetido (mismo número de pedido) no cobra dos veces.
  *
- * <p><b>Un cuelgue no duplica.</b> Tras cobrar y entregar, en ese mismo momento se escriben al disco el banco y la
- * tienda (por ese orden) y el jugador queda para guardarse al acabar el tic ({@link Cajero#guardarAlAcabarElTic}). Si
- * el servidor se cae entre medias, como mucho se pierde la compra entera; nunca queda el objeto sin cobrar. Igual al
- * recoger pendientes: primero la tienda (sin esos pendientes) y luego el jugador.
+ * <p><b>Un cuelgue no duplica.</b> Tras cobrar y entregar, al acabar ese mismo tic se escriben al disco el banco, la
+ * tienda y el jugador, por ese orden ({@link Banco#despuesDelBanco}: un solo volcado por tic aunque haya muchas
+ * compras). Si el servidor se cae antes, se pierde la compra entera; nunca queda el objeto sin cobrar. Igual al
+ * recoger pendientes: primero la tienda (sin esos pendientes) y luego el jugador. Si algo falla a mitad de una compra
+ * ya cobrada, se deshace todo y se devuelve el dinero.
  *
  * <p>Las reglas del móvil siguen: sin móvil o con el móvil retenido no se compra; silenciado o en vanish, sí.
  */
@@ -71,14 +76,18 @@ public final class Tienda {
 
     // las opciones de la configuración
     public static final String ACTIVA = "tienda.activa", MAX_PRODUCTOS = "tienda.max_productos", MAX_POR_COMPRA = "tienda.max_por_compra",
-            HISTORIAL = "tienda.historial_max", PRECIO_MAX = "tienda.precio_maximo";
+            HISTORIAL = "tienda.historial_max", HISTORIAL_JUGADOR = "tienda.historial_por_jugador", PRECIO_MAX = "tienda.precio_maximo";
 
     /** Lo que se cobra de comisión, como mucho (%). */
     public static final int COMISION_MAX = 50;
     /** Lo más que miden una categoría y cuántas distintas se le mandan al móvil. */
     public static final int MAX_CATEGORIA = 16, MAX_CATEGORIAS = 24;
     /** Lo más que puede haber de stock y de tope por jugador y día. */
-    public static final int MAX_STOCK = 1_000_000, MAX_TOPE_DIA = 10_000;
+    public static final int MAX_STOCK = 1_000_000, MAX_TOPE_DIA = 10_000, MAX_LOTE = 2304;
+    /** Lo más que puede ocupar (en bytes, tal como viaja) un objeto a la venta: así una página de la lista cabe siempre en un paquete. */
+    public static final int MAX_BYTES_OBJETO = 12_000;
+    /** Lo más que mide un nombre en el registro, el historial y el banco. */
+    public static final int MAX_NOMBRE = 40, MAX_DETALLE = 300;
     /** Cuántos productos van en cada página del móvil y del panel, y cuántas ventas. */
     public static final int POR_PAGINA = 20, POR_PAGINA_PANEL = 40, VENTAS_POR_PAGINA = 20;
     /** Cuántas pilas puede tener un jugador en «Pendientes»: con más, no compra hasta que recoja. */
@@ -98,6 +107,8 @@ public final class Tienda {
     public static LongSupplier hoy = () -> LocalDate.now().toEpochDay();
     /** La hora de verdad (ms). Solo se cambia en las pruebas. */
     public static LongSupplier ahora = System::currentTimeMillis;
+    /** Lo que se ejecuta justo después de cobrar, antes de entregar: solo se usa en las pruebas, para hacer que falle. */
+    public static Runnable trasCobrar = () -> {};
 
     /** Objetos que no se venden nunca, tengan los datos que tengan: los de admin. */
     private static final Set<Item> PROHIBIDOS = Set.of(Items.BARRIER, Items.STRUCTURE_VOID, Items.LIGHT, Items.DEBUG_STICK, Items.KNOWLEDGE_BOOK,
@@ -113,6 +124,7 @@ public final class Tienda {
         Config.SERVIDOR.definirEntero(MAX_PRODUCTOS, 200, 1, 5000, "Tienda: cuántos productos puede haber a la venta a la vez.");
         Config.SERVIDOR.definirEntero(MAX_POR_COMPRA, 64, 1, 2304, "Tienda: cuántas unidades se pueden comprar de una vez.");
         Config.SERVIDOR.definirEntero(HISTORIAL, 2000, 50, 100000, "Tienda: cuántas ventas se guardan en el historial. Al pasar de ahí se borran las más viejas.");
+        Config.SERVIDOR.definirEntero(HISTORIAL_JUGADOR, 200, 10, 10000, "Tienda: cuántas ventas guarda el historial de cada comprador. Quien pasa de ahí pierde las suyas más viejas, no las de los demás.");
         Config.SERVIDOR.definirEntero(PRECIO_MAX, 1_000_000, 1, 1_000_000_000, "Tienda: lo más que puede costar una unidad de un producto.");
 
         String a = APP.id();
@@ -171,11 +183,18 @@ public final class Tienda {
             Runnable alSalir = () -> {
                 PEDIDOS.remove(id);
                 COMPRAS.remove(id);
+                // si se va antes de que acabe el tic, lo suyo ya queda escrito (banco primero) antes de que el juego le guarde
+                if (DatosTienda.pedido()) {
+                    DatosBanco.volcar(sv);
+                    DatosTienda.volcarSiPedido(sv);
+                }
             };
             if (sv.isSameThread()) alSalir.run();
             else sv.execute(alSalir);
         });
         ServerTickEvents.END_SERVER_TICK.register(sv -> DatosTienda.volcarSiToca(sv, Moderacion.disco));
+        // lo cobrado o entregado se escribe al acabar el tic, detrás del banco y delante de los jugadores
+        Banco.despuesDelBanco(DatosTienda::volcarSiPedido);
     }
 
     /** Lo que trae del panel un producto nuevo o editado. */
@@ -201,9 +220,13 @@ public final class Tienda {
         return pct <= 0 ? 0 : (subtotal * pct + 99) / 100;
     }
 
-    /** Cómo se llama una pila para el registro: su nombre puesto a mano o el del objeto. */
+    /**
+     * Cómo se llama una pila para el registro, el historial y el banco: su nombre puesto a mano o el del objeto, sin
+     * saltos de línea ni códigos (no puede falsificar líneas) y cortado a {@link #MAX_NOMBRE} letras.
+     */
     public static String nombre(ItemStack pila) {
-        return pila.getHoverName().getString();
+        String t = Chats.limpiar(pila.getHoverName().getString());
+        return t.length() > MAX_NOMBRE ? t.substring(0, MAX_NOMBRE - 1) + "…" : t;
     }
 
     /**
@@ -215,7 +238,28 @@ public final class Tienda {
         if (pila == null || pila.isEmpty()) return false;
         Item o = pila.getItem();
         if (PROHIBIDOS.contains(o) || o instanceof GameMasterBlockItem || o instanceof SpawnEggItem) return false;
-        return Creativo.datosInocuos(pila);
+        return Creativo.datosInocuos(pila) && bytes(pila) <= MAX_BYTES_OBJETO;
+    }
+
+    /** Lo que ocupa esa pila al viajar por la red. */
+    private static int bytes(ItemStack pila) {
+        FriendlyByteBuf b = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            b.writeItem(pila);
+            return b.readableBytes();
+        } finally {
+            b.release();
+        }
+    }
+
+    /**
+     * Si ese jugador puede poner a la venta o cambiar ese objeto: es op, o su límite del creativo ({@link Creativo#limiteDe})
+     * deja tener ese objeto con esos datos. Sin esto, la sección Tienda daría creativo sin límite (y dinero de la nada).
+     */
+    private static boolean puedeConElObjeto(ServerPlayer j, ItemStack pila) {
+        if (Panel.esOp.test(j)) return true;
+        LimiteCreativo limite = Creativo.limiteDe(j);
+        return limite != null && Creativo.permitido(limite, pila);
     }
 
     private static void apuntar(String que) {
@@ -254,47 +298,97 @@ public final class Tienda {
         DatosTienda d = DatosTienda.de(s);
         Producto p = d.producto(id);
         if (p == null || !p.visible) return ResultadoCompra.NO_HAY;
+        // dinero a menos de lo que vale (datos de antes de esta regla): no se vende, daría dinero de la nada
+        if (Dinero.valorFacial(p.objeto) > p.precio) return ResultadoCompra.NO_HAY;
         if (p.precio != precioVisto || d.comision() != comisionVista) return ResultadoCompra.CAMBIADO;
         if (unidades <= 0 || unidades > maxPorCompra() || unidades % p.lote != 0) return ResultadoCompra.CANTIDAD;
         if (!p.sinLimite() && unidades > p.stock) return ResultadoCompra.SIN_STOCK;
         long dia = hoy.getAsLong();
         if (p.topeDia > 0 && (long) d.compradoHoy(j.getUUID(), id, dia) + unidades > p.topeDia) return ResultadoCompra.TOPE_DIA;
-        long subtotal = p.precio * unidades, comision = comision(subtotal, d.comision()), total = subtotal + comision;
+        long subtotal, comision, total;
+        try {
+            subtotal = Math.multiplyExact(p.precio, (long) unidades);
+            comision = comision(subtotal, d.comision());
+            total = Math.addExact(subtotal, comision);
+        } catch (ArithmeticException e) {
+            return ResultadoCompra.CANTIDAD;
+        }
+        if (total <= 0) return ResultadoCompra.CANTIDAD;
         if (total > Banco.saldo(s, j.getUUID())) return ResultadoCompra.SIN_SALDO;
         List<ItemStack> pilas = pilas(p.objeto, unidades);
+        // tantas pilas de una vez no caben ni en «Pendientes» (objetos que no se apilan): que compre menos
+        if (pilas.size() > MAX_PENDIENTES) return ResultadoCompra.DEMASIADO;
         // lo que no quepa irá a pendientes: con demasiados ya, primero que recoja (se mira antes de cobrar nada)
         if (d.cuantosPendientes(j.getUUID()) + pilas.size() > MAX_PENDIENTES) return ResultadoCompra.LLENO;
 
         // se cobra; si el banco dice que no, no se ha tocado nada
-        if (!Banco.mover(s, j.getUUID(), -total, "Tienda: " + unidades + " " + p.nombre(), AUTOR)) return ResultadoCompra.SIN_SALDO;
-        // a partir de aquí nada puede fallar: el stock, el tope, lo recaudado, la entrega y el historial, todo junto
-        if (!p.sinLimite()) p.stock -= unidades;
-        d.sumarHoy(j.getUUID(), id, dia, unidades);
-        d.recaudar(comision);
+        UUID quien = j.getUUID();
+        String comprador = j.getGameProfile().getName();
+        if (!Banco.mover(s, quien, -total, "Tienda: " + unidades + " " + p.nombre(), AUTOR, Movimiento.COMPRA)) return ResultadoCompra.SIN_SALDO;
+        // lo que hay que poder devolver si algo falla a partir de aquí
+        int stockAntes = p.stock;
+        List<ItemStack> inventarioAntes = new ArrayList<>(j.getInventory().items.size());
+        for (ItemStack x : j.getInventory().items) inventarioAntes.add(x.copy());
+        List<ItemStack> pendientesAntes = new ArrayList<>();
+        for (ItemStack x : d.pendientes(quien)) pendientesAntes.add(x.copy());
+        Venta venta = null;
         int aPendientes = 0;
-        for (ItemStack pila : pilas) {
-            meter(j.getInventory(), pila);
-            if (!pila.isEmpty()) {
-                d.pendientes(j.getUUID()).add(pila.copy());
-                aPendientes += pila.getCount();
+        try {
+            trasCobrar.run();
+            // el stock, el tope, lo recaudado, la entrega y el historial, todo junto
+            if (!p.sinLimite()) p.stock -= unidades;
+            d.sumarHoy(quien, id, dia, unidades);
+            d.recaudar(comision);
+            for (ItemStack pila : pilas) {
+                meter(j.getInventory(), pila);
+                if (!pila.isEmpty()) {
+                    d.pendientes(quien).add(pila.copy());
+                    aPendientes += pila.getCount();
+                }
             }
+            venta = d.anotar(ahora.getAsLong(), quien, comprador, p, unidades, total, comision, pedido, Config.SERVIDOR.entero(HISTORIAL),
+                    Config.SERVIDOR.entero(HISTORIAL_JUGADOR), dia);
+            d.cambiado();
+        } catch (RuntimeException e) {
+            deshacer(j, d, p, stockAntes, unidades, dia, comision, inventarioAntes, pendientesAntes, venta);
+            if (!Banco.mover(s, quien, total, "Tienda: devolución", AUTOR, Movimiento.COMPRA))
+                Nova3.LOG.error("[Tienda] NO SE HA PODIDO DEVOLVER {} a {} tras un fallo en la compra de #{}", total, comprador, p.id);
+            Nova3.LOG.error("[Tienda] Una compra de {} ha fallado después de cobrar: se ha deshecho y devuelto el dinero", comprador, e);
+            DatosTienda.volcarAlAcabar();
+            return ResultadoCompra.ERROR;
         }
-        d.anotar(ahora.getAsLong(), j.getUUID(), j.getGameProfile().getName(), p, unidades, total, comision, pedido, Config.SERVIDOR.entero(HISTORIAL));
-        d.cambiado();
-        guardarYa(j);
-        apuntar(j.getGameProfile().getName() + " compra " + unidades + " de #" + p.id + " " + p.nombre() + " por " + total
+        guardarAlAcabar(j);
+        apuntar(comprador + " compra " + unidades + " de #" + p.id + " " + p.nombre() + " por " + total
                 + (comision > 0 ? " (" + comision + " de comisión)" : "") + (p.sinLimite() ? "" : ", quedan " + p.stock)
                 + (aPendientes > 0 ? "; " + aPendientes + " a pendientes" : ""));
         return aPendientes > 0 ? ResultadoCompra.PENDIENTES : ResultadoCompra.HECHO;
     }
 
+    /** Deja todo como estaba antes de entregar una compra que ha fallado a mitad (el dinero lo devuelve quien llama). */
+    private static void deshacer(ServerPlayer j, DatosTienda d, Producto p, int stockAntes, int unidades, long dia, long comision,
+                                 List<ItemStack> inventarioAntes, List<ItemStack> pendientesAntes, Venta venta) {
+        try {
+            p.stock = stockAntes;
+            d.sumarHoy(j.getUUID(), p.id, dia, -unidades);
+            d.recaudar(-comision);
+            for (int i = 0; i < inventarioAntes.size(); i++) j.getInventory().items.set(i, inventarioAntes.get(i));
+            j.getInventory().setChanged();
+            List<ItemStack> l = d.pendientes(j.getUUID());
+            l.clear();
+            l.addAll(pendientesAntes);
+            if (venta != null) d.deshacerVenta(venta, dia);
+            d.cambiado();
+        } catch (RuntimeException e) {
+            Nova3.LOG.error("[Tienda] No se ha podido deshacer del todo una compra fallida de {}", j.getGameProfile().getName(), e);
+        }
+    }
+
     /**
-     * Al disco ahora mismo: el banco y luego la tienda; el jugador, al acabar el tic. Así, si el servidor se cae entre
-     * medias, puede perderse lo recién entregado, pero nunca queda entregado sin cobrar ni recogido dos veces.
+     * Deja lo de este tic para escribirlo al acabar: el banco, la tienda y el jugador (por ese orden), una sola vez por tic
+     * aunque haya habido muchas compras. Si el servidor se cae antes, se pierde la compra entera, nunca queda entregada sin cobrar.
      */
-    private static void guardarYa(ServerPlayer j) {
-        DatosBanco.volcar(j.server);
-        DatosTienda.volcarYa(j.server);
+    private static void guardarAlAcabar(ServerPlayer j) {
+        DatosTienda.volcarAlAcabar();
         Cajero.guardarAlAcabarElTic(j);
     }
 
@@ -352,7 +446,8 @@ public final class Tienda {
      */
     public static int recoger(ServerPlayer j) {
         MinecraftServer s = j.server;
-        if (!abierta(s) || j.hasDisconnected() || !Movil.tieneMovil(j) || MovilRed.retenido.test(j)) return 0;
+        // lo ya pagado se recoge siempre, aunque la tienda esté cerrada en la configuración (no con su archivo roto: no se escribe encima)
+        if (j.hasDisconnected() || !Movil.tieneMovil(j) || MovilRed.retenido.test(j) || DatosTienda.roto(s)) return 0;
         DatosTienda d = DatosTienda.de(s);
         if (d.cuantosPendientes(j.getUUID()) == 0) return 0;
         List<ItemStack> l = d.pendientes(j.getUUID());
@@ -365,9 +460,8 @@ public final class Tienda {
         l.removeIf(ItemStack::isEmpty);
         if (movidas == 0) return 0;
         d.cambiado();
-        // primero la tienda sin esos pendientes, luego el jugador: nunca los dos a la vez con lo mismo
-        DatosTienda.volcarYa(s);
-        Cajero.guardarAlAcabarElTic(j);
+        // al acabar el tic: primero la tienda sin esos pendientes, luego el jugador: nunca los dos a la vez con lo mismo
+        guardarAlAcabar(j);
         apuntar(j.getGameProfile().getName() + " recoge " + movidas + " unidades de pendientes (le quedan " + l.size() + " pilas)");
         return movidas;
     }
@@ -414,13 +508,21 @@ public final class Tienda {
 
     private static void responderCompra(ServerPlayer j, long pedido, ResultadoCompra r, long id) {
         DatosTienda d = DatosTienda.de(j.server);
-        List<Venta> mias = r.bien() ? d.ventas(v -> v.comprador().equals(j.getUUID()), Long.MAX_VALUE, 1) : List.of();
-        Venta ultima = mias.isEmpty() ? null : mias.get(0);
+        // la venta de ESE pedido (un reintento repite la respuesta del primero); solo sin número de pedido, la última suya
+        Venta ultima = null;
+        if (r.bien()) {
+            ultima = d.ventaDePedido(j.getUUID(), pedido);
+            if (ultima == null && pedido == 0) {
+                List<Venta> mias = d.ventas(v -> v.comprador().equals(j.getUUID()), Long.MAX_VALUE, 1);
+                ultima = mias.isEmpty() ? null : mias.get(0);
+            }
+        }
+        Venta suya = ultima;
         MovilRed.enviar(j, APP.id(), "resultado", b -> {
             b.writeLong(pedido);
             b.writeVarInt(r.ordinal());
-            b.writeVarInt(ultima == null ? 0 : ultima.unidades());
-            b.writeVarLong(ultima == null ? 0 : ultima.total());
+            b.writeVarInt(suya == null ? 0 : suya.unidades());
+            b.writeVarLong(suya == null ? 0 : suya.total());
         });
         // la línea del producto al día (stock, tope, precio), o que ya no está
         Producto p = d.producto(id);
@@ -469,6 +571,8 @@ public final class Tienda {
         if (stock < Producto.SIN_LIMITE || stock > MAX_STOCK) return "stock";
         if (tope < 0 || tope > MAX_TOPE_DIA || (tope > 0 && tope < lote)) return "tope";
         if (Rangos.limpiar(categoria, MAX_CATEGORIA, true) == null) return "categoria";
+        // un stock que no es múltiplo del lote dejaría un resto que nadie puede comprar
+        if (stock > 0 && stock % lote != 0) return "stock_lote";
         return null;
     }
 
@@ -480,7 +584,8 @@ public final class Tienda {
 
     /** Lo deja en el registro de moderación, con su autor (y en el del servidor). */
     private static void moderacion(ServerPlayer j, String tipo, String detalle) {
-        Moderacion.apuntar(j.server, j, tipo, null, detalle.length() > 200 ? detalle.substring(0, 200) : detalle);
+        String limpio = Chats.limpiar(detalle);
+        Moderacion.apuntar(j.server, j, tipo, null, limpio.length() > MAX_DETALLE ? limpio.substring(0, MAX_DETALLE - 1) + "…" : limpio);
     }
 
     /**
@@ -495,6 +600,10 @@ public final class Tienda {
         ItemStack mano = j.getMainHandItem();
         if (mano.isEmpty()) return "mano";
         if (!vendible(mano)) return "objeto";
+        // sin creativo para ese objeto, ni se pone a la venta (la sección sola no da objetos de la nada)
+        if (!puedeConElObjeto(j, mano)) return "objeto";
+        // el dinero no se vende por menos de lo que vale: se compraría y se ingresaría en el cajero
+        if (Dinero.valorFacial(mano) > precio) return "precio";
         DatosTienda d = DatosTienda.de(j.server);
         if (d.cuantosProductos() >= Config.SERVIDOR.entero(MAX_PRODUCTOS)) return "lleno";
         Producto p = d.nuevo(mano, precio, lote, stock, tope, Rangos.limpiar(categoria, MAX_CATEGORIA, true), visible, ahora.getAsLong(),
@@ -503,23 +612,36 @@ public final class Tienda {
         return null;
     }
 
-    /** Cambia todo lo de un producto menos el objeto. @return null si se ha hecho, o el motivo */
-    public static String editar(ServerPlayer j, long id, long precio, int lote, int stock, int tope, String categoria, boolean visible) {
+    /**
+     * Cambia el precio, el lote, el tope por día, la categoría y si se ve (el objeto no, y <b>el stock tampoco</b>: el que
+     * trae el formulario puede ser viejo y pisaría lo vendido mientras tanto; para eso está {@link #reponer}). Quien no es
+     * op ni puede tener ese objeto en creativo solo puede ocultarlo.
+     *
+     * @param stockDelFormulario se ignora
+     * @return null si se ha hecho, o el motivo
+     */
+    public static String editar(ServerPlayer j, long id, long precio, int lote, int stockDelFormulario, int tope, String categoria, boolean visible) {
         if (!puede(j)) return "permiso";
-        String mal = malos(precio, lote, stock, tope, categoria);
-        if (mal != null) return mal;
         DatosTienda d = DatosTienda.de(j.server);
         Producto p = d.producto(id);
         if (p == null) return "no_hay";
+        String mal = malos(precio, lote, p.stock, tope, categoria);
+        if (mal != null) return mal;
+        String cat = Rangos.limpiar(categoria, MAX_CATEGORIA, true);
+        if (!puedeConElObjeto(j, p.objeto)) {
+            boolean sinCambios = precio == p.precio && lote == p.lote && tope == p.topeDia && cat.equals(p.categoria);
+            if (!sinCambios || (visible && !p.visible)) return "objeto";
+        }
+        if (Dinero.valorFacial(p.objeto) > precio) return "precio";
         String antes = describir(p);
         p.precio = precio;
         p.lote = lote;
-        p.stock = stock;
         p.topeDia = tope;
-        p.categoria = Rangos.limpiar(categoria, MAX_CATEGORIA, true);
+        p.categoria = cat;
         p.visible = visible;
         d.cambiado();
-        moderacion(j, "tienda_editar", antes + " → " + describir(p).substring(describir(p).indexOf(':') + 2));
+        String despues = describir(p);
+        moderacion(j, "tienda_editar", antes + " → " + despues.substring(despues.indexOf(':') + 2));
         return null;
     }
 
@@ -531,6 +653,7 @@ public final class Tienda {
         if (p == null) return "no_hay";
         if (p.sinLimite()) return "sin_limite";
         if (cuantas < 1 || cuantas > MAX_STOCK - p.stock) return "stock";
+        if (cuantas % p.lote != 0) return "stock_lote";
         p.stock += cuantas;
         d.cambiado();
         moderacion(j, "tienda_reponer", "#" + p.id + " " + p.nombre() + ": +" + cuantas + " (quedan " + p.stock + ")");
@@ -584,12 +707,27 @@ public final class Tienda {
         });
     }
 
-    /** Una página de ventas (las anteriores al número {@code antesDe}) y el resumen del día. */
+    /** Si ese jugador puede ver las ventas (con quién compró qué): es op, o su rango da también la sección Vanish. */
+    private static boolean puedeVerVentas(ServerPlayer j) {
+        return Panel.esOp.test(j) || Vanish.puedeVer(j);
+    }
+
+    /**
+     * Una página de ventas (las anteriores al número {@code antesDe}) y el resumen del día. Solo para quien puede ver los
+     * compradores: ver las compras ajenas queda apuntado como lectura (como las del banco de otro) y a quien compra en vanish
+     * no se le nombra a quien no puede verle.
+     */
     public static void enviarVentas(ServerPlayer j, long antesDe) {
+        if (!puedeVerVentas(j)) {
+            PanelRed.enviar(j, SECCION.id(), "aviso", b -> b.writeUtf("permiso"));
+            return;
+        }
         DatosTienda d = DatosTienda.de(j.server);
+        Moderacion.apuntar(j.server, j, "ver_banco", null, antesDe == Long.MAX_VALUE ? "ventas de la tienda" : "ventas de la tienda, anteriores");
         List<Venta> l = d.ventas(v -> true, antesDe, VENTAS_POR_PAGINA);
         boolean hayMas = !l.isEmpty() && d.hayAntes(v -> true, l.get(l.size() - 1).n());
         long[] dia = resumenDelDia(d);
+        boolean veVanish = Vanish.puedeVer(j);
         PanelRed.enviar(j, SECCION.id(), "ventas", b -> {
             b.writeVarInt(d.comision());
             b.writeVarLong(d.recaudado());
@@ -598,19 +736,12 @@ public final class Tienda {
             b.writeVarLong(dia[2]);
             b.writeBoolean(antesDe == Long.MAX_VALUE);
             b.writeBoolean(hayMas);
-            b.writeCollection(l, (x, v) -> v.escribir(x, true));
+            b.writeCollection(l, (x, v) -> v.escribir(x, veVanish || !Vanish.esta(v.comprador())));
         });
     }
 
-    /** Las ventas de hoy (hora del servidor): cuántas, cuánto se ha cobrado y cuánto de eso es comisión. */
+    /** Las ventas de hoy: cuántas, cuánto se ha cobrado y cuánto de eso es comisión (llevadas aparte, no salen del historial). */
     public static long[] resumenDelDia(DatosTienda d) {
-        long dia = hoy.getAsLong(), n = 0, total = 0, comision = 0;
-        for (Venta v : d.ventas())
-            if (Instant.ofEpochMilli(v.cuando()).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay() == dia) {
-                n++;
-                total += v.total();
-                comision += v.comision();
-            }
-        return new long[]{n, total, comision};
+        return d.resumenDe(hoy.getAsLong());
     }
 }

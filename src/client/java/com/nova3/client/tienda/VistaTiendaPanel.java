@@ -203,7 +203,8 @@ public class VistaTiendaPanel extends VistaPanel {
         int cw = cajaW(), fy = y + CABEZA;
         caja(cajaX(0), fy, cw, precio, 10, "", t -> precio = t, true);
         caja(cajaX(1), fy, cw, lote, 5, "", t -> lote = t, true);
-        caja(cajaX(0), fy + FILA, cw, stock, 7, "panel.nova3.tienda.pista.sin_limite", t -> stock = t, true);
+        // el stock solo se escribe al poner a la venta; después se cambia con «Reponer» (editar no lo toca: el de aquí podría ser viejo)
+        if (p == null) caja(cajaX(0), fy + FILA, cw, stock, 7, "panel.nova3.tienda.pista.sin_limite", t -> stock = t, true);
         caja(cajaX(1), fy + FILA, cw, tope, 5, "panel.nova3.tienda.pista.sin_tope", t -> tope = t, true);
         caja(cajaX(0), fy + 2 * FILA, cw, categoria, Tienda.MAX_CATEGORIA, "panel.nova3.tienda.pista.sin_categoria", t -> categoria = t, false);
         anadir(CycleButton.onOffBuilder(visible).create(colX(1), fy + 2 * FILA, columna(), BOTON, Component.translatable("panel.nova3.tienda.visible"),
@@ -269,13 +270,13 @@ public class VistaTiendaPanel extends VistaPanel {
 
     /** Pone a la venta lo de la mano, o guarda los cambios del elegido. */
     public void guardar() {
-        long pr = numero(precio, Long.MIN_VALUE), lo = numero(lote, 1), st = numero(stock, -1), to = numero(tope, 0);
+        TiendaCliente.LineaPanel p = producto();
+        long pr = numero(precio, Long.MIN_VALUE), lo = numero(lote, 1), st = p != null ? p.stock() : numero(stock, -1), to = numero(tope, 0);
         if (pr == Long.MIN_VALUE || lo == Long.MIN_VALUE || st == Long.MIN_VALUE || to == Long.MIN_VALUE || lo > Integer.MAX_VALUE
                 || st > Integer.MAX_VALUE || to > Integer.MAX_VALUE) {
             errorLocal = "panel.nova3.tienda.error.numero";
             return;
         }
-        TiendaCliente.LineaPanel p = producto();
         String cat = categoria.strip();
         TiendaCliente.panel(p == null ? "anadir" : "editar", b -> {
             if (p != null) b.writeVarLong(p.id());
@@ -368,6 +369,9 @@ public class VistaTiendaPanel extends VistaPanel {
         String[] rotulos = {"precio", "lote", "stock", "tope", "categoria"};
         for (int i = 0; i < rotulos.length; i++)
             PanelUi.texto(g, I18n.get("panel.nova3.tienda.campo." + rotulos[i]), colX(i % 2), y + CABEZA + (i / 2) * FILA + 6, rotulo() - 4, PanelUi.GRIS);
+        if (p != null)
+            PanelUi.texto(g, p.stock() < 0 ? I18n.get("panel.nova3.tienda.sin_limite") : String.valueOf(p.stock()), cajaX(0) + 4, y + CABEZA + FILA + 6,
+                    cajaW() - 4, PanelUi.BLANCO);
         int ay = y + CABEZA + 3 * FILA + 2;
         if (p != null) {
             PanelUi.texto(g, I18n.get("panel.nova3.tienda.campo.reponer"), dx, ay + 4, rotulo() - 4, PanelUi.GRIS);

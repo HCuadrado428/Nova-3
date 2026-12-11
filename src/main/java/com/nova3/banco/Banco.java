@@ -125,7 +125,19 @@ public final class Banco {
      */
     public static void alFinalDelTic(MinecraftServer servidor) {
         DatosBanco.volcar(servidor);
+        // lo que otros sistemas escriben justo detrás del banco y delante de los jugadores (la tienda: banco, tienda, jugador)
+        for (java.util.function.Consumer<MinecraftServer> c : DESPUES_DEL_BANCO) c.accept(servidor);
         Cajero.guardarPendientes();
+    }
+
+    private static final java.util.List<java.util.function.Consumer<MinecraftServer>> DESPUES_DEL_BANCO = new java.util.ArrayList<>();
+
+    /**
+     * Pide que, al final de cada tic, eso se ejecute justo después de escribir el banco y antes de guardar a los
+     * jugadores que han movido efectivo o compras. Así el orden en disco es siempre: banco, lo de ese sistema, jugador.
+     */
+    public static void despuesDelBanco(java.util.function.Consumer<MinecraftServer> hacer) {
+        DESPUES_DEL_BANCO.add(hacer);
     }
 
     /** Si el banco está cerrado porque su archivo no se pudo leer al arrancar. */
@@ -174,6 +186,14 @@ public final class Banco {
      * @param autor quién lo hace (null: el servidor)
      */
     public static boolean mover(MinecraftServer servidor, UUID cuenta, long cambio, String motivo, String autor) {
+        return mover(servidor, cuenta, cambio, motivo, autor, Movimiento.AJUSTE);
+    }
+
+    /**
+     * Como {@link #mover(MinecraftServer, UUID, long, String, String)}, pero el historial de la cuenta lo apunta con ese
+     * {@code tipo} ({@link Movimiento#COMPRA} para lo que se paga en la tienda) en vez de como ajuste.
+     */
+    public static boolean mover(MinecraftServer servidor, UUID cuenta, long cambio, String motivo, String autor, String tipo) {
         if (cuenta == null || cambio == 0 || cerrado(servidor)) return false;
         DatosBanco d = DatosBanco.de(servidor);
         DatosBanco.Cuenta c = d.cuenta(cuenta);
@@ -181,9 +201,9 @@ public final class Banco {
         c.saldo += cambio;
         String limpio = Chats.limpiar(motivo);
         if (limpio.length() > MAX_CONCEPTO) limpio = limpio.substring(0, MAX_CONCEPTO);
-        d.anotar(c, Movimiento.AJUSTE, null, "", cambio, limpio, tope());
+        d.anotar(c, tipo, null, "", cambio, limpio, tope());
         d.cambiado();
-        apuntar("Ajuste a " + nombre(servidor, cuenta) + ": " + (cambio > 0 ? "+" : "") + cambio + " (saldo " + c.saldo + "). Motivo: "
+        apuntar((tipo.equals(Movimiento.AJUSTE) ? "Ajuste a " : "Movimiento (" + tipo + ") de ") + nombre(servidor, cuenta) + ": " + (cambio > 0 ? "+" : "") + cambio + " (saldo " + c.saldo + "). Motivo: "
                 + (limpio.isEmpty() ? "sin motivo" : limpio) + (autor == null ? "" : ". Lo ha hecho " + autor));
         ServerPlayer j = Agenda.conectado(cuenta);
         if (j != null) enviarEstado(j);

@@ -463,8 +463,19 @@ public class TiendaPruebas implements FabricGameTest {
             m.guardados.clear();
             for (int i = 0; i < 35; i++) ana.getInventory().setItem(i, new ItemStack(Items.DIRT, 64));
             ana.getInventory().setItem(0, ItemStack.EMPTY);
+            // el jugador se guarda al acabar el tic; en ese momento el banco y la tienda ya tienen que estar en el disco (por ese orden)
+            long[] alGuardar = {-1, -1};
+            java.util.function.Consumer<ServerPlayer> guardar = Cajero.guardarJugador;
+            Cajero.guardarJugador = x -> {
+                alGuardar[0] = enDisco(DatosBanco.archivo(s)).getCompound("cuentas").getCompound(ana.getUUID().toString()).getLong("saldo");
+                alGuardar[1] = DatosTienda.cargar(enDisco(DatosTienda.archivo(s))).cuantosPendientes(ana.getUUID());
+                guardar.accept(x);
+            };
             comprobar(pedir(m, ana, p, 3) == ResultadoCompra.PENDIENTES, "no compra (con pendientes)");
-            // en el disco, ya, sin esperar a nada
+            comprobar(m.guardados.isEmpty(), "se guarda al jugador antes de acabar el tic");
+            Banco.alFinalDelTic(s);
+            comprobar(alGuardar[0] == 80 && alGuardar[1] == 2, "al guardar al jugador, el banco y la tienda no están antes en el disco: " + alGuardar[0] + ", " + alGuardar[1]);
+            // en el disco, sin esperar a nada más
             long saldoDisco = enDisco(DatosBanco.archivo(s)).getCompound("cuentas").getCompound(ana.getUUID().toString()).getLong("saldo");
             comprobar(saldoDisco == 80, "el cobro no está en el disco: " + saldoDisco);
             CompoundTag tienda = enDisco(DatosTienda.archivo(s));
@@ -472,10 +483,23 @@ public class TiendaPruebas implements FabricGameTest {
             comprobar(alVolver.producto(p.id) != null && alVolver.producto(p.id).stock == 2, "el stock en el disco no ha bajado");
             comprobar(alVolver.cuantosPendientes(ana.getUUID()) == 2, "los pendientes no están en el disco");
             comprobar(alVolver.ventas(v -> v.comprador().equals(ana.getUUID()), Long.MAX_VALUE, 5).size() == 1, "la venta no está en el disco");
-            // el jugador (con lo que se le ha dado) se guarda al acabar el tic, una vez
-            comprobar(m.guardados.isEmpty(), "se guarda al jugador antes de acabar el tic");
-            Banco.alFinalDelTic(s);
             comprobar(m.guardados.equals(List.of(ana.getUUID())), "al acabar el tic no se guarda al jugador: " + m.guardados);
+            Cajero.guardarJugador = guardar;
+
+            // varias compras en el mismo tic: un solo volcado de la tienda
+            Producto q = vender(op, new ItemStack(Items.STICK), 1, 1, 100, 0, "");
+            conSaldo(ana, 100);
+            for (int i = 1; i < 11; i++) ana.getInventory().setItem(i, ItemStack.EMPTY);
+            Banco.alFinalDelTic(s);
+            int volcados = DatosTienda.volcados();
+            for (int i = 0; i < 3; i++) {
+                Tienda.reiniciarTopes();
+                comprobar(pedir(m, ana, q, 1) == ResultadoCompra.HECHO, "no compra");
+            }
+            comprobar(DatosTienda.volcados() == volcados, "la tienda se escribe en cada compra, no al acabar el tic");
+            Banco.alFinalDelTic(s);
+            comprobar(DatosTienda.volcados() == volcados + 1, "la tienda no se escribe una sola vez por tic: " + (DatosTienda.volcados() - volcados));
+            comprobar(DatosTienda.cargar(enDisco(DatosTienda.archivo(s))).producto(q.id).stock == 97, "lo de varias compras no está en el disco");
 
             // recoger: la tienda sin esos pendientes en el disco y, al acabar el tic, el jugador
             for (int i = 1; i < 35; i++) ana.getInventory().setItem(i, ItemStack.EMPTY);
@@ -597,8 +621,8 @@ public class TiendaPruebas implements FabricGameTest {
                 ayu.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.COAL, 3));
                 comprobar(PanelRed.despachar(ayu, Tienda.ID, "anadir", datos(2, 1, 5, 0, "Minerales", true))
                         && DatosTienda.de(op.server).cuantosProductos() == hay + 1, "con la sección no añade");
-                comprobar(PanelRed.despachar(ayu, Tienda.ID, "editar", conId(p.id, datos(12, 1, 7, 0, "", true))) && p.precio == 12 && p.stock == 7,
-                        "con la sección no edita");
+                comprobar(PanelRed.despachar(ayu, Tienda.ID, "editar", conId(p.id, datos(12, 1, 7, 0, "", true))) && p.precio == 12 && p.stock == 5,
+                        "con la sección no edita (o toca el stock)");
                 comprobar(ayu.getMainHandItem().getCount() == 3, "poner a la venta gasta lo que lleva en la mano");
             } finally {
                 da.asignar(j.getUUID(), "");
@@ -1341,6 +1365,41 @@ public class TiendaPruebas implements FabricGameTest {
             for (int i = 0; i < 35; i++) ana.getInventory().setItem(i, ItemStack.EMPTY);
             comprobar(pedir(m, ana, p.id, 16, 1, 0, m.pedido++) == ResultadoCompra.NO_HAY, "compra un producto quitado");
             comprobar(Tienda.recoger(ana) == 32 && cuantos(ana, Items.ENDER_PEARL) == 32, "no puede recoger lo de un producto quitado");
+        });
+        h.succeed();
+    }
+
+    /** B3: si algo lanza después de cobrar, se deshace todo (stock, tope, inventario, historial) y se devuelve el dinero. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void siFallaDespuesDeCobrarSeDevuelve(GameTestHelper h) {
+        ServerPlayer op = jugador(h, "op_reembolso", false), ana = jugador(h, "ana_reembolso", true);
+        MinecraftServer s = servidor(h);
+        montar(h, Set.of(op), m -> {
+            Producto p = vender(op, new ItemStack(Items.DIAMOND_SWORD), 10, 1, 5, 3, "");
+            comprobar(Tienda.ponerComision(op, 10) == null, "no pone la comisión");
+            conSaldo(ana, 100);
+            ana.getInventory().setItem(0, new ItemStack(Items.DIRT, 5));
+            DatosTienda d = DatosTienda.de(s);
+            long recaudado = d.recaudado();
+            long[] resumen = Tienda.resumenDelDia(d);
+            Tienda.trasCobrar = () -> {
+                throw new IllegalStateException("fallo de prueba");
+            };
+            try {
+                comprobar(pedir(m, ana, p, 2) == ResultadoCompra.ERROR, "una compra que falla no dice que ha fallado");
+            } finally {
+                Tienda.trasCobrar = () -> {};
+            }
+            comprobar(saldo(ana) == 100, "no se devuelve el dinero: " + saldo(ana));
+            comprobar(p.stock == 5 && d.compradoHoy(ana.getUUID(), p.id, m.dia) == 0, "no se deshace el stock o el tope del día");
+            comprobar(cuantos(ana, Items.DIAMOND_SWORD) == 0 && cuantos(ana, Items.DIRT) == 5 && d.cuantosPendientes(ana.getUUID()) == 0,
+                    "no se deshace la entrega");
+            comprobar(ventasDe(ana) == 0 && d.recaudado() == recaudado && Tienda.resumenDelDia(d)[0] == resumen[0], "queda apuntada una venta que no ha sido");
+            // en el historial del banco: el cobro y su devolución
+            List<Movimiento> mov = Banco.historial(s, ana.getUUID(), Long.MAX_VALUE, 2);
+            comprobar(mov.get(0).cantidad() == 22 && mov.get(1).cantidad() == -22, "el banco no apunta el cobro y la devolución: " + mov);
+            // y la siguiente compra va bien
+            comprobar(pedir(m, ana, p, 2) == ResultadoCompra.HECHO && saldo(ana) == 78 && p.stock == 3, "tras el fallo ya no se puede comprar");
         });
         h.succeed();
     }

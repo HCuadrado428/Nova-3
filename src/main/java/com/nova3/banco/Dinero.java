@@ -35,6 +35,14 @@ public final class Dinero {
         return n;
     }
 
+    /**
+     * Lo que vale cada unidad de esa pila como dinero para el banco y el cajero: 1 una esmeralda y {@link #VALOR_BLOQUE}
+     * un bloque de esmeralda (los dos sin datos propios); 0 si no es dinero.
+     */
+    public static int valorFacial(ItemStack s) {
+        return es(s, Items.EMERALD) ? 1 : es(s, Items.EMERALD_BLOCK) ? VALOR_BLOQUE : 0;
+    }
+
     /** Cuántas esmeraldas sueltas lleva. */
     public static long sueltas(Player j) {
         return contar(j.getInventory(), Items.EMERALD);
