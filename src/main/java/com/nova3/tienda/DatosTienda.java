@@ -234,6 +234,24 @@ public class DatosTienda extends SavedData {
         setDirty();
     }
 
+    /** Pone cuánto lleva comprado ese jugador de ese producto ese día (para deshacer una compra fallida). */
+    void fijarHoy(UUID quien, long producto, long dia, int unidades) {
+        Hoy h = hoy.computeIfAbsent(quien, u -> new Hoy());
+        if (h.dia != dia) {
+            h.dia = dia;
+            h.comprado.clear();
+        }
+        if (unidades <= 0) h.comprado.remove(producto);
+        else h.comprado.put(producto, unidades);
+        setDirty();
+    }
+
+    /** Pone lo recaudado en comisiones (para deshacer una compra fallida). */
+    void fijarRecaudado(long n) {
+        recaudado = Math.max(0, n);
+        setDirty();
+    }
+
     // ------------------------------------------------------------------ ventas
 
     /**

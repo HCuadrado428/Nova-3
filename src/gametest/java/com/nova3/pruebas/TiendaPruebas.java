@@ -505,8 +505,9 @@ public class TiendaPruebas implements FabricGameTest {
             for (int i = 1; i < 35; i++) ana.getInventory().setItem(i, ItemStack.EMPTY);
             m.guardados.clear();
             comprobar(Tienda.recoger(ana) == 2, "no recoge");
-            comprobar(DatosTienda.cargar(enDisco(DatosTienda.archivo(s))).cuantosPendientes(ana.getUUID()) == 0, "lo recogido sigue pendiente en el disco");
+            comprobar(m.guardados.isEmpty(), "se guarda al jugador antes de acabar el tic");
             Banco.alFinalDelTic(s);
+            comprobar(DatosTienda.cargar(enDisco(DatosTienda.archivo(s))).cuantosPendientes(ana.getUUID()) == 0, "lo recogido sigue pendiente en el disco");
             comprobar(m.guardados.equals(List.of(ana.getUUID())) && cuantos(ana, Items.TOTEM_OF_UNDYING) == 3, "al recoger no se guarda al jugador");
             // una compra que no se hace no guarda a nadie
             m.guardados.clear();
@@ -864,7 +865,7 @@ public class TiendaPruebas implements FabricGameTest {
                 // un producto que no es suyo: no le cambia el precio, pero sí puede reponerlo y ocultarlo
                 Producto ajeno = vender(op, new ItemStack(Items.DIAMOND_SWORD), 10, 1, 5, 0, "");
                 comprobar("objeto".equals(Tienda.editar(ayu, ajeno.id, 1, 1, 5, 0, "", true)) && ajeno.precio == 10, "le cambia el precio a un objeto que no tiene");
-                comprobar("objeto".equals(Tienda.editar(ayu, ajeno.id, 10, 3, 5, 0, "", true)) && ajeno.lote == 1, "le cambia el lote a un objeto que no tiene");
+                comprobar("objeto".equals(Tienda.editar(ayu, ajeno.id, 10, 5, 5, 0, "", true)) && ajeno.lote == 1, "le cambia el lote a un objeto que no tiene");
                 comprobar(Tienda.reponer(ayu, ajeno.id, 5) == null && ajeno.stock == 10, "no puede reponer");
                 comprobar(Tienda.editar(ayu, ajeno.id, 10, 1, 10, 0, "", false) == null && !ajeno.visible, "no puede ocultarlo");
                 comprobar("objeto".equals(Tienda.editar(ayu, ajeno.id, 10, 1, 10, 0, "", true)) && !ajeno.visible, "lo vuelve a mostrar");

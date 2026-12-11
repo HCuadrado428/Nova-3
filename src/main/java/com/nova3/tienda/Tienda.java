@@ -326,7 +326,8 @@ public final class Tienda {
         String comprador = j.getGameProfile().getName();
         if (!Banco.mover(s, quien, -total, "Tienda: " + unidades + " " + p.nombre(), AUTOR, Movimiento.COMPRA)) return ResultadoCompra.SIN_SALDO;
         // lo que hay que poder devolver si algo falla a partir de aquí
-        int stockAntes = p.stock;
+        int stockAntes = p.stock, compradoAntes = d.compradoHoy(quien, id, dia);
+        long recaudadoAntes = d.recaudado();
         List<ItemStack> inventarioAntes = new ArrayList<>(j.getInventory().items.size());
         for (ItemStack x : j.getInventory().items) inventarioAntes.add(x.copy());
         List<ItemStack> pendientesAntes = new ArrayList<>();
@@ -350,7 +351,7 @@ public final class Tienda {
                     Config.SERVIDOR.entero(HISTORIAL_JUGADOR), dia);
             d.cambiado();
         } catch (RuntimeException e) {
-            deshacer(j, d, p, stockAntes, unidades, dia, comision, inventarioAntes, pendientesAntes, venta);
+            deshacer(j, d, p, stockAntes, compradoAntes, recaudadoAntes, dia, inventarioAntes, pendientesAntes, venta);
             if (!Banco.mover(s, quien, total, "Tienda: devolución", AUTOR, Movimiento.COMPRA))
                 Nova3.LOG.error("[Tienda] NO SE HA PODIDO DEVOLVER {} a {} tras un fallo en la compra de #{}", total, comprador, p.id);
             Nova3.LOG.error("[Tienda] Una compra de {} ha fallado después de cobrar: se ha deshecho y devuelto el dinero", comprador, e);
@@ -365,12 +366,12 @@ public final class Tienda {
     }
 
     /** Deja todo como estaba antes de entregar una compra que ha fallado a mitad (el dinero lo devuelve quien llama). */
-    private static void deshacer(ServerPlayer j, DatosTienda d, Producto p, int stockAntes, int unidades, long dia, long comision,
+    private static void deshacer(ServerPlayer j, DatosTienda d, Producto p, int stockAntes, int compradoAntes, long recaudadoAntes, long dia,
                                  List<ItemStack> inventarioAntes, List<ItemStack> pendientesAntes, Venta venta) {
         try {
             p.stock = stockAntes;
-            d.sumarHoy(j.getUUID(), p.id, dia, -unidades);
-            d.recaudar(-comision);
+            d.fijarHoy(j.getUUID(), p.id, dia, compradoAntes);
+            d.fijarRecaudado(recaudadoAntes);
             for (int i = 0; i < inventarioAntes.size(); i++) j.getInventory().items.set(i, inventarioAntes.get(i));
             j.getInventory().setChanged();
             List<ItemStack> l = d.pendientes(j.getUUID());
