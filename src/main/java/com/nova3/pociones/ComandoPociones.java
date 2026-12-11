@@ -19,7 +19,7 @@ import java.util.Collection;
 /**
  * {@code /nova3 pocion dar <objetivos> <poción> [segundos] [nivel]} y {@code /nova3 pocion quitar <objetivos> [poción]}:
  * dar o quitar los efectos de Nova 3 (también los de admin). Solo op (nivel 2). Respeta los interruptores: una poción
- * apagada no se da.
+ * apagada no se da. {@code /nova3 pocion voz}: lo que cuesta cambiar las voces en el chat de voz.
  */
 final class ComandoPociones {
 
@@ -38,6 +38,7 @@ final class ComandoPociones {
                                         .then(Commands.argument("nivel", IntegerArgumentType.integer(1, Tamanos.MAX_PASOS))
                                                 .executes(c -> dar(c, IntegerArgumentType.getInteger(c, "segundos"),
                                                         IntegerArgumentType.getInteger(c, "nivel"))))))))
+                .then(Commands.literal("voz").executes(ComandoPociones::voz))
                 .then(Commands.literal("quitar").then(Commands.argument("objetivos", EntityArgument.entities())
                         .executes(c -> quitar(c, null))
                         .then(Commands.argument("pocion", StringArgumentType.word()).suggests(POCIONES)
@@ -81,6 +82,19 @@ final class ComandoPociones {
         int n = hechos;
         c.getSource().sendSuccess(() -> Component.translatable("comando.nova3.pocion.quitada", n), true);
         return hechos;
+    }
+
+    /** Cuánto cuesta cambiar las voces en el chat de voz (para medirlo en el servidor de verdad). */
+    private static int voz(CommandContext<CommandSourceStack> c) {
+        long[] n = VocesPociones.cuentas();
+        if (n == null) {
+            c.getSource().sendFailure(Component.translatable("comando.nova3.pocion.voz.sin_svc"));
+            return 0;
+        }
+        int hablantes = VocesPociones.hablantes();
+        c.getSource().sendSuccess(() -> Component.translatable("comando.nova3.pocion.voz.cuentas", hablantes, n[0], n[1],
+                String.format(java.util.Locale.ROOT, "%.2f", n[2] / 1_000_000.0D), String.format(java.util.Locale.ROOT, "%.2f", n[3] / 1_000_000.0D)), false);
+        return 1;
     }
 
     private static Component nombre(PocionNova p) {

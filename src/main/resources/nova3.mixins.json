@@ -28,7 +28,8 @@
 		"JugadorPocionesMixin",
 		"MobPocionesMixin",
 		"InventarioPocionesMixin",
-		"ObjetoSueltoMixin"
+		"ObjetoSueltoMixin",
+		"MensajeComandoMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

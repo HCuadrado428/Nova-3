@@ -88,6 +88,7 @@ public final class TicPociones {
         if (tiene(e, Pociones.ECOLOCALIZACION)) palmada(e, nivel, datos);
         else datos.agachadoAntes = false;
         if (datos.esperaPalmada > 0) datos.esperaPalmada--;
+        VocesPociones.tic(e, nivel, datos);
     }
 
     /** Si lleva esa poción y su interruptor está encendido. */

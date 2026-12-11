@@ -46,6 +46,9 @@ public final class DatosPociones {
     /** Espejismo: cuánto falta para volver a mirar si su imitado sigue valiendo. */
     int esperaEspejismo;
 
+    /** Borrachera: cuánto falta para el próximo hipo (0: aún no se ha empezado a contar). */
+    int esperaHipo;
+
     /** Estática: cuánto falta para el próximo calambre. */
     int esperaCalambre;
     /** Sedante fuerte: si estaba dormido el tic anterior (para levantarlo al acabar), dónde se durmió y el daño desde entonces. */

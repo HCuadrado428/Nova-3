@@ -29,7 +29,9 @@
 			"com.nova3.pruebas.ReportesPruebas",
 			"com.nova3.pruebas.JuntaPruebas",
 			"com.nova3.pruebas.PocionesRarezasPruebas",
-			"com.nova3.pruebas.PocionesRarezasRevisionPruebas"
+			"com.nova3.pruebas.PocionesRarezasRevisionPruebas",
+			"com.nova3.pruebas.PocionesVozPruebas",
+			"com.nova3.pruebas.PocionesVozRevisionPruebas"
 		]
 	},
 	"depends": {
