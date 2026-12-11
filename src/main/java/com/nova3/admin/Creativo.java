@@ -294,6 +294,17 @@ public final class Creativo {
         return true;
     }
 
+    /**
+     * Si los datos de esa pila son inocuos con la misma lista blanca de claves, sin mirar ningún límite de rango: lo usa la
+     * tienda del servidor para decidir qué se puede vender. Un contenedor con algo dentro no pasa nunca.
+     */
+    public static boolean datosInocuos(ItemStack pila) {
+        CompoundTag datos = pila.getTag();
+        if (datos == null) return true;
+        // con un límite vacío, cualquier objeto dentro de un contenedor hace que no pase
+        return datosInocuos(new LimiteCreativo(Set.of(), Set.of()), pila.getItem(), datos, 0, new int[1]);
+    }
+
     /** Si ese compuesto no tiene más claves que esas. */
     private static boolean soloClaves(CompoundTag c, String... claves) {
         Set<String> valen = Set.of(claves);

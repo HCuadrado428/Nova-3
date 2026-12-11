@@ -115,6 +115,7 @@ public final class BancoUi {
             case Movimiento.INGRESO -> I18n.get("banco.nova3.mov.ingreso");
             case Movimiento.RETIRADA -> I18n.get("banco.nova3.mov.retirada");
             case Movimiento.AJUSTE -> I18n.get("banco.nova3.mov.ajuste");
+            case Movimiento.COMPRA -> I18n.get("banco.nova3.mov.compra");
             default -> I18n.get("banco.nova3.mov.otro");
         };
     }

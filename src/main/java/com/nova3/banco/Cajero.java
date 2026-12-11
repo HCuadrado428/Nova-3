@@ -113,6 +113,14 @@ public final class Cajero {
         }
     }
 
+    /**
+     * Deja a ese jugador para guardarlo en disco al acabar este tic, a la vez que el archivo del banco: para otros sistemas
+     * que cambian su inventario junto con su saldo (la tienda), igual que hace el cajero.
+     */
+    public static void guardarAlAcabarElTic(ServerPlayer j) {
+        POR_GUARDAR.put(j.getUUID(), j);
+    }
+
     static void olvidar(UUID jugador) {
         ACCIONES.remove(jugador);
         RECIBIDAS.remove(jugador);
