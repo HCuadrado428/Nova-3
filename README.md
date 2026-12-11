@@ -429,7 +429,7 @@ cliente solo dibuja lo que el servidor le cuenta de quien tiene cerca. La leche 
     (tú no te oyes cambiado). Lo hace el servidor. Si hay mucha gente hablando con voz cambiada a la vez, a los que no
     caben se les oye normal, y si el servidor va cargado, a alguno se le oye normal unos segundos: siempre la persona
     entera, nunca la voz a trozos. Si otro plugin del chat de voz te ha silenciado, no se oye nada (la poción no te
-    devuelve la voz). Como mucho cuatro voces a la vez.
+    devuelve la voz). Si llevas varias pociones de voz a la vez, se juntan (como mucho cuatro).
   - **En el chat escrito** (con o sin Simple Voice Chat) también se nota: «ho-ho-hola», «HOLA. QUÉ. TAL. *BIP*»,
     «¡HolaQuéTal!!», «hola qué tal... tal... tal», «jajaja»... El servidor no toca tu mensaje firmado: lo cambiado va
     aparte y sale con la marca gris de «modificado por el servidor» (quien tenga puesto «solo chat seguro» ve el
