@@ -1,0 +1,56 @@
+name: Compilar
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Herramientas de prueba
+        run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg xvfb libgl1-mesa-dri libopenal1
+      - name: Compilar y pruebas de audio
+        run: |
+          chmod +x gradlew
+          ./gradlew build --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vinilos-mod
+          path: build/libs/vinilos-*[0-9].jar
+          if-no-files-found: error
+      - name: Probar dentro de Minecraft
+        env:
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          D=run-prueba/vinilos
+          mkdir -p $D/prueba $D/material_defectuoso $D/yo_minoria_absoluta
+          cp src/main/resources/vinilos_por_defecto/material_defectuoso/disco.json $D/material_defectuoso/
+          cp src/main/resources/vinilos_por_defecto/yo_minoria_absoluta/disco.json $D/yo_minoria_absoluta/
+          tono() { ffmpeg -v error -f lavfi -i "sine=frequency=$1:duration=4" -ac 2 "${@:3}" "$D/prueba/$2"; }
+          tono 330 "1 En mp3.mp3"
+          tono 440 "2 En flac.flac"
+          tono 550 "3 En ogg.ogg" -c:a libvorbis
+          tono 660 "4 En wav.wav"
+          ffmpeg -v error -f lavfi -i "testsrc2=size=600x600" -frames:v 1 $D/prueba/portada.jpg
+          printf 'onboardAccessibility:false\nlang:es_es\nguiScale:2\npauseOnLostFocus:false\nrenderDistance:4\ntutorialStep:none\n' > run-prueba/options.txt
+          timeout 900 xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew runPruebaCliente --stacktrace 2>&1 | tee prueba.log
+          grep -q "PRUEBA OK" prueba.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: |
+            run-prueba/screenshots
+            run-prueba/logs/latest.log
+            build/reports/tests

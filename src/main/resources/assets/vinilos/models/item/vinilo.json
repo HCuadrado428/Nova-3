@@ -1,0 +1,1 @@
+{ "parent": "item/generated", "textures": { "layer0": "vinilos:item/vinilo", "layer1": "vinilos:item/vinilo_etiqueta" } }

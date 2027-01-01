@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "vinilos-prueba",
+  "version": "1.0.0",
+  "name": "Vinilos (prueba automática)",
+  "environment": "client",
+  "entrypoints": { "client": ["com.hcuadrado.vinilos.prueba.PruebaCliente"] },
+  "depends": { "vinilos": "*" }
+}

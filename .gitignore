@@ -1,0 +1,17 @@
+.gradle/
+build/
+run/
+run-prueba/
+.idea/
+.vscode/
+*.iml
+bin/
+out/
+
+# Tu música y tus portadas no se suben nunca al repositorio
+/vinilos/
+*.mp3
+*.flac
+*.wav
+*.ogg
+!src/main/resources/assets/vinilos/sounds/silencio.ogg

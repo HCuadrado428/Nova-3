@@ -1,0 +1,20 @@
+{
+  "block.vinilos.tocadiscos": "Tocadiscos",
+  "item.vinilos.vinilo": "Vinilo",
+  "itemGroup.vinilos": "Mis vinilos",
+  "vinilos.desconocido": "Vinilo desconocido (%s)",
+  "vinilos.pon_un_vinilo": "Pon un vinilo en el tocadiscos",
+  "vinilos.canciones": "%s canciones",
+  "vinilos.sin_audio": "Falta el audio: ponlo en la carpeta vinilos/%s",
+  "vinilos.audio_parcial": "Con audio: %s de %s",
+  "vinilos.disco_entero": "Escuchar entero",
+  "vinilos.sacar": "Sacar disco",
+  "vinilos.parar": "Parar",
+  "vinilos.anterior": "Anterior",
+  "vinilos.siguiente": "Siguiente",
+  "vinilos.falta": "falta",
+  "vinilos.parado": "Parado",
+  "vinilos.sonando": "Suena: %s",
+  "vinilos.error_audio": "No se pudo leer %s",
+  "vinilos.recargado": "Vinilos recargados: %s discos, %s canciones con audio"
+}

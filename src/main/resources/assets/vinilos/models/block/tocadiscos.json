@@ -1,0 +1,28 @@
+{
+  "parent": "block/block",
+  "textures": {
+    "particle": "minecraft:block/jukebox_side",
+    "lado": "minecraft:block/jukebox_side",
+    "arriba": "minecraft:block/jukebox_top",
+    "plato": "vinilos:block/plato",
+    "metal": "minecraft:block/iron_block"
+  },
+  "elements": [
+    { "from": [0, 0, 0], "to": [16, 16, 16], "faces": {
+      "up": { "texture": "#arriba" },
+      "down": { "texture": "#lado", "cullface": "down" },
+      "north": { "texture": "#lado", "cullface": "north" },
+      "south": { "texture": "#lado", "cullface": "south" },
+      "east": { "texture": "#lado", "cullface": "east" },
+      "west": { "texture": "#lado", "cullface": "west" } } },
+    { "from": [0, 16.25, 0], "to": [16, 16.25, 16], "faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#plato" } } },
+    { "from": [13, 16, 13], "to": [15, 18, 15], "faces": {
+      "up": { "uv": [4, 4, 6, 6], "texture": "#metal" }, "north": { "uv": [4, 4, 6, 6], "texture": "#metal" },
+      "south": { "uv": [4, 4, 6, 6], "texture": "#metal" }, "east": { "uv": [4, 4, 6, 6], "texture": "#metal" },
+      "west": { "uv": [4, 4, 6, 6], "texture": "#metal" } } },
+    { "from": [13.5, 17, 5], "to": [14.5, 18, 13], "rotation": { "origin": [14, 17, 14], "axis": "y", "angle": 22.5 }, "faces": {
+      "up": { "uv": [4, 4, 5, 12], "texture": "#metal" }, "down": { "uv": [4, 4, 5, 12], "texture": "#metal" },
+      "north": { "uv": [4, 4, 5, 5], "texture": "#metal" }, "south": { "uv": [4, 4, 5, 5], "texture": "#metal" },
+      "east": { "uv": [4, 4, 12, 5], "texture": "#metal" }, "west": { "uv": [4, 4, 12, 5], "texture": "#metal" } } }
+  ]
+}

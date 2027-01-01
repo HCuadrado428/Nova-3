@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "vinilos",
+  "version": "${version}",
+  "name": "Vinilos",
+  "description": "Tus vinilos de verdad dentro de Minecraft: un tocadiscos donde escuchar el disco entero o una canción.",
+  "authors": ["HCuadrado428"],
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.hcuadrado.vinilos.Vinilos"],
+    "client": ["com.hcuadrado.vinilos.client.VinilosClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.14.21",
+    "minecraft": "~1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

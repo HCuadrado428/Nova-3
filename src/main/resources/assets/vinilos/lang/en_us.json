@@ -1,0 +1,20 @@
+{
+  "block.vinilos.tocadiscos": "Turntable",
+  "item.vinilos.vinilo": "Vinyl Record",
+  "itemGroup.vinilos": "My Vinyls",
+  "vinilos.desconocido": "Unknown vinyl (%s)",
+  "vinilos.pon_un_vinilo": "Put a vinyl on the turntable",
+  "vinilos.canciones": "%s songs",
+  "vinilos.sin_audio": "No audio yet: add it to the vinilos/%s folder",
+  "vinilos.audio_parcial": "With audio: %s of %s",
+  "vinilos.disco_entero": "Play whole record",
+  "vinilos.sacar": "Eject",
+  "vinilos.parar": "Stop",
+  "vinilos.anterior": "Previous",
+  "vinilos.siguiente": "Next",
+  "vinilos.falta": "missing",
+  "vinilos.parado": "Stopped",
+  "vinilos.sonando": "Playing: %s",
+  "vinilos.error_audio": "Could not read %s",
+  "vinilos.recargado": "Vinyls reloaded: %s records, %s songs with audio"
+}

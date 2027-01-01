@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "tiene_caja": { "trigger": "minecraft:inventory_changed", "conditions": { "items": [ { "items": ["minecraft:jukebox"] } ] } },
+    "tiene_receta": { "trigger": "minecraft:recipe_unlocked", "conditions": { "recipe": "vinilos:tocadiscos" } }
+  },
+  "requirements": [["tiene_caja", "tiene_receta"]],
+  "rewards": { "recipes": ["vinilos:tocadiscos"] }
+}

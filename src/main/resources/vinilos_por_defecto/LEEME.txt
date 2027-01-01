@@ -1,0 +1,27 @@
+TUS VINILOS
+===========
+
+Cada carpeta de aquí es un disco. Dentro van:
+
+  - Las canciones, en MP3, FLAC, OGG (Vorbis) o WAV.
+    Lo más fácil es que el nombre empiece por el número:
+        01 - Desarraigo.mp3
+        02 - Mi espíritu imperecedero.mp3
+    También se reconocen si el archivo se llama como la canción.
+
+  - La portada: portada.png o portada.jpg
+    (si no hay, se dibuja una funda lisa del color del disco).
+
+  - disco.json (opcional): título, artista, color y lista de canciones.
+
+AÑADIR OTRO DISCO
+-----------------
+Crea una carpeta nueva y mete las canciones. Si no pones disco.json, el nombre
+de la carpeta hace de título; con "Artista - Título" se separan solos.
+No cambies el nombre de una carpeta después: los vinilos que ya tengas en tu
+mundo se guardan con ese nombre.
+
+Para que el juego vea los cambios sin reiniciar, escribe en el chat:
+    /vinilos recargar
+
+La probabilidad de que los creepers suelten vinilos está en config/vinilos.json

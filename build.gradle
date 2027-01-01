@@ -1,0 +1,67 @@
+plugins {
+    id 'fabric-loom' version '1.7-SNAPSHOT'
+}
+
+version = project.mod_version
+group = 'com.hcuadrado'
+base { archivesName = 'vinilos' }
+
+repositories { mavenCentral() }
+
+sourceSets {
+    testmod {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
+loom {
+    runs {
+        // Abre Minecraft de verdad, prueba el mod solo y se cierra (ver src/testmod)
+        pruebaCliente {
+            client()
+            name 'Prueba en cliente'
+            source sourceSets.testmod
+            runDir 'run-prueba'
+            ideConfigGenerated false
+        }
+    }
+    mods {
+        vinilos { sourceSet sourceSets.main }
+        'vinilos-prueba' { sourceSet sourceSets.testmod }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    // Lectores de MP3 y FLAC, incluidos dentro del jar del mod
+    include(implementation('javazoom:jlayer:1.0.1') { transitive = false })
+    include(implementation('org.jflac:jflac-codec:1.5.2') { transitive = false })
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand 'version': project.version }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+test {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'failed', 'skipped'; exceptionFormat 'full' }
+}

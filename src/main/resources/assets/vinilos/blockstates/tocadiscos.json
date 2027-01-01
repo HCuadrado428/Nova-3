@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "vinilos:block/tocadiscos" },
+    "facing=east": { "model": "vinilos:block/tocadiscos", "y": 90 },
+    "facing=south": { "model": "vinilos:block/tocadiscos", "y": 180 },
+    "facing=west": { "model": "vinilos:block/tocadiscos", "y": 270 }
+  }
+}

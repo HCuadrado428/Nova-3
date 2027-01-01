@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["  I", "PJP", "PRP"],
+  "key": {
+    "I": { "item": "minecraft:iron_ingot" },
+    "P": { "tag": "minecraft:planks" },
+    "J": { "item": "minecraft:jukebox" },
+    "R": { "item": "minecraft:redstone" }
+  },
+  "result": { "item": "vinilos:tocadiscos" }
+}
