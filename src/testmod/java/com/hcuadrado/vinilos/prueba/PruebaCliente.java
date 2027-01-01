@@ -45,7 +45,8 @@ public class PruebaCliente implements ClientModInitializer {
     private void correr() {
         int codigo = 0;
         try {
-            prueba();
+            if ("espectador".equals(System.getProperty("vinilos.prueba"))) espectador();
+            else prueba();
             System.out.println("PRUEBA OK");
         } catch (Throwable e) {
             System.out.println("PRUEBA FALLIDA");
@@ -166,6 +167,26 @@ public class PruebaCliente implements ClientModInitializer {
             exigir(s.stream().anyMatch(i -> i.isOf(Vinilos.TOCADISCOS.asItem())), "al romperlo cae el tocadiscos");
             exigir(w.getRecipeManager().get(Vinilos.id("tocadiscos")).isPresent(), "existe la receta");
         });
+    }
+
+    /** Se conecta a un servidor dedicado, donde el flujo de GitHub coloca un tocadiscos ya sonando. */
+    private void espectador() throws Exception {
+        esperar("menú principal", 300, () -> cliente() != null && cliente().getOverlay() == null && cliente().currentScreen != null);
+        enCliente(() -> net.minecraft.client.gui.screen.ConnectScreen.connect(cliente().currentScreen, cliente(),
+                net.minecraft.client.network.ServerAddress.parse("localhost:25565"),
+                new net.minecraft.client.network.ServerInfo("prueba", "localhost:25565", false), false));
+        esperar("entrar al servidor", 120, () -> cliente().player != null && cliente().currentScreen == null);
+        exigir(cliente().getServer() == null, "es un servidor dedicado");
+        exigir(cliente().player.isSpectator(), "soy espectador");
+        System.out.println("ESPECTADOR DENTRO");
+        BlockPos pos = new BlockPos(0, 100, 0);
+        esperar("el espectador oye la canción 2", 90, () -> tocadiscos(pos).cancion() == 1 && suena(pos));
+        esperar("el servidor pasa solo a la 3 y se oye", 20, () -> tocadiscos(pos).cancion() == 2 && suena(pos));
+        foto("6_espectador");
+        usar(pos);
+        Thread.sleep(1000);
+        exigir(!(cliente().currentScreen instanceof TocadiscosScreen), "el espectador no abre la pantalla");
+        exigir(tocadiscos(pos).sonando(), "ni interrumpe la música");
     }
 
     private int matar(ServerWorld w, int veces, java.util.function.Consumer<CreeperEntity> golpe) {

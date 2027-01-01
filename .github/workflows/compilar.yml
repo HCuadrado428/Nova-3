@@ -46,6 +46,31 @@ jobs:
           printf 'onboardAccessibility:false\nlang:es_es\nguiScale:2\npauseOnLostFocus:false\nrenderDistance:4\ntutorialStep:none\n' > run-prueba/options.txt
           timeout 900 xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew runPruebaCliente --stacktrace 2>&1 | tee prueba.log
           grep -q "PRUEBA OK" prueba.log
+      - name: Probar en servidor dedicado con un espectador
+        env:
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          mkdir -p run-servidor && cp -r run-prueba/vinilos run-servidor/
+          echo "eula=true" > run-servidor/eula.txt
+          printf 'online-mode=false\ngamemode=spectator\nforce-gamemode=true\nlevel-type=flat\nview-distance=4\nspawn-protection=0\n' > run-servidor/server.properties
+          mkfifo /tmp/consola
+          (./gradlew --console=plain --project-cache-dir /tmp/cache-servidor runPruebaServidor < /tmp/consola > servidor.log 2>&1) &
+          exec 3> /tmp/consola
+          for i in $(seq 120); do grep -q 'Done (' servidor.log && break; sleep 2; done
+          cat servidor.log | tail -60
+          grep -q 'Done (' servidor.log
+          (timeout 600 xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew --console=plain runPruebaEspectador > espectador.log 2>&1) &
+          CLIENTE=$!
+          for i in $(seq 180); do grep -qE 'ESPECTADOR DENTRO|PRUEBA FALLIDA|BUILD FAILED' espectador.log && break; sleep 1; done
+          echo 'tp Camara 0.5 100 4 180 25' >&3
+          sleep 4
+          echo 'setblock 0 100 0 vinilos:tocadiscos[facing=south]{Disco:{id:"vinilos:vinilo",Count:1b,tag:{Album:"prueba"}},Cancion:0,Entero:1b,Inicio:0L}' >&3
+          wait $CLIENTE || true
+          cat espectador.log
+          echo 'stop' >&3; exec 3>&-
+          tail -15 servidor.log
+          ! grep -E 'NoClassDefFoundError|ClassNotFoundException' servidor.log
+          grep -q "PRUEBA OK" espectador.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

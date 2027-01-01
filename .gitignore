@@ -2,6 +2,7 @@
 build/
 run/
 run-prueba/
+run-servidor/
 .idea/
 .vscode/
 *.iml

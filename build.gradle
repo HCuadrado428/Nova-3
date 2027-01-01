@@ -25,6 +25,22 @@ loom {
             runDir 'run-prueba'
             ideConfigGenerated false
         }
+        // Servidor dedicado + jugador espectador
+        pruebaServidor {
+            server()
+            name 'Servidor de prueba'
+            runDir 'run-servidor'
+            ideConfigGenerated false
+        }
+        pruebaEspectador {
+            client()
+            name 'Espectador de prueba'
+            source sourceSets.testmod
+            runDir 'run-prueba'
+            vmArg '-Dvinilos.prueba=espectador'
+            programArgs '--username', 'Camara'
+            ideConfigGenerated false
+        }
     }
     mods {
         vinilos { sourceSet sourceSets.main }
