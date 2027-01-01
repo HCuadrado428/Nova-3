@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   compilar:
@@ -54,3 +54,19 @@ jobs:
             run-prueba/screenshots
             run-prueba/logs/latest.log
             build/reports/tests
+      - name: Publicar jar y capturas en la rama "compilado"
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+          RESULTADO: ${{ job.status }}
+        run: |
+          S=$(mktemp -d)
+          cp build/libs/vinilos-*[0-9].jar "$S/" || true
+          mkdir -p "$S/capturas" && cp run-prueba/screenshots/*.png "$S/capturas/" || true
+          echo "Resultado de las pruebas: $RESULTADO (commit $GITHUB_SHA)" > "$S/ESTADO.txt"
+          cd "$S"
+          git init -q -b compilado
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Compilado de $GITHUB_SHA"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" compilado

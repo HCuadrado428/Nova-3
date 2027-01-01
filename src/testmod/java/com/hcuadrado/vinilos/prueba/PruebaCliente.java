@@ -218,6 +218,7 @@ public class PruebaCliente implements ClientModInitializer {
         Thread.sleep(300);
         enCliente(() -> {
             var s = cliente().currentScreen;
+            System.out.println("  pantalla " + s + " " + s.width + "x" + s.height);
             exigir(s.mouseClicked((s.width - 248) / 2 + x, (s.height - 202) / 2 + y, 0), "clic en " + x + "," + y);
         });
     }
