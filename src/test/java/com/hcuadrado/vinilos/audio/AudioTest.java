@@ -36,20 +36,23 @@ class AudioTest {
     void decodifica(String n) throws Exception {
         Path p = crear(n);
         int total = 0, cruces = 0, max = 0;
-        short ant = 0;
+        boolean abajo = false; // solo cuentan oscilaciones completas, no el relleno casi mudo del MP3
         try (Pcm pcm = n.endsWith("mp3") ? new Pcm.Mp3(p) : n.endsWith("flac") ? new Pcm.Flac(p) : new Pcm.Wav(p)) {
             assertEquals(44100, pcm.hz());
             for (short[] t; (t = pcm.leer()) != null; ) {
                 for (short s : t) {
-                    if (ant < 0 && s >= 0) cruces++;
-                    ant = s;
+                    if (s < -1000) abajo = true;
+                    else if (s > 1000 && abajo) {
+                        abajo = false;
+                        cruces++;
+                    }
                     max = Math.max(max, Math.abs(s));
                 }
                 total += t.length;
             }
         }
         assertEquals(3.0, total / 44100.0, 0.1);
-        assertEquals(440 * 3, cruces, 25);
+        assertEquals(440 * 3, cruces, 4);
         assertTrue(max > 2000 && max < 8000, "volumen " + max);
     }
 
