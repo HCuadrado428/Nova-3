@@ -19,7 +19,7 @@ import net.minecraft.util.math.BlockPos;
  */
 public class TocadiscosBlockEntity extends BlockEntity {
     /** Margen entre canciones, para no cortar el final si el juego va justo. */
-    private static final int MARGEN = 20;
+    private static final int MARGEN = 10;
 
     private ItemStack disco = ItemStack.EMPTY;
     private int cancion = -1; // -1: parado

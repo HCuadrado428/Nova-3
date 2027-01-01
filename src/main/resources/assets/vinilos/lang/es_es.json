@@ -6,6 +6,7 @@
   "vinilos.pon_un_vinilo": "Pon un vinilo en el tocadiscos",
   "vinilos.canciones": "%s canciones",
   "vinilos.sin_audio": "Falta el audio: ponlo en la carpeta vinilos/%s",
+  "vinilos.falta_audio": "Falta el audio",
   "vinilos.audio_parcial": "Con audio: %s de %s",
   "vinilos.disco_entero": "Escuchar entero",
   "vinilos.sacar": "Sacar disco",

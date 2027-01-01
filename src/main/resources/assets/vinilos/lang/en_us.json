@@ -6,6 +6,7 @@
   "vinilos.pon_un_vinilo": "Put a vinyl on the turntable",
   "vinilos.canciones": "%s songs",
   "vinilos.sin_audio": "No audio yet: add it to the vinilos/%s folder",
+  "vinilos.falta_audio": "No audio yet",
   "vinilos.audio_parcial": "With audio: %s of %s",
   "vinilos.disco_entero": "Play whole record",
   "vinilos.sacar": "Eject",

@@ -131,7 +131,7 @@ public class TocadiscosScreen extends Screen {
         c.drawText(textRenderer, recortar(a.artista(), ANCHO - 80), x0 + 71, y0 + 20, TENUE, false);
         Cancion actual = a.cancion(t.cancion());
         Text estado = actual == null
-                ? a.conAudio() == 0 ? Text.translatable("vinilos.sin_audio", a.id()) : Text.translatable("vinilos.parado")
+                ? a.conAudio() == 0 ? Text.translatable("vinilos.falta_audio") : Text.translatable("vinilos.parado")
                 : Text.translatable("vinilos.sonando", actual.titulo());
         c.drawText(textRenderer, recortar(estado.getString(), ANCHO - 80), x0 + 71, y0 + 31,
                 actual != null ? 0x2E7D32 : a.conAudio() == 0 ? 0xA02020 : TENUE, false);
@@ -145,11 +145,11 @@ public class TocadiscosScreen extends Screen {
             boolean suena = i == t.cancion();
             if (suena) c.fill(x0 + 8, y, x0 + ANCHO - 8, y + FILA, 0xFF3C6E3F);
             else if (i == sobre && s.tieneAudio()) c.fill(x0 + 8, y, x0 + ANCHO - 8, y + FILA, 0xFF7A7A7A);
-            int color = s.tieneAudio() ? 0xFFFFFF : 0x606060;
+            int color = s.tieneAudio() ? 0xFFFFFF : 0x9A9A9A;
             c.drawText(textRenderer, (i + 1) + ".", x0 + 12, y + 2, color, false);
-            c.drawText(textRenderer, recortar(s.titulo(), 164), x0 + 30, y + 2, color, false);
             String der = s.tieneAudio() ? tiempo(s.segundos()) : Text.translatable("vinilos.falta").getString();
             c.drawText(textRenderer, der, x0 + ANCHO - 16 - textRenderer.getWidth(der), y + 2, color, false);
+            c.drawText(textRenderer, recortar(s.titulo(), ANCHO - 16 - 27 - 5 - textRenderer.getWidth(der)), x0 + 27, y + 2, color, false);
         }
         int max = maxScroll(a);
         if (max > 0) {
