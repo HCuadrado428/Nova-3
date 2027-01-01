@@ -215,6 +215,7 @@ public class PruebaCliente implements ClientModInitializer {
 
     /** Clic en coordenadas relativas al panel de la pantalla. */
     private void pulsar(int x, int y) throws Exception {
+        Thread.sleep(300);
         enCliente(() -> {
             var s = cliente().currentScreen;
             exigir(s.mouseClicked((s.width - 248) / 2 + x, (s.height - 202) / 2 + y, 0), "clic en " + x + "," + y);
