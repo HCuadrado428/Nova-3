@@ -216,11 +216,15 @@ public class PruebaCliente implements ClientModInitializer {
     /** Clic en coordenadas relativas al panel de la pantalla. */
     private void pulsar(int x, int y) throws Exception {
         Thread.sleep(300);
-        enCliente(() -> {
-            var s = cliente().currentScreen;
-            System.out.println("  pantalla " + s + " " + s.width + "x" + s.height);
-            exigir(s.mouseClicked((s.width - 248) / 2 + x, (s.height - 202) / 2 + y, 0), "clic en " + x + "," + y);
-        });
+        boolean[] ok = {false};
+        for (int i = 0; i < 50 && !ok[0]; i++) {
+            enCliente(() -> {
+                var s = cliente().currentScreen;
+                ok[0] = s.mouseClicked((s.width - 248) / 2 + x, (s.height - 202) / 2 + y, 0);
+            });
+            Thread.sleep(50);
+        }
+        exigir(ok[0], "clic en " + x + "," + y);
     }
 
     private void foto(String nombre) throws Exception {

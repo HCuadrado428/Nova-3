@@ -88,9 +88,7 @@ public class TocadiscosScreen extends Screen {
         if (t == null || sinDisco > 10 || client.player == null
                 || client.player.squaredDistanceTo(pos.toCenterPos()) > 64) {
             close();
-            return;
         }
-        actualizar();
     }
 
     private int maxScroll(Album a) {
@@ -104,6 +102,7 @@ public class TocadiscosScreen extends Screen {
 
     @Override
     public void render(DrawContext c, int mx, int my, float delta) {
+        actualizar();
         renderBackground(c);
         panel(c, x0, y0, ANCHO, ALTO);
         super.render(c, mx, my, delta);
